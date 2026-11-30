@@ -764,3 +764,171 @@ describe("material FORA DA OF na nota de entrada (060)", () => {
     expect(remaining[0]?.total).toBe(2);
   });
 });
+
+/**
+ * 116: a nota de entrada deixou de reconstruir o plano de material por
+ * linha e o espelho passou a ser aplicado em lote. O cenário abaixo tem
+ * muitos itens (o caso que estourava o statement_timeout) e confere a
+ * distribuição sequencial, o agregado do pai e o histórico de eventos.
+ */
+describe("nota de entrada com muitos itens (116)", () => {
+  let orderL: string;
+  let rootL: string;
+  let firstReceiptId: string;
+  const CHILD_COUNT = 120;
+
+  /** Filhos da OF-L na ordem de produção (seq 1001..1120). */
+  let childrenL: string[] = [];
+
+  /** Quantos filhos estão com a célula MP verde. */
+  async function coveredChildren(): Promise<number> {
+    const { rows } = await db.query<{ total: number }>(
+      `select count(*)::int as total
+         from public.production_processes pp
+         join public.processes pr on pr.id = pp.process_id and pr.code = 'MP'
+         join public.order_items oi on oi.id = pp.order_item_id
+        where oi.order_id = $1
+          and oi.parent_order_item_id is not null
+          and pp.status = 'CONCLUIDO'`,
+      [orderL],
+    );
+    return rows[0]?.total ?? 0;
+  }
+
+  /** Eventos do MP de um item (só o espelho, sem outras marcas). */
+  async function mpEvents(itemId: string): Promise<string[]> {
+    const { rows } = await db.query<{ event_type: string }>(
+      `select e.event_type
+         from public.production_events e
+         join public.production_processes pp on pp.id = e.production_process_id
+         join public.processes pr on pr.id = pp.process_id and pr.code = 'MP'
+        where pp.order_item_id = $1
+        order by e.created_at, e.id`,
+      [itemId],
+    );
+    return rows.map((row) => row.event_type);
+  }
+
+  beforeAll(async () => {
+    await asSuperUser(db);
+    orderL = await createOrder("OF-MP-LOTE", "Cliente Lote");
+    rootL = await createItem(orderL, null, "PAI-LOTE", "Conjunto grande", 1, CHILD_COUNT, 1000);
+
+    // Filhos em lote (um por seq) — todos consomem o MESMO material.
+    const { rows } = await db.query<{ id: string; seq: number }>(
+      `insert into public.order_items
+         (order_id, parent_item, description, quantity, unit_weight_kg,
+          parent_order_item_id, status, seq)
+       select $1, 'CH-' || g, 'Peça ' || g, 1, 1, $2, 'PLANEJADO', g + 1000
+         from generate_series(1, $3) g
+       returning id, seq`,
+      [orderL, rootL, CHILD_COUNT],
+    );
+    childrenL = rows.sort((a, b) => a.seq - b.seq).map((row) => row.id);
+
+    await db.query(
+      `insert into public.order_item_materials (order_item_id, description, quantity, unit)
+       select id, 'PERFIL LOTE', 1, 'KG'
+         from public.order_items
+        where order_id = $1 and parent_order_item_id is not null`,
+      [orderL],
+    );
+  });
+
+  it("distribui 100 kg nos primeiros 100 itens e deixa o pai parcial", async () => {
+    await asUser(db, "authenticated", gestorId);
+    const receipt = await save(orderL, "NE-L1", "2026-12-01", [
+      {
+        materialKey: "PERFIL LOTE::KG",
+        description: "PERFIL LOTE",
+        unit: "KG",
+        quantityKg: 100,
+      },
+    ]);
+    firstReceiptId = receipt.id;
+    await asSuperUser(db);
+
+    expect(await coveredChildren()).toBe(100);
+    expect(await mpCell(childrenL[99])).toMatchObject({
+      status: "CONCLUIDO",
+      planned: 1,
+      completed: 1,
+    });
+    expect(await mpCell(childrenL[100])).toMatchObject({
+      status: "NAO_INICIADO",
+      planned: 1,
+      completed: 0,
+    });
+    expect(await mpCell(rootL)).toMatchObject({
+      status: "NAO_INICIADO",
+      planned: CHILD_COUNT,
+      completed: 100,
+    });
+
+    // Evento só em quem entrou com kg: 100 filhos + o pai.
+    expect(await mpEvents(childrenL[0])).toEqual(["STATUS_CHANGE"]);
+    expect(await mpEvents(childrenL[100])).toEqual([]);
+    expect(await mpEvents(rootL)).toEqual(["STATUS_CHANGE"]);
+  });
+
+  it("a segunda nota fecha a OF e o pai agrega os filhos", async () => {
+    await asUser(db, "authenticated", gestorId);
+    await save(orderL, "NE-L2", "2026-12-02", [
+      {
+        materialKey: "PERFIL LOTE::KG",
+        description: "PERFIL LOTE",
+        unit: "KG",
+        quantityKg: 20,
+      },
+    ]);
+    await asSuperUser(db);
+
+    expect(await coveredChildren()).toBe(CHILD_COUNT);
+    expect(await mpCell(rootL)).toMatchObject({
+      status: "CONCLUIDO",
+      planned: 120,
+      completed: 120,
+    });
+    // O pai mudou de parcial para total: novo STATUS_CHANGE.
+    expect(await mpEvents(rootL)).toEqual(["STATUS_CHANGE", "STATUS_CHANGE"]);
+    // O primeiro item já estava verde: a 2ª nota não gerou evento nele.
+    expect(await mpEvents(childrenL[0])).toEqual(["STATUS_CHANGE"]);
+    expect(await mpEvents(childrenL[100])).toEqual(["STATUS_CHANGE"]);
+  });
+
+  it("editar a nota reaplica o espelho em lote (sem timeout)", async () => {
+    await asUser(db, "authenticated", gestorId);
+    await update(
+      firstReceiptId,
+      "NE-L1",
+      "2026-12-01",
+      [
+        {
+          materialKey: "PERFIL LOTE::KG",
+          description: "PERFIL LOTE",
+          unit: "KG",
+          quantityKg: 50,
+        },
+      ],
+      [],
+    );
+    await asSuperUser(db);
+
+    // 50 (1ª nota) + 20 (2ª) = 70 kg: os 70 primeiros seguem verdes.
+    expect(await coveredChildren()).toBe(70);
+    expect(await mpCell(childrenL[69])).toMatchObject({ status: "CONCLUIDO" });
+    expect(await mpCell(childrenL[70])).toMatchObject({
+      status: "NAO_INICIADO",
+      completed: 0,
+    });
+    expect(await mpCell(rootL)).toMatchObject({
+      status: "NAO_INICIADO",
+      planned: CHILD_COUNT,
+      completed: 70,
+    });
+
+    // Quem saiu do verde registra a mudança de status.
+    expect(await mpEvents(childrenL[100])).toEqual(["STATUS_CHANGE", "STATUS_CHANGE"]);
+    expect(await mpEvents(rootL)).toHaveLength(3);
+  });
+});

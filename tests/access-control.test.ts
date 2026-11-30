@@ -58,7 +58,7 @@ async function addEmployee(
 describe("access control (migrations 101+)", () => {
   it("escopa usuários externos ao cliente vinculado e permite apenas criar abaixo dele", async () => {
     await asSuperUser(db);
-    const clientA = await addNode(null, "CLIENT", "Brafer");
+    const clientA = await addNode(null, "CLIENT", "Brafer - Araucária");
     const locationA = await addNode(clientA, "LOCATION", "Local A");
     const shiftA = await addNode(locationA, "SHIFT", "Turno A");
     const areaA = await addNode(shiftA, "AREA", "Área A");
@@ -87,12 +87,26 @@ describe("access control (migrations 101+)", () => {
       null,
       "Cliente B",
     );
-    const employeePayrollOther = await addEmployee(
+    const employeePayrollExpedition = await addEmployee(
       "752",
-      "EXT-PAYROLL-AMBIGUOUS",
-      "Funcionário de cliente diferente",
+      "EXT-PAYROLL-EXPEDITION",
+      "Funcionário da expedição pela folha",
       null,
-      "Outro Brafer",
+      "BRAFER EXPEDIÇÃO",
+    );
+    const employeePayrollFactory = await addEmployee(
+      "752",
+      "EXT-PAYROLL-FACTORY",
+      "Funcionário da fábrica pela folha",
+      null,
+      "Brafer Fábrica",
+    );
+    const employeePayrollEmbedded = await addEmployee(
+      "752",
+      "EXT-PAYROLL-EMBEDDED",
+      "Funcionário com o cliente no meio do texto",
+      null,
+      "OUTRO BRAFER",
     );
     await db.query(
       `insert into public.orders (code, type, customer_name)
@@ -212,11 +226,18 @@ describe("access control (migrations 101+)", () => {
       `select id from public.employees order by registration`,
     );
     const visibleEmployeeIds = visibleEmployees.map((row) => row.id);
-    expect(visibleEmployeeIds).toEqual(expect.arrayContaining([employeeA, employeePayrollA]));
+    expect(visibleEmployeeIds).toEqual(
+      expect.arrayContaining([
+        employeeA,
+        employeePayrollA,
+        employeePayrollExpedition,
+        employeePayrollFactory,
+        employeePayrollEmbedded,
+      ]),
+    );
     expect(visibleEmployeeIds).not.toContain(employeeB);
     expect(visibleEmployeeIds).not.toContain(employeeUnassigned);
     expect(visibleEmployeeIds).not.toContain(employeePayrollB);
-    expect(visibleEmployeeIds).not.toContain(employeePayrollOther);
 
     const { rows: hiddenOrders } = await db.query<{ count: number }>(
       `select count(*)::int as count from public.orders where code = 'EXTERNAL-ACCESS-TEST'`,
@@ -244,7 +265,7 @@ describe("access control (migrations 101+)", () => {
       `select * from public.current_profile_recruitment_clients()`,
     );
     expect(linkedRecruitmentClients).toEqual([
-      { id: clientA, name: "Brafer", active: true },
+      { id: clientA, name: "Brafer - Araucária", active: true },
     ]);
     await expect(
       db.query(

@@ -440,10 +440,17 @@ export function buildItemKey(orderCode: string, parentItem: string | null, descr
   return `${orderCode.trim().toUpperCase()}::#${description.trim().toUpperCase()}`;
 }
 
-/** Remove um pedido (apenas ADMIN — RLS também protege). */
+/** Remove um pedido; a permissão efetiva e o RLS também protegem a operação. */
 export async function deleteOrder(client: SupabaseServer, orderId: string): Promise<void> {
-  const { error } = await client.from("orders").delete().eq("id", orderId);
+  const { data, error } = await client
+    .from("orders")
+    .delete()
+    .eq("id", orderId)
+    .select("id");
   assertOk(error, "Não foi possível excluir o pedido");
+  if (!data || data.length === 0) {
+    throw new Error("Pedido não encontrado ou sem permissão para excluir.");
+  }
 }
 
 /**

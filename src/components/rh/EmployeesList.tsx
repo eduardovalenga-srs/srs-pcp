@@ -120,7 +120,7 @@ export function EmployeesList({
   const companies = [...new Map(employees.map((employee) => [employee.company_code, employee.company_name])).entries()]
     .sort(([codeA], [codeB]) => codeA.localeCompare(codeB, "pt-BR"));
 
-  const columnCount = 7 + (restricted ? 0 : 8) + (canEdit ? 1 : 0);
+  const columnCount = 7 + (restricted ? 2 : 8) + (canEdit ? 1 : 0);
 
   function apply(overrides: Partial<EmployeeListFilters>) {
     setFilters((current) => ({ ...current, ...overrides }));
@@ -231,9 +231,17 @@ export function EmployeesList({
               <TableHead aria-sort={ariaSort(sort, "registration")}>
                 <HeaderLabel sort={sortHeader("registration", "Matrícula")} filter={textFilter("registration", "Matrícula", "matrícula")} />
               </TableHead>
-              <TableHead aria-sort={ariaSort(sort, "name")}>
+              <TableHead className="min-w-72" aria-sort={ariaSort(sort, "name")}>
                 <HeaderLabel sort={sortHeader("name", "Nome")} filter={textFilter("name", "Nome", "nome")} />
               </TableHead>
+              {!restricted ? (
+                <TableHead aria-sort={ariaSort(sort, "registered_function")}>
+                  <HeaderLabel
+                    sort={sortHeader("registered_function", "Função Cadastrada")}
+                    filter={textFilter("registeredFunction", "Função Cadastrada", "função cadastrada")}
+                  />
+                </TableHead>
+              ) : null}
               {!restricted ? (
                 <TableHead aria-sort={ariaSort(sort, "company_name")}>
                   <HeaderLabel
@@ -255,7 +263,7 @@ export function EmployeesList({
               ) : null}
               {!restricted ? (
                 <TableHead aria-sort={ariaSort(sort, "billing_model")}>
-                  {sortHeader("billing_model", "Modelo de cobrança")}
+                  {sortHeader("billing_model", "Cob.", "Modelo de cobrança")}
                 </TableHead>
               ) : null}
               {!restricted ? (
@@ -318,14 +326,6 @@ export function EmployeesList({
                   />
                 </TableHead>
               ) : null}
-              {!restricted ? (
-                <TableHead aria-sort={ariaSort(sort, "registered_function")}>
-                  <HeaderLabel
-                    sort={sortHeader("registered_function", "Função Cadastrada")}
-                    filter={textFilter("registeredFunction", "Função Cadastrada", "função cadastrada")}
-                  />
-                </TableHead>
-              ) : null}
               <TableHead aria-sort={ariaSort(sort, "client")}>
                 <HeaderLabel sort={sortHeader("client", "Cliente")} filter={textFilter("client", "Cliente", "cliente")} />
               </TableHead>
@@ -338,19 +338,15 @@ export function EmployeesList({
               <TableHead aria-sort={ariaSort(sort, "area")}>
                 <HeaderLabel sort={sortHeader("area", "Área")} filter={textFilter("area", "Área", "área")} />
               </TableHead>
-              {!restricted ? (
-                <TableHead aria-sort={ariaSort(sort, "responsible_1")}>
-                  <HeaderLabel sort={sortHeader("responsible_1", "Lid.", "Líder")} filter={textFilter("responsible1", "Líder", "líder")} />
-                </TableHead>
-              ) : null}
-              {!restricted ? (
-                <TableHead aria-sort={ariaSort(sort, "responsible_2")}>
-                  <HeaderLabel
-                    sort={sortHeader("responsible_2", "Enc.", "Encarregado")}
-                    filter={textFilter("responsible2", "Encarregado", "encarregado")}
-                  />
-                </TableHead>
-              ) : null}
+              <TableHead aria-sort={ariaSort(sort, "responsible_1")}>
+                <HeaderLabel sort={sortHeader("responsible_1", "Lid.", "Líder")} filter={textFilter("responsible1", "Líder", "líder")} />
+              </TableHead>
+              <TableHead aria-sort={ariaSort(sort, "responsible_2")}>
+                <HeaderLabel
+                  sort={sortHeader("responsible_2", "Enc.", "Encarregado")}
+                  filter={textFilter("responsible2", "Encarregado", "encarregado")}
+                />
+              </TableHead>
               {canEdit ? <TableHead className="text-right">Ações</TableHead> : null}
             </TableRow>
           </TableHeader>
@@ -358,8 +354,9 @@ export function EmployeesList({
             {pageRows.map((employee) => (
               <TableRow key={employee.id}>
                 <TableCell className="font-medium">{employee.registration}</TableCell>
-                <TableCell>{employee.name}</TableCell>
-                {!restricted ? <TableCell>{employee.company_name}</TableCell> : null}
+                <TableCell className="min-w-72 whitespace-nowrap">{employee.name}</TableCell>
+                {!restricted ? <TableCell>{employee.registered_function ?? "—"}</TableCell> : null}
+                {!restricted ? <TableCell>{`${employee.company_code} - SRS`}</TableCell> : null}
                 {!restricted ? (
                   <TableCell>
                     {employee.billing_model ? EMPLOYEE_BILLING_MODEL_LABELS[employee.billing_model] : "—"}
@@ -373,13 +370,12 @@ export function EmployeesList({
                   </span>
                 </TableCell>
                 {!restricted ? <TableCell>{employee.registered_client ?? "—"}</TableCell> : null}
-                {!restricted ? <TableCell>{employee.registered_function ?? "—"}</TableCell> : null}
                 <TableCell>{employee.client ?? "—"}</TableCell>
                 <TableCell>{employee.location ?? "—"}</TableCell>
                 <TableCell>{employee.shift ?? "—"}</TableCell>
                 <TableCell>{employee.area ?? "—"}</TableCell>
-                {!restricted ? <TableCell>{employee.responsible_1 ?? "—"}</TableCell> : null}
-                {!restricted ? <TableCell>{employee.responsible_2 ?? "—"}</TableCell> : null}
+                <TableCell>{employee.responsible_1 ?? "—"}</TableCell>
+                <TableCell>{employee.responsible_2 ?? "—"}</TableCell>
                 {canEdit ? (
                   <TableCell className="text-right">
                     <Button size="sm" variant="outline" asChild>

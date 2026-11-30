@@ -1004,6 +1004,34 @@ m², m³, l, un, cx, sc).
 - A RPC `save_mp_receipt` ganhou o 6º parâmetro `p_free_items` (default `[]`); o
   overload antigo de 5 parâmetros foi removido.
 
+## Recebimento de MP sem timeout (migração 116)
+
+Em OFs grandes a RPC `save_mp_receipt` podia ser cancelada pelo `statement_timeout`
+do Postgres (SQLSTATE 57014). O custo vinha de trabalho repetido:
+
+- `mp_order_material_plan(p_order_id)` era reconstruído **para cada material** da nota
+  só para validar se a chave pertence à OF (até 500 vezes); `update_mp_receipt` tinha o
+  mesmo defeito;
+- o plano usava subconsultas correlacionadas por item (`parent_code` e `group_seq`);
+- `mp_receipt_sync_order` reconstruía o plano mais **duas** vezes (alocação e datas
+  efetivas) e aplicava o espelho **item a item** (`SELECT` + `UPDATE`/`INSERT` por item).
+
+A partir da 116:
+
+- o plano é carregado **uma vez** no save/update e a validação por linha é uma busca
+  O(1) num mapa `jsonb` de chaves;
+- `mp_order_material_plan` calcula `group_seq` numa **única agregação** e `parent_code`
+  por LEFT JOIN — mesma saída e mesma ordem de `fill_seq` (nada muda na distribuição);
+- o espelho é recalculado com o plano carregado uma vez e aplicado **em lote** por fase
+  (itens elegíveis e depois pais, como na 059);
+- o recálculo é serializado **por OF** com `pg_advisory_xact_lock` transacional: duas
+  notas concorrentes na mesma OF não calculam sobre snapshots diferentes;
+- `production_events` continua sendo gravado **somente** quando status ou quantidade
+  mudam (o planejado sozinho não gera evento).
+
+Coberto por `tests/mp-receipt.test.ts` (OF com 120 itens, recebimento parcial, agregado
+do pai, eventos e edição da nota).
+
 ## Peso concluído: MP pelas notas de entrada (migração 080)
 
 O painel **Peso concluído por processo** do dashboard (`get_completed_weight_stats`)

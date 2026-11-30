@@ -206,7 +206,13 @@ describe("EmployeesList", () => {
     expect(markup).not.toContain("JOAREZ DE OLIVEIRA");
     expect(markup).toContain("Exportar Excel");
     expect(markup).toContain("Modelo de cobrança");
+    expect(markup).toContain("Cob.");
     expect(markup).toContain("Função Cadastrada");
+    expect(markup).toContain("752 - SRS");
+    expect(markup).toContain("min-w-72 whitespace-nowrap");
+    expect(markup.indexOf("Nome")).toBeLessThan(markup.indexOf("Função Cadastrada"));
+    expect(markup.indexOf("Função Cadastrada")).toBeLessThan(markup.indexOf("Empresa"));
+    expect(markup.indexOf("Empresa")).toBeLessThan(markup.indexOf("Cob."));
     expect(markup).toContain("Hora");
     expect(markup).toContain("Ordenar por Matrícula");
     expect(markup).toContain('aria-sort="ascending"');
@@ -218,7 +224,12 @@ describe("EmployeesList", () => {
     );
 
     expect(markup).not.toContain("Modelo de cobrança");
+    expect(markup).not.toContain("Cob.");
     expect(markup).not.toContain(">Hora<");
     expect(markup).not.toContain(">KG<");
+    expect(markup).toContain("Líder");
+    expect(markup).toContain("Encarregado");
+    expect(markup).toContain("JOÃO LÍDER");
+    expect(markup).toContain("MARIA ENCARREGADA");
   });
 });

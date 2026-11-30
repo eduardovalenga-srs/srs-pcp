@@ -2714,6 +2714,86 @@ describe("RLS", () => {
     await asSuperUser(db);
   });
 
+  it("GESTOR com orders.delete exclui uma OF e seus itens", async () => {
+    await asSuperUser(db);
+    const { rows: orders } = await db.query<{ id: string }>(
+      `insert into public.orders (code, type) values ('OF-RLS-DELETE-GESTOR', 'OF') returning id`,
+    );
+    const orderId = orders[0]?.id as string;
+    const { rows: items } = await db.query<{ id: string }>(
+      `insert into public.order_items (order_id, description, quantity)
+       values ($1, 'Item removido em cascata', 1) returning id`,
+      [orderId],
+    );
+    const itemId = items[0]?.id as string;
+    const gestor = await createUser(db, "gestor-delete@serralheria.com", "GESTOR");
+
+    await asUser(db, "authenticated", gestor);
+    const deleted = await db.query<{ id: string }>(
+      "delete from public.orders where id = $1 returning id",
+      [orderId],
+    );
+    expect(deleted.rows.map((row) => row.id)).toEqual([orderId]);
+
+    await asSuperUser(db);
+    const { rows: remainingItems } = await db.query<{ id: string }>(
+      "select id from public.order_items where id = $1",
+      [itemId],
+    );
+    expect(remainingItems).toHaveLength(0);
+  });
+
+  it("RLS não exclui pedido quando orders.delete foi negada", async () => {
+    await asSuperUser(db);
+    const { rows: orders } = await db.query<{ id: string }>(
+      `insert into public.orders (code, type) values ('OF-RLS-DELETE-DENIED', 'OF') returning id`,
+    );
+    const orderId = orders[0]?.id as string;
+    const gestor = await createUser(db, "gestor-delete-denied@serralheria.com", "GESTOR");
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'orders.delete', false)`,
+      [gestor],
+    );
+
+    await asUser(db, "authenticated", gestor);
+    const deleted = await db.query<{ id: string }>(
+      "delete from public.orders where id = $1 returning id",
+      [orderId],
+    );
+    expect(deleted.rows).toHaveLength(0);
+
+    await asSuperUser(db);
+    const { rows: remainingOrders } = await db.query<{ id: string }>(
+      "select id from public.orders where id = $1",
+      [orderId],
+    );
+    expect(remainingOrders).toHaveLength(1);
+  });
+
+  it("VISUALIZADOR sem orders.delete não exclui pedidos", async () => {
+    await asSuperUser(db);
+    const { rows: orders } = await db.query<{ id: string }>(
+      `insert into public.orders (code, type) values ('OF-RLS-DELETE-VIEWER', 'OF') returning id`,
+    );
+    const orderId = orders[0]?.id as string;
+    const viewer = await createUser(db, "viewer-delete@serralheria.com", "VISUALIZADOR");
+
+    await asUser(db, "authenticated", viewer);
+    const deleted = await db.query<{ id: string }>(
+      "delete from public.orders where id = $1 returning id",
+      [orderId],
+    );
+    expect(deleted.rows).toHaveLength(0);
+
+    await asSuperUser(db);
+    const { rows: remainingOrders } = await db.query<{ id: string }>(
+      "select id from public.orders where id = $1",
+      [orderId],
+    );
+    expect(remainingOrders).toHaveLength(1);
+  });
+
   it("ADMIN gerencia processos; GESTOR não", async () => {
     const admin = await createUser(db, "admin@serralheria.com", "ADMIN");
     const gestor = await createUser(db, "gestor2@serralheria.com", "GESTOR");
