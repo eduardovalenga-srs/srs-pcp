@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -420,14 +420,17 @@ describe("buildPartsOfStructure", () => {
 // Arquivo real (public/TT10.xlsx) — ponta a ponta
 // -------------------------------------------------------------
 
-describe("arquivo real TT10 (public/TT10.xlsx)", () => {
+const hasRealTT10File = existsSync(path.join(process.cwd(), "public", "TT10.xlsx"));
+
+describe.skipIf(!hasRealTT10File)("arquivo real TT10 (public/TT10.xlsx)", () => {
   const realFilePath = path.join(process.cwd(), "public", "TT10.xlsx");
-  const bytes = readFileSync(realFilePath);
-  const arrayBuffer = () =>
+  const readRealFile = () => readFileSync(realFilePath);
+  const arrayBuffer = (bytes: Buffer) =>
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 
   it("parse + detecção: 1 aba, formato lista-pecas", () => {
-    const parsed = parseExcelFile(arrayBuffer(), "TT10.xlsx", bytes.byteLength);
+    const bytes = readRealFile();
+    const parsed = parseExcelFile(arrayBuffer(bytes), "TT10.xlsx", bytes.byteLength);
 
     expect(parsed.sheets).toHaveLength(1);
     expect(parsed.sheets[0]?.name).toBe("Página1");
@@ -440,7 +443,8 @@ describe("arquivo real TT10 (public/TT10.xlsx)", () => {
   });
 
   it("gera a OF TT10 com 7 conjuntos e 64 peças, sem erros", () => {
-    const parsed = parseExcelFile(arrayBuffer(), "TT10.xlsx", bytes.byteLength);
+    const bytes = readRealFile();
+    const parsed = parseExcelFile(arrayBuffer(bytes), "TT10.xlsx", bytes.byteLength);
     const { orders, ignoredColumns } = buildPartsOfStructure(
       parsed.sheets[0]!,
       { customerName: "VIA RONDON", deliveryDate: "2026-11-05" },

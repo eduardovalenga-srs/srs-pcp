@@ -1032,6 +1032,38 @@ A partir da 116:
 Coberto por `tests/mp-receipt.test.ts` (OF com 120 itens, recebimento parcial, agregado
 do pai, eventos e edição da nota).
 
+## Importação de OF grande sem timeout (migração 118)
+
+O PDF real da OF 2627-CA-7 (**122 pais + 364 filhos = 486 itens** e 6.804 linhas de
+processo) era cancelado pelo `statement_timeout` do Postgres (SQLSTATE 57014) na
+gravação: a RPC `apply_of_import` percorria o plano **item a item** (SELECT/INSERT/
+UPDATE/DELETE por pai, filho e material) e recriava a cadeia de `production_processes`
+por item.
+
+A partir da 118 a RPC mantém a **mesma assinatura, formato de plano, regras
+(028/030/032/034/040) e resultado**, mas grava em lote:
+
+- **pais e filhos**: `INSERT ... SELECT` só dos ausentes + `UPDATE ... FROM` apenas dos
+  que já existiam (o que nasce já entra com os valores do arquivo, como no laço antigo);
+- **processos**: um único `INSERT ... SELECT` por OF, com o status calculado pelo
+  prefixo da matéria-prima de cada item;
+- **materiais**: `DELETE` em lote + `INSERT ... SELECT`;
+- **itens que sumiram do arquivo**: um único `DELETE` final (como antes).
+
+O progresso existente continua intocado (status/OP do item, processos já concluídos) e a
+importação segue **atômica**: uma falha reverte tudo. A gravação da MESMA OF é
+serializada com `pg_advisory_xact_lock` (mesma estratégia da 116) — duas importações
+concorrentes não criam itens duplicados (não há unique em `(order_id, parent_item)`).
+A função também fixa `statement_timeout = '60s'` **só para ela** (recurso documentado
+pelo Supabase): a role `authenticated` corta qualquer statement em 8 s, e a gravação da
+OF inteira é um único comando em lote — as demais consultas seguem com o limite normal.
+Código de item vazio passa a ser recusado: antes cada reimportação inseria outra linha com
+`parent_item` nulo (o `=` nunca casa com NULL). Coberto por
+`tests/import-of-timeout.test.ts` (480 itens sintéticos, reimportação sem duplicar,
+preservação de progresso e rollback). No banco de teste (PGlite, 486 itens) a
+reimportação caiu de ~2,7 s para ~1,2 s e a criação de ~7,1 s para ~5,8 s.
+Rollback: `supabase/rollback_118_import_of_timeout.sql` restaura a definição da 071.
+
 ## Peso concluído: MP pelas notas de entrada (migração 080)
 
 O painel **Peso concluído por processo** do dashboard (`get_completed_weight_stats`)
