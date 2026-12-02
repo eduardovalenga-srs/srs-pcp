@@ -48,6 +48,40 @@ async function tableExists(name: string): Promise<boolean> {
 }
 
 describe("migrations", () => {
+  it("132 limita as telas de fábrica às OFs abertas por padrão", async () => {
+    await asSuperUser(db);
+    const { rows } = await db.query<{ proname: string; definition: string }>(
+      `select p.proname, pg_get_functiondef(p.oid) as definition
+         from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.proname in (
+            'get_production_rows',
+            'get_child_item_groups',
+            'get_child_items_totals',
+            'get_child_item_groups_page',
+            'get_child_items_kit_overdue_totals'
+          )`,
+    );
+    const byName = new Map(rows.map((row) => [row.proname, row.definition]));
+    expect(byName.get("get_production_rows")).toContain("o.status in ('PLANEJADO', 'EM_PRODUCAO')");
+    expect(byName.get("get_production_rows")).toContain("$2 = '__ALL__'");
+    expect(byName.get("get_production_rows")).toContain("scope_oi.id = pp.order_item_id");
+    expect(byName.get("get_production_rows")).toContain("scope_ship_o.status");
+    for (const name of [
+      "get_child_item_groups",
+      "get_child_items_totals",
+      "get_child_item_groups_page",
+      "get_child_items_kit_overdue_totals",
+    ]) {
+      expect(byName.get(name), name).toContain("o.status in ('PLANEJADO', 'EM_PRODUCAO')");
+    }
+    expect(byName.get("get_child_item_groups")).toContain("scope_parent_o.status");
+    expect(byName.get("get_child_items_totals")).toContain("scope_parent_o.status");
+    expect(byName.get("get_child_item_groups")).toContain("selected_process.code = 'EXP'");
+    expect(byName.get("get_child_items_totals")).toContain("selected_process.code = 'EXP'");
+  });
+
   it("cria todas as tabelas do schema", async () => {
     for (const table of [
       "profiles",

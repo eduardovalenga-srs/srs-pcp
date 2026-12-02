@@ -8,7 +8,7 @@ import { listFabrica2FilteredRows } from "@/lib/services/production.service";
 import { getScheduleIndex } from "@/lib/services/scheduling.service";
 import { createClient } from "@/lib/supabase/server";
 import { todayISODate } from "@/lib/utils/dates";
-import { DEFAULT_PRODUCTION_SORT, parseProductionFilters } from "@/lib/utils/filters";
+import { DEFAULT_PRODUCTION_SORT, parseFabrica2Filters } from "@/lib/utils/filters";
 import { errorMessage } from "@/lib/utils/supabase-result";
 import { hasPermission } from "@/lib/auth/access";
 import { getOrderFamilyAbbreviations } from "@/lib/repositories/orders.repository";
@@ -32,13 +32,14 @@ export async function GET(request: Request) {
       return Response.json({ error: "Seu perfil não tem permissão para exportar esta lista." }, { status: 403 });
     }
 
-    const filters = parseProductionFilters(searchParamsRecord(request));
+    const filters = parseFabrica2Filters(searchParamsRecord(request));
     const client = await createClient();
     const today = todayISODate();
 
+    const processesPromise = getActiveProcesses(client);
     const [processes, schedule] = await Promise.all([
-      getActiveProcesses(client),
-      getScheduleIndex(client),
+      processesPromise,
+      getScheduleIndex(client, processesPromise),
     ]);
     // Fábrica 2: recortes em MEMÓRIA — "Atrasados" do ACAB (entrega=OVERDUE)
     // e, na 051, "Atrasados" dos filtros de processo. A exportação sai com o

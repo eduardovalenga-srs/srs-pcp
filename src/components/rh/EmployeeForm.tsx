@@ -33,7 +33,6 @@ export function EmployeeForm({ employee = null }: EmployeeFormProps) {
         id: employee?.id ?? null,
         companyCode,
         companyName: company.name,
-        registration: String(formData.get("registration") ?? ""),
         name: String(formData.get("name") ?? ""),
         billingModel: String(formData.get("billingModel") ?? "HORA") as "HORA" | "KG",
         admissionDate: String(formData.get("admissionDate") ?? "") || null,
@@ -44,7 +43,11 @@ export function EmployeeForm({ employee = null }: EmployeeFormProps) {
         toast.error(result.message);
         return;
       }
-      toast.success(result.message);
+      toast.success(
+        result.registration
+          ? `${result.message} Matrícula gerada: ${result.registration}.`
+          : result.message,
+      );
       router.push("/rh/funcionarios");
     });
   }
@@ -71,10 +74,16 @@ export function EmployeeForm({ employee = null }: EmployeeFormProps) {
             ))}
           </select>
         </div>
-        <div className={fieldClass}>
-          <Label htmlFor="registration">Matrícula</Label>
-          <Input id="registration" name="registration" defaultValue={employee?.registration} maxLength={40} required />
-        </div>
+        {employee ? (
+          <div className={fieldClass}>
+            <Label htmlFor="registration">Matrícula</Label>
+            <Input id="registration" value={employee.registration} readOnly aria-readonly="true" />
+          </div>
+        ) : (
+          <p className="self-end pb-2 text-sm text-muted-foreground">
+            A matrícula será gerada automaticamente ao salvar.
+          </p>
+        )}
         <div className={fieldClass}>
           <Label htmlFor="name">Nome</Label>
           <Input id="name" name="name" defaultValue={employee?.name} maxLength={180} required />

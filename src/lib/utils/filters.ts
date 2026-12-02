@@ -214,7 +214,9 @@ export function isValidProcessSort(value: string): boolean {
 export function parseProductionFilters(params: SearchParamsRecord): ProductionFilters {
   const search = firstValue(params.q).trim();
   const orderStatusRaw = firstValue(params.status).toUpperCase();
-  const orderStatus = (ORDER_STATUSES as readonly string[]).includes(orderStatusRaw)
+  const orderStatus = orderStatusRaw === "ALL"
+    ? "TODAS"
+    : (ORDER_STATUSES as readonly string[]).includes(orderStatusRaw)
     ? (orderStatusRaw as OrderStatus)
     : "ALL";
 
@@ -280,6 +282,19 @@ export function parseProductionFilters(params: SearchParamsRecord): ProductionFi
     page,
     pageSize,
   };
+}
+
+/**
+ * Filtros da Fábrica 2: sem `status` na URL, mostra apenas OFs operacionais.
+ * `status=ALL` é explícito e mantém disponível a consulta histórica.
+ */
+export function parseFabrica2Filters(params: SearchParamsRecord): ProductionFilters {
+  const filters = parseProductionFilters(params);
+  const rawStatus = firstValue(params.status).trim().toUpperCase();
+  if (!rawStatus || (!(ORDER_STATUSES as readonly string[]).includes(rawStatus) && rawStatus !== "ALL")) {
+    return { ...filters, orderStatus: "ATIVAS" };
+  }
+  return filters;
 }
 
 /** Lê os filtros da listagem de pedidos a partir da URL. */
@@ -503,7 +518,9 @@ export function productionQueryString(filters: ProductionFilters, overrides: Par
   const next = { ...filters, ...overrides };
   return toSearchParams({
     q: next.search || undefined,
-    status: next.orderStatus === "ALL" ? undefined : next.orderStatus,
+    status: next.orderStatus === "ATIVAS" || next.orderStatus === "ALL"
+      ? undefined
+      : next.orderStatus === "TODAS" ? "ALL" : next.orderStatus,
     processo: next.processCode === "ALL" ? undefined : next.processCode,
     situacao: next.processStatus === "ALL" ? undefined : next.processStatus,
     // 051: opção "Atrasados" dos filtros de processo da Fábrica 2 — sai
@@ -782,10 +799,12 @@ export function activeFilterChips(filters: ProductionFilters): ActiveFilterChip[
     chips.push({ key: "search", label: `Busca: ${filters.search}`, clear: { search: "" } });
   }
 
-  if (filters.orderStatus !== "ALL") {
+  if (filters.orderStatus !== "ALL" && filters.orderStatus !== "ATIVAS") {
     chips.push({
       key: "orderStatus",
-      label: `Situação: ${ORDER_STATUS_LABELS[filters.orderStatus]}`,
+      label: filters.orderStatus === "TODAS"
+        ? "Situação: Todas (incluindo encerradas)"
+        : `Situação: ${ORDER_STATUS_LABELS[filters.orderStatus]}`,
       clear: { orderStatus: "ALL" },
     });
   }

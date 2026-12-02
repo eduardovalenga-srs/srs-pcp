@@ -1593,7 +1593,7 @@ describe("apply_of_import (016)", () => {
     const childRows = await callRows({ p_search: "C-1" });
     expect(childRows).toHaveLength(0);
 
-    const orderRows = await callRows({ p_search: "OF-700" });
+    const orderRows = await callRows({ p_search: "OF-700", p_order_status: "__ALL__" });
     expect(orderRows.map((row) => row.parent_item).sort()).toEqual(["P-1", "P-2"]);
   });
 

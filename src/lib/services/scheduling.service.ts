@@ -7,6 +7,7 @@ import {
 } from "@/lib/repositories/scheduling.repository";
 import type { SupabaseServer } from "@/lib/supabase/types";
 import type { OrderScheduleIndex } from "@/lib/types/scheduling";
+import type { ProcessDefinition } from "@/lib/types/production";
 import { buildScheduleIndex } from "@/lib/utils/sequenced-schedule";
 
 /**
@@ -17,10 +18,13 @@ import { buildScheduleIndex } from "@/lib/utils/sequenced-schedule";
  * das capacidades/âncoras de todos os processos, as filas são carregadas
  * juntas (093), combinadas com o catálogo ativo e com a última âncora salva.
  */
-export async function getScheduleIndex(client: SupabaseServer): Promise<OrderScheduleIndex> {
+export async function getScheduleIndex(
+  client: SupabaseServer,
+  activeProcesses?: Promise<ProcessDefinition[]>,
+): Promise<OrderScheduleIndex> {
   const [queues, processes, anchorOverride] = await Promise.all([
     getAllProcessScheduling(client),
-    getActiveProcesses(client),
+    activeProcesses ?? getActiveProcesses(client),
     getLatestProcessScheduleAnchor(client),
   ]);
   return buildScheduleIndex(queues, processes, anchorOverride);

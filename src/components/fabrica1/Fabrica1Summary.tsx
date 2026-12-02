@@ -5,6 +5,7 @@ import { AlertTriangle, Inbox, Truck } from "lucide-react";
 import type { KitOverdueTotals } from "@/lib/utils/child-item-groups";
 import type { ChildItemFilters } from "@/lib/types/order";
 import { Fabrica1OverdueCard } from "@/components/fabrica1/Fabrica1OverdueCard";
+import { Fabrica1ExpeditionCard } from "@/components/fabrica1/Fabrica1ExpeditionCard";
 import { childItemQueryString } from "@/lib/utils/filters";
 import { formatQuantity, formatWeight } from "@/lib/utils/formatting";
 import { cn } from "@/lib/utils";
@@ -150,6 +151,12 @@ export function Fabrica1Summary({
         if (card.key === "overdue" && kitOverdue === null) {
           return (
             <Fabrica1OverdueCard key={card.key} filters={filters} active={card.active ?? false} />
+          );
+        }
+
+        if (card.key === "kit" && expedition === undefined) {
+          return (
+            <Fabrica1ExpeditionCard key={card.key} filters={filters} active={card.active ?? false} />
           );
         }
 

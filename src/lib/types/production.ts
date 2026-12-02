@@ -93,7 +93,8 @@ export interface ProductionRow {
 
 export interface ProductionFilters {
   search: string;
-  orderStatus: OrderStatus | "ALL";
+  /** ATIVAS é o escopo padrão das fábricas; ALL inclui também OFs encerradas. */
+  orderStatus: OrderStatus | "ATIVAS" | "TODAS" | "ALL";
   processCode: string | "ALL";
   processStatus: ProcessStatus | "ALL";
   /**

@@ -56,6 +56,83 @@ async function addEmployee(
 }
 
 describe("access control (migrations 101+)", () => {
+  it("permite criar funcionários com permissão efetiva e empresa autorizada, gerando matrícula", async () => {
+    await asSuperUser(db);
+    const { rows: insertPolicies } = await db.query<{
+      policyname: string;
+      permissive: string;
+      cmd: string;
+      with_check: string | null;
+    }>(
+      `select policyname, permissive, cmd, with_check
+         from pg_policies
+        where schemaname = 'public' and tablename = 'employees' and cmd = 'INSERT'`,
+    );
+    expect(insertPolicies).toHaveLength(1);
+    expect(insertPolicies[0]?.with_check).toContain("rh.employees.create");
+    const internalId = await createUser(db, "employee-create-scope@test.local", "VISUALIZADOR");
+    await db.query(
+      `insert into public.profile_company_access (profile_id, company_code)
+       values ($1, '750')`,
+      [internalId],
+    );
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'rh.employees.create', true)`,
+      [internalId],
+    );
+
+    await asUser(db, "authenticated", internalId);
+    const { rows: accessChecks } = await db.query<{
+      can_create: boolean;
+      can_view: boolean;
+      company_allowed: boolean;
+      is_external: boolean;
+    }>(
+      `select
+         public.current_profile_has_permission('rh.employees.create') as can_create,
+         public.current_profile_has_permission('rh.employees.view') as can_view,
+         public.current_profile_company_allowed('750') as company_allowed,
+         public.current_profile_is_external() as is_external`,
+    );
+    expect(accessChecks[0]).toEqual({
+      can_create: true,
+      can_view: false,
+      company_allowed: true,
+      is_external: false,
+    });
+    await db.query(
+      `insert into public.employees (company_code, company_name, name)
+       values ('750', 'SRS 750', 'Cadastro manual via RLS')`,
+    );
+    await asSuperUser(db);
+    const { rows: saved } = await db.query<{ registration: string }>(
+      `select registration from public.employees where name = 'Cadastro manual via RLS'`,
+    );
+    expect(saved[0]?.registration).toMatch(/^SIS-[A-F0-9]{32}$/);
+
+    await asUser(db, "authenticated", internalId);
+    await expect(
+      db.query(
+        `insert into public.employees (company_code, company_name, name)
+         values ('752', 'SRS 752', 'Empresa fora do escopo')`,
+      ),
+    ).rejects.toThrow(/row-level security/i);
+  });
+
+  it("nega a criação de funcionário sem a permissão efetiva", async () => {
+    await asSuperUser(db);
+    const internalId = await createUser(db, "employee-create-denied@test.local", "VISUALIZADOR");
+
+    await asUser(db, "authenticated", internalId);
+    await expect(
+      db.query(
+        `insert into public.employees (company_code, company_name, name)
+         values ('750', 'SRS 750', 'Sem permissão')`,
+      ),
+    ).rejects.toThrow(/row-level security/i);
+  });
+
   it("escopa usuários externos ao cliente vinculado e permite apenas criar abaixo dele", async () => {
     await asSuperUser(db);
     const clientA = await addNode(null, "CLIENT", "Brafer - Araucária");

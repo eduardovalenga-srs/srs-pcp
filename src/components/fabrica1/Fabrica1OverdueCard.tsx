@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 
@@ -19,9 +19,10 @@ export function Fabrica1OverdueCard({ filters, active }: Fabrica1OverdueCardProp
   const summaryQuery = childItemQueryString({ ...filters, overdue: false, page: 1 });
   const [loaded, setLoaded] = useState<{ query: string; totals: KitOverdueTotals } | null>(null);
   const [requestError, setRequestError] = useState<{ query: string; message: string } | null>(null);
+  const [requestedQuery, setRequestedQuery] = useState<string | null>(null);
   const totals = loaded?.query === summaryQuery ? loaded.totals : null;
   const error = requestError?.query === summaryQuery ? requestError.message : null;
-  const loading = totals === null && error === null;
+  const loading = requestedQuery === summaryQuery && totals === null && error === null;
 
   const className = cn(
     "flex h-full flex-col gap-1 rounded border border-status-late/50 bg-card px-3 py-2 text-status-late transition-colors col-span-2",
@@ -51,6 +52,7 @@ export function Fabrica1OverdueCard({ filters, active }: Fabrica1OverdueCardProp
   );
 
   const loadTotals = useCallback(async (signal?: AbortSignal) => {
+    setRequestedQuery(summaryQuery);
     try {
       const response = await fetch(
         `/api/fabrica-1/overdue${summaryQuery ? `?${summaryQuery}` : ""}`,
@@ -69,12 +71,6 @@ export function Fabrica1OverdueCard({ filters, active }: Fabrica1OverdueCardProp
       });
     }
   }, [summaryQuery]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void Promise.resolve().then(() => loadTotals(controller.signal));
-    return () => controller.abort();
-  }, [loadTotals]);
 
   if (totals !== null) {
     const overdueQuery = childItemQueryString({ ...filters, overdue: true, page: 1 });

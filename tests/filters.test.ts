@@ -8,6 +8,7 @@ import {
   isSortableColumn,
   isValidProcessSort,
   normalizeDeliveryPeriod,
+  parseFabrica2Filters,
   orderQueryString,
   parseChildItemFilters,
   parseOrderFilters,
@@ -250,6 +251,15 @@ describe("parseProductionFilters", () => {
 
     // Desligada, a chave some da URL (endereço volta a ficar limpo).
     expect(productionQueryString({ ...filters, processOverdue: false })).not.toContain("procsatrasado");
+  });
+});
+
+describe("parseFabrica2Filters", () => {
+  it("usa OFs abertas por padrão e permite pedir explicitamente todas as situações", () => {
+    expect(parseFabrica2Filters({}).orderStatus).toBe("ATIVAS");
+    expect(parseFabrica2Filters({ status: "ALL" }).orderStatus).toBe("TODAS");
+    expect(parseFabrica2Filters({ status: "CONCLUIDO" }).orderStatus).toBe("CONCLUIDO");
+    expect(parseFabrica2Filters({ status: "inválido" }).orderStatus).toBe("ATIVAS");
   });
 });
 

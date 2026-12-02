@@ -27,7 +27,8 @@ export async function GET(request: Request) {
 
     const filters = parseChildItemFilters(searchParamsRecord(request));
     const client = await createClient();
-    const processes = await getActiveProcesses(client);
+    const processesPromise = getActiveProcesses(client);
+    const processes = await processesPromise;
     const processId =
       filters.processCode === "ALL"
         ? null
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
       return Response.json({ records: 0, qty: 0, weight: 0 });
     }
 
-    const schedule = await getScheduleIndex(client);
+    const schedule = await getScheduleIndex(client, Promise.resolve(processes));
     const today = todayISODate();
     const totals = filters.orderFamilyAbbreviation
       ? await (async () => {

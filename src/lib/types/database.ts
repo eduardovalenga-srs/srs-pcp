@@ -933,7 +933,7 @@ export type Database = {
           id?: string;
           company_code: string;
           company_name: string;
-          registration: string;
+          registration?: string;
           name: string;
           billing_model?: EmployeeBillingModelValue;
           admission_date?: string | null;

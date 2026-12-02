@@ -117,7 +117,7 @@ describe("Fabrica2Summary — carregamento assíncrono dos KPIs", () => {
     expect(cardSection(html, "Eventos", "Atrasados")).toContain(">20<");
     expect(html).toContain("Atrasados");
     expect(html).toContain("Acabamento");
-    expect(html).toContain("Calculando…");
-    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("Calcular resumo");
+    expect(html).toContain('aria-busy="false"');
   });
 });

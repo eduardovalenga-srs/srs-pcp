@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Paintbrush } from "lucide-react";
 
@@ -23,11 +23,13 @@ export function Fabrica2FilteredCards({ filters, overdue, acabamento }: Fabrica2
   );
   const [loaded, setLoaded] = useState<{ query: string; summary: ProductionFilteredSummary } | null>(null);
   const [requestError, setRequestError] = useState<{ query: string; message: string } | null>(null);
+  const [requestedQuery, setRequestedQuery] = useState<string | null>(null);
   const summary = loaded?.query === summaryQuery ? loaded.summary : initialSummary;
   const error = requestError?.query === summaryQuery ? requestError.message : null;
-  const loading = summary === null && error === null;
+  const loading = requestedQuery === summaryQuery && summary === null && error === null;
 
   const loadSummary = useCallback(async (signal?: AbortSignal) => {
+    setRequestedQuery(summaryQuery);
     try {
       const response = await fetch(
         `/api/fabrica-2/summary${summaryQuery ? `?${summaryQuery}` : ""}`,
@@ -47,13 +49,6 @@ export function Fabrica2FilteredCards({ filters, overdue, acabamento }: Fabrica2
       });
     }
   }, [summaryQuery]);
-
-  useEffect(() => {
-    if (initialSummary !== null) return;
-    const controller = new AbortController();
-    void Promise.resolve().then(() => loadSummary(controller.signal));
-    return () => controller.abort();
-  }, [initialSummary, loadSummary]);
 
   const cards = [
     {

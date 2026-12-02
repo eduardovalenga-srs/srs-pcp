@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getChildItemsPage } from "@/lib/services/orders.service";
-import { getDashboardData } from "@/lib/services/production.service";
 import { parseChildItemFilters } from "@/lib/utils/filters";
 import { pluralize } from "@/lib/utils/formatting";
 import { AccessDenied } from "@/components/shared/AccessDenied";
@@ -48,12 +47,11 @@ export default async function Fabrica1Page({ searchParams }: PageProps<"/fabrica
   }
 
   let data: Awaited<ReturnType<typeof getChildItemsPage>>;
-  let stats: Awaited<ReturnType<typeof getDashboardData>>;
   try {
     const client = await createClient();
-    // 037: o KPI global de Expedição (card KIT) vem junto; o atraso por KIT
-    // do card "Atrasados" é calculado dentro de getChildItemsPage, pelo filtro atual.
-    [data, stats] = await Promise.all([getChildItemsPage(client, filters), getDashboardData(client)]);
+    // Os KPIs globais são carregados sob demanda pelos próprios cards para
+    // que suas agregações não bloqueiem nem concorram com a lista inicial.
+    data = await getChildItemsPage(client, filters);
   } catch (error) {
     return (
       <>
@@ -95,7 +93,6 @@ export default async function Fabrica1Page({ searchParams }: PageProps<"/fabrica
           qtyTotal={data.qtyTotal}
           weightTotal={data.weightTotal}
           kitOverdue={data.kitOverdue}
-          expedition={stats.expedition}
           filters={filters}
         />
 

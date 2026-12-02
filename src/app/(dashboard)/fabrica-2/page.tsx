@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getProductionPage } from "@/lib/services/production.service";
-import { parseProductionFilters } from "@/lib/utils/filters";
+import { parseFabrica2Filters } from "@/lib/utils/filters";
 import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { ExportButton } from "@/components/shared/ExportButton";
@@ -37,7 +37,7 @@ export default async function Fabrica2Page({ searchParams }: PageProps<"/fabrica
     );
   }
 
-  const filters = parseProductionFilters(await searchParams);
+  const filters = parseFabrica2Filters(await searchParams);
 
   let data: Awaited<ReturnType<typeof getProductionPage>>;
   try {

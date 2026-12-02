@@ -1,12 +1,25 @@
+import { randomUUID } from "node:crypto";
+
 import type { SupabaseServer } from "@/lib/supabase/types";
 import type { EmployeeRow } from "@/lib/types/database";
 import type { SaveEmployeeOutput } from "@/lib/validators/employee.schema";
 import { assertOk } from "@/lib/utils/supabase-result";
+import { generateEmployeeRegistration } from "@/lib/utils/employee-registration";
 
 const EMPLOYEE_COLUMNS =
   "id, company_code, company_name, registration, name, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, allocation_position_id, created_at, updated_at, created_by, updated_by";
 
 const EMPLOYEE_PAGE_SIZE = 1000;
+const SAVE_EMPLOYEE_ERROR = "Não foi possível salvar o funcionário";
+/** Tentativas de gerar uma matrícula que não colida com outra da mesma empresa. */
+const REGISTRATION_ATTEMPTS = 5;
+
+function isRegistrationCollision(error: { code?: string | null; message: string }): boolean {
+  return (
+    error.code === "23505" &&
+    /employees_company_registration_unique/i.test(error.message)
+  );
+}
 
 /**
  * Carrega todos os funcionários, percorrendo as páginas do PostgREST.
@@ -57,16 +70,14 @@ export async function saveEmployee(
   client: SupabaseServer,
   input: SaveEmployeeOutput,
   userId: string,
-): Promise<EmployeeRow> {
+): Promise<Pick<EmployeeRow, "id" | "registration">> {
   const values = {
     company_code: input.companyCode,
     company_name: input.companyName,
-    registration: input.registration,
     name: input.name,
     billing_model: input.billingModel,
     admission_date: input.admissionDate || null,
     dismissal_date: input.dismissalDate || null,
-    updated_by: userId,
     ...(input.location !== undefined ? { location: input.location || null } : {}),
     ...(input.shift !== undefined ? { shift: input.shift || null } : {}),
     ...(input.area !== undefined ? { area: input.area || null } : {}),
@@ -75,13 +86,43 @@ export async function saveEmployee(
     ...(input.responsible2 !== undefined ? { responsible_2: input.responsible2 || null } : {}),
   };
 
-  const query = input.id
-    ? client.from("employees").update(values).eq("id", input.id)
-    : client.from("employees").insert({ ...values, created_by: userId });
-  const { data, error } = await query.select(EMPLOYEE_COLUMNS).single();
+  if (input.id) {
+    // A matrícula é preservada na edição: só a criação gera um novo valor.
+    const { data, error } = await client
+      .from("employees")
+      .update({ ...values, updated_by: userId })
+      .eq("id", input.id)
+      .select("id, registration")
+      .single();
 
-  assertOk(error, "Não foi possível salvar o funcionário");
-  return data as unknown as EmployeeRow;
+    assertOk(error, SAVE_EMPLOYEE_ERROR);
+    return data as Pick<EmployeeRow, "id" | "registration">;
+  }
+
+  let lastError: { code?: string | null; message: string } | null = null;
+  for (let attempt = 0; attempt < REGISTRATION_ATTEMPTS; attempt += 1) {
+    const id = randomUUID();
+    const registration = generateEmployeeRegistration();
+    const { error } = await client.from("employees").insert({
+      ...values,
+      id,
+      registration,
+      created_by: userId,
+    });
+
+    if (!error) return { id, registration };
+
+    lastError = error;
+    // Só insiste quando o conflito é de matrícula; qualquer outro erro
+    // (permissão, escopo de empresa etc.) deve chegar ao usuário imediatamente.
+    if (!isRegistrationCollision(error)) break;
+  }
+
+  if (lastError && isRegistrationCollision(lastError)) {
+    throw new Error(`${SAVE_EMPLOYEE_ERROR}: não foi possível gerar uma matrícula única. Tente novamente.`);
+  }
+  assertOk(lastError, SAVE_EMPLOYEE_ERROR);
+  throw new Error(`${SAVE_EMPLOYEE_ERROR}: erro inesperado ao gerar matrícula.`);
 }
 
 export async function importEmployees(

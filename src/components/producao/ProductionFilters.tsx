@@ -194,6 +194,7 @@ export function ProductionFiltersBar({ filters, processes }: ProductionFiltersPr
           onValueChange={setSelect("orderStatus")}
           options={[
             { value: "ALL", label: "Todas as situações" },
+            { value: "TODAS", label: "Todas (incluindo encerradas)" },
             ...ORDER_STATUSES.map((status) => ({ value: status, label: ORDER_STATUS_LABELS[status] })),
           ]}
         />

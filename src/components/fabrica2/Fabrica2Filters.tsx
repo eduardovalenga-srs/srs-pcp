@@ -193,7 +193,8 @@ export function Fabrica2FiltersBar({ filters, processes }: Fabrica2FiltersProps)
           value={filters.orderStatus}
           onValueChange={setSelect("orderStatus")}
           options={[
-            { value: "ALL", label: "Todas as situações" },
+            { value: "ATIVAS", label: "Em aberto" },
+            { value: "TODAS", label: "Todas (incluindo encerradas)" },
             ...ORDER_STATUSES.map((status) => ({ value: status, label: ORDER_STATUS_LABELS[status] })),
           ]}
         />

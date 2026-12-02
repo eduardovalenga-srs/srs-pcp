@@ -6,7 +6,8 @@ export const saveEmployeeSchema = z.object({
   id: z.string().uuid().nullable().optional(),
   companyCode: z.string().trim().min(1, "Selecione a empresa").max(12),
   companyName: z.string().trim().min(1, "Informe a empresa").max(150),
-  registration: z.string().trim().min(1, "Informe a matrícula").max(40),
+  // A matrícula não vem mais do formulário: cadastros manuais recebem uma
+  // matrícula gerada no servidor e a importação mantém a numeração da folha.
   name: z.string().trim().min(1, "Informe o nome").max(180),
   billingModel: z.enum(EMPLOYEE_BILLING_MODELS).default("HORA"),
   admissionDate: z.string().date().nullable().optional(),

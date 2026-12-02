@@ -70,7 +70,10 @@ export async function getProductionRows(
 ): Promise<ProductionResult> {
   const { data, error } = await client.rpc("get_production_rows", {
     p_search: filters.search || null,
-    p_order_status: filters.orderStatus === "ALL" ? null : filters.orderStatus,
+    p_order_status:
+      filters.orderStatus === "ATIVAS" || filters.orderStatus === "ALL"
+        ? null
+        : filters.orderStatus === "TODAS" ? "__ALL__" : filters.orderStatus,
     p_process_code: filters.processCode === "ALL" ? null : filters.processCode,
     p_process_status: filters.processStatus === "ALL" ? null : filters.processStatus,
     p_delivery_filter: filters.delivery,
@@ -171,7 +174,12 @@ export async function getProductionOrderRows(
 ): Promise<ProductionOrderResult> {
   const { data, error } = await client.rpc("get_production_rows_by_order", {
     p_search: filters.search || null,
-    p_order_status: filters.orderStatus === "ALL" ? null : filters.orderStatus,
+    // A gestão de entregas mantém o universo histórico; ATIVAS é o default
+    // operacional exclusivo da tela da Fábrica 2.
+    p_order_status:
+      filters.orderStatus === "ALL" || filters.orderStatus === "ATIVAS" || filters.orderStatus === "TODAS"
+        ? null
+        : filters.orderStatus,
     p_process_code: filters.processCode === "ALL" ? null : filters.processCode,
     p_process_status: filters.processStatus === "ALL" ? null : filters.processStatus,
     p_delivery_filter: filters.delivery,

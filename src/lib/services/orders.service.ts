@@ -101,9 +101,10 @@ export async function getChildItemsPage(
   client: SupabaseServer,
   filters: ChildItemFilters,
 ): Promise<ChildItemPage> {
+  const processesPromise = getActiveProcesses(client);
   const [processes, schedule] = await Promise.all([
-    getActiveProcesses(client),
-    getScheduleIndex(client),
+    processesPromise,
+    getScheduleIndex(client, processesPromise),
   ]);
   const today = todayISODate();
 

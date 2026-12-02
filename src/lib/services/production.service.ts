@@ -195,9 +195,10 @@ export async function getProductionPage(
   filters: ProductionFilters,
 ): Promise<ProductionPage> {
   const today = todayISODate();
+  const processesPromise = getActiveProcesses(client);
   const [processes, schedule] = await Promise.all([
-    getActiveProcesses(client),
-    getScheduleIndex(client),
+    processesPromise,
+    getScheduleIndex(client, processesPromise),
   ]);
 
   const familySort = filters.sort === "product_family";
@@ -345,6 +346,9 @@ export async function getProductionOrdersPage(
               client,
               {
                 ...filters,
+                // A gestão de OF pode incluir históricos; sua RPC de itens
+                // precisa preservar o mesmo escopo das OFs agregadas.
+                orderStatus: filters.orderStatus === "ALL" ? "TODAS" : filters.orderStatus,
                 orderFamilyAbbreviation: "",
                 sort: DEFAULT_PRODUCTION_SORT,
                 page,

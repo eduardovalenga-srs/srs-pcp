@@ -16,7 +16,12 @@ import {
 } from "@/lib/validators/employee.schema";
 import type { EmployeeImportRow } from "@/lib/types/employee";
 
-export type EmployeeActionResult = { success: boolean; message: string; id?: string };
+export type EmployeeActionResult = {
+  success: boolean;
+  message: string;
+  id?: string;
+  registration?: string;
+};
 
 export async function saveEmployeeAction(input: SaveEmployeeInput): Promise<EmployeeActionResult> {
   try {
@@ -32,11 +37,23 @@ export async function saveEmployeeAction(input: SaveEmployeeInput): Promise<Empl
     const client = await createClient();
     const saved = await saveEmployee(client, parsed.data, user.id);
     revalidatePath("/rh/funcionarios");
-    return { success: true, message: "Funcionário salvo com sucesso.", id: saved.id };
+    return {
+      success: true,
+      message: "Funcionário salvo com sucesso.",
+      id: saved.id,
+      ...(parsed.data.id ? {} : { registration: saved.registration }),
+    };
   } catch (error) {
     const message = errorMessage(error);
     if (/employees_company_registration_unique/i.test(message)) {
       return { success: false, message: "Já existe funcionário com essa matrícula nesta empresa." };
+    }
+    if (/row-level security policy for table ["']employees["']/i.test(message)) {
+      return {
+        success: false,
+        message:
+          "Não foi possível salvar o funcionário. Confira se você tem permissão para cadastrar funcionários e acesso à empresa selecionada.",
+      };
     }
     return { success: false, message };
   }
