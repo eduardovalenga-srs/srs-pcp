@@ -43,10 +43,13 @@ const CREATE_PERMISSION: Record<string, PermissionKey> = {
 function revalidateAllocationViews() {
   revalidatePath("/rh/alocacoes");
   revalidatePath("/rh/funcionarios");
+  revalidatePath("/rh/obras");
+  revalidatePath("/rh/clientes");
+  revalidatePath("/gerencial/dre");
 }
 
 /**
- * Confirma que o nó pertence à subárvore de um cliente autorizado.
+ * Confirma que o nó pertence à subárvore de uma obra autorizada.
  * A RLS também aplica a regra; esta checagem evita depender apenas dela e
  * cobre funções `security definer` que a contornariam.
  */
@@ -86,7 +89,7 @@ export async function createEmployeeAllocationNodeAction(
       return { success: false, message: "Uma posição não pode receber novos níveis." };
     }
     if (!parent && nodeType !== "CLIENT") {
-      return { success: false, message: "Somente clientes podem ser criados na raiz da árvore." };
+      return { success: false, message: "Somente obras podem ser criadas na raiz da árvore." };
     }
 
     const required = CREATE_PERMISSION[nodeType];
@@ -96,7 +99,7 @@ export async function createEmployeeAllocationNodeAction(
 
     if (isExternalAccess(user.access)) {
       if (!parent) {
-        return { success: false, message: "Usuários externos não podem criar clientes." };
+        return { success: false, message: "Usuários externos não podem criar obras." };
       }
       if (!(await isNodeInScope(client, user.access, parent.id))) {
         return { success: false, message: "Este item pertence a outra operação." };
@@ -111,6 +114,7 @@ export async function createEmployeeAllocationNodeAction(
       name: parsed.data.name,
       locationLeader: nodeType === "LOCATION" ? parsed.data.locationLeader : undefined,
       locationSupervisor: nodeType === "LOCATION" ? parsed.data.locationSupervisor : undefined,
+      roleId: nodeType === "POSITION" ? parsed.data.roleId : undefined,
       userId: user.id,
       returnId: false,
     });
@@ -146,6 +150,7 @@ export async function updateEmployeeAllocationNodeAction(
       user.id,
       node.node_type === "LOCATION" ? parsed.data.locationLeader : undefined,
       node.node_type === "LOCATION" ? parsed.data.locationSupervisor : undefined,
+      node.node_type === "POSITION" ? parsed.data.roleId : undefined,
     );
     revalidateAllocationViews();
     return { success: true, message: "Item atualizado com sucesso." };

@@ -17,7 +17,7 @@ export interface TestDb {
  *  - default privileges equivalentes ao projeto Supabase
  * e aplica as migrations em ordem.
  */
-export async function createTestDatabase(): Promise<TestDb> {
+export async function createTestDatabase(options: { maxMigration?: string } = {}): Promise<TestDb> {
   const db = new PGlite();
 
   await db.exec(`
@@ -63,6 +63,7 @@ export async function createTestDatabase(): Promise<TestDb> {
     } catch (error) {
       throw new Error(`Falha ao aplicar migration ${file}: ${(error as Error).message}`, { cause: error });
     }
+    if (options.maxMigration === file) break;
   }
 
   return { db, close: () => db.close() };

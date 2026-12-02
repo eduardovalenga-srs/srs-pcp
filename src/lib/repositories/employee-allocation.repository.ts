@@ -3,7 +3,7 @@ import type { EmployeeAllocationNodeRow } from "@/lib/types/database";
 import { assertOk } from "@/lib/utils/supabase-result";
 
 const NODE_COLUMNS =
-  "id, company_code, company_name, parent_id, node_type, name, location_leader, location_supervisor, active, sort_order, created_at, updated_at, created_by, updated_by";
+  "id, company_code, company_name, parent_id, node_type, name, location_leader, location_supervisor, role_id, active, sort_order, created_at, updated_at, created_by, updated_by";
 
 export async function getEmployeeAllocationNodes(
   client: SupabaseServer,
@@ -42,6 +42,7 @@ type CreateEmployeeAllocationNodeInput = {
   name: string;
   locationLeader?: string | null;
   locationSupervisor?: string | null;
+  roleId?: string | null;
   userId: string;
 };
 
@@ -65,6 +66,7 @@ export async function createEmployeeAllocationNode(
     name: input.name,
     location_leader: input.nodeType === "LOCATION" ? input.locationLeader || null : null,
     location_supervisor: input.nodeType === "LOCATION" ? input.locationSupervisor || null : null,
+    role_id: input.nodeType === "POSITION" ? input.roleId || null : null,
     created_by: input.userId,
     updated_by: input.userId,
   };
@@ -92,12 +94,14 @@ export async function updateEmployeeAllocationNode(
   userId: string,
   locationLeader?: string | null,
   locationSupervisor?: string | null,
+  roleId?: string | null,
 ): Promise<void> {
   const values = {
     name,
     updated_by: userId,
     ...(locationLeader !== undefined ? { location_leader: locationLeader || null } : {}),
     ...(locationSupervisor !== undefined ? { location_supervisor: locationSupervisor || null } : {}),
+    ...(roleId !== undefined ? { role_id: roleId || null } : {}),
   };
   const { error } = await client
     .from("employee_allocation_nodes")

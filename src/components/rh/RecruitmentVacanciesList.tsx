@@ -78,14 +78,14 @@ export function RecruitmentVacanciesList({
 
       <div className="grid items-end gap-3 sm:grid-cols-[minmax(12rem,0.8fr)_minmax(16rem,1.5fr)_auto]">
         <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">
-          <span>Cliente</span>
+          <span>Obra</span>
           <select
             value={customerFilter}
             onChange={(event) => setCustomerFilter(event.target.value)}
-            aria-label="Filtrar vagas por cliente"
+            aria-label="Filtrar vagas por obra"
             className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm font-normal shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
           >
-            <option value={ALL_RECRUITMENT_CUSTOMERS}>Todos os clientes</option>
+            <option value={ALL_RECRUITMENT_CUSTOMERS}>Todas as obras</option>
             {customerOptions.map((customer) => (
               <option key={customer} value={customer}>{customer}</option>
             ))}
@@ -96,7 +96,7 @@ export function RecruitmentVacanciesList({
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar cargo, cliente ou responsável"
+            placeholder="Buscar cargo, obra ou responsável"
             aria-label="Buscar vagas"
             className="pl-9"
           />
@@ -157,7 +157,7 @@ export function RecruitmentVacanciesList({
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        {filtered.length} vaga(s) encontrada(s) entre {customerVacancies.length} cadastrada(s) no escopo do cliente.
+        {filtered.length} vaga(s) encontrada(s) entre {customerVacancies.length} cadastrada(s) no escopo da obra.
       </p>
     </div>
   );
@@ -172,7 +172,7 @@ function VacancyCard({ vacancy }: { vacancy: VacancyListItem }) {
     >
       <div>
         <h2 className="line-clamp-2 text-sm font-semibold">{vacancy.title}</h2>
-        <p className="mt-1 text-xs text-muted-foreground">{vacancy.customer || "Cliente não informado"}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{vacancy.customer || "Obra não informada"}</p>
       </div>
       <div className="space-y-1.5 text-xs text-muted-foreground">
         <p className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />{vacancy.location || "Local não informado"} · {vacancy.department}</p>

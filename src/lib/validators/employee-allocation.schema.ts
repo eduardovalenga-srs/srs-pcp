@@ -5,6 +5,7 @@ export const createEmployeeAllocationNodeSchema = z.object({
   name: z.string().trim().min(1, "Informe o nome").max(120, "Máximo de 120 caracteres"),
   locationLeader: z.string().trim().max(150, "Máximo de 150 caracteres").optional(),
   locationSupervisor: z.string().trim().max(150, "Máximo de 150 caracteres").optional(),
+  roleId: z.string().uuid("Cargo inválido").nullable().optional(),
 });
 
 export const updateEmployeeAllocationNodeSchema = z.object({
@@ -12,6 +13,7 @@ export const updateEmployeeAllocationNodeSchema = z.object({
   name: z.string().trim().min(1, "Informe o nome").max(120, "Máximo de 120 caracteres"),
   locationLeader: z.string().trim().max(150, "Máximo de 150 caracteres").optional(),
   locationSupervisor: z.string().trim().max(150, "Máximo de 150 caracteres").optional(),
+  roleId: z.string().uuid("Cargo inválido").nullable().optional(),
 });
 
 export const setEmployeeAllocationActiveSchema = z.object({

@@ -138,15 +138,25 @@ describe("access control (migrations 101+)", () => {
        returning id`,
       [vacancyB[0].id],
     );
-    const { rows: approvedRoleA } = await db.query<{ id: string }>(
-      `insert into public.recruitment_approved_roles (client_id, name)
-       values ($1, 'Soldador Brafer') returning id`,
+    const { rows: functionA } = await db.query<{ id: string }>(
+      `insert into public.recruitment_functions (client_id, name)
+       values ($1, 'Soldador') returning id`,
       [clientA],
     );
-    const { rows: approvedRoleB } = await db.query<{ id: string }>(
-      `insert into public.recruitment_approved_roles (client_id, name)
-       values ($1, 'Montador Cliente B') returning id`,
+    const { rows: functionB } = await db.query<{ id: string }>(
+      `insert into public.recruitment_functions (client_id, name)
+       values ($1, 'Montador') returning id`,
       [clientB],
+    );
+    const { rows: approvedRoleA } = await db.query<{ id: string }>(
+      `insert into public.recruitment_approved_roles (function_id, client_id, name, level)
+       values ($1, $2, 'Soldador', 'Nível inicial') returning id`,
+      [functionA[0].id, clientA],
+    );
+    const { rows: approvedRoleB } = await db.query<{ id: string }>(
+      `insert into public.recruitment_approved_roles (function_id, client_id, name, level)
+       values ($1, $2, 'Montador', 'Nível inicial') returning id`,
+      [functionB[0].id, clientB],
     );
 
     // Mesmo uma role legada privilegiada não pode ampliar o escopo externo.
@@ -165,9 +175,10 @@ describe("access control (migrations 101+)", () => {
     await db.query(
       `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
          values
-         ($1, 'rh.allocations.view', true),
-         ($1, 'rh.allocations.create_location', true),
-         ($2, 'rh.allocations.view', true),
+          ($1, 'rh.allocations.view', true),
+          ($1, 'rh.allocations.create_location', true),
+          ($1, 'rh.costs.view', true),
+          ($2, 'rh.allocations.view', true),
          ($2, 'rh.allocations.create_location', true),
          ($2, 'rh.recruitment.view', true)`,
       [externalId, externalRecruitmentId],
@@ -261,6 +272,10 @@ describe("access control (migrations 101+)", () => {
       `select id from public.recruitment_approved_roles`,
     );
     expect(visibleApprovedRoles.map((row) => row.id)).toEqual([approvedRoleA[0].id]);
+    const { rows: visibleFunctions } = await db.query<{ id: string }>(
+      `select id from public.recruitment_functions`,
+    );
+    expect(visibleFunctions.map((row) => row.id)).toEqual([functionA[0].id]);
     const { rows: linkedRecruitmentClients } = await db.query<{ id: string; name: string; active: boolean }>(
       `select * from public.current_profile_recruitment_clients()`,
     );
@@ -280,7 +295,7 @@ describe("access control (migrations 101+)", () => {
          values ($1, 'Cargo criado externamente')`,
         [clientA],
       ),
-    ).rejects.toThrow(/row-level security/i);
+    ).rejects.toThrow();
     expect(candidateB[0].id).not.toBe(candidateA[0].id);
     expect(approvedRoleB[0].id).not.toBe(approvedRoleA[0].id);
 

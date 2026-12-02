@@ -47,7 +47,7 @@ describe("formulário de solicitação de vaga", () => {
         ...validVacancy,
         allocationPositionId: "55555555-5555-4555-8555-555555555555",
       }).success,
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("exige funcionário vinculado somente quando o motivo for substituição", () => {

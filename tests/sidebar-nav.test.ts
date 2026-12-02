@@ -56,7 +56,7 @@ function renderSidebar(role: Role, path = "/gestao-entregas"): string {
 function renderNav(role: Role, path = "/gestao-entregas"): string {
   currentPath = path;
   return renderToStaticMarkup(
-    createElement(SidebarNav, { role, pathname: path }),
+    createElement(SidebarNav, { role }),
   );
 }
 
@@ -88,15 +88,23 @@ describe("AppSidebar (menu lateral, 043)", () => {
     expect(other).not.toContain('aria-current="page"');
   });
 
-  it("abre Gestão de Fábrica e Cadastros ao acessar um cadastro", () => {
+  it("mantém os grupos recolhidos ao acessar um cadastro", () => {
     const markup = renderSidebar("ADMIN", "/grupos-produtos");
     const factoryMenu = markup.match(/<button[^>]*aria-label="Gestão de Fábrica"[^>]*>/)?.[0] ?? "";
     const cadastrosMenu = markup.match(/<button[^>]*aria-label="Cadastros"[^>]*>/)?.[0] ?? "";
     const groupLink = markup.match(/<a[^>]*href="\/grupos-produtos"[^>]*>/)?.[0] ?? "";
 
-    expect(factoryMenu).toContain('aria-expanded="true"');
-    expect(cadastrosMenu).toContain('aria-expanded="true"');
+    expect(factoryMenu).toContain('aria-expanded="false"');
+    expect(cadastrosMenu).toContain('aria-expanded="false"');
     expect(groupLink).toContain('aria-current="page"');
+  });
+
+  it("carrega a página inicial com todos os grupos de navegação fechados", () => {
+    const markup = renderSidebar("ADMIN", "/");
+    const groups = [...markup.matchAll(/<button[^>]*aria-expanded="([^"]+)"[^>]*>/g)];
+
+    expect(groups.length).toBeGreaterThan(0);
+    expect(groups.every((match) => match[1] === "false")).toBe(true);
   });
 
   it("mantém a Configurações fora da sidebar (vive no menu do usuário)", () => {
@@ -106,8 +114,7 @@ describe("AppSidebar (menu lateral, 043)", () => {
     expect(markup).not.toContain('href="/importacao"');
   });
 
-  it("abre o grupo da rota atual e deixa os demais fechados", () => {
-    // Rota do RH => só o grupo RH vem aberto (Gestão de Fábrica recolhida).
+  it("mantém os grupos recolhidos mesmo quando a rota atual pertence a um grupo", () => {
     const markup = renderSidebar("ADMIN", "/rh/funcionarios");
 
     const groups = [...markup.matchAll(/<button[^>]*aria-label="(Gestão de Fábrica|RH)"[^>]*>/g)].map(
@@ -117,7 +124,7 @@ describe("AppSidebar (menu lateral, 043)", () => {
     const rh = groups.find((g) => g.includes('aria-label="RH"')) ?? "";
 
     expect(fabrica).toContain('aria-expanded="false"');
-    expect(rh).toContain('aria-expanded="true"');
+    expect(rh).toContain('aria-expanded="false"');
   });
 
   it("expande a sidebar por padrão (estado inicial do servidor)", () => {
@@ -186,7 +193,14 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
     const managerMarkup = renderSidebar("GESTOR");
     expect(managerMarkup).toContain('href="/rh/alocacoes"');
     expect(managerMarkup).toContain('href="/rh/vagas"');
-    expect(managerMarkup).toContain('href="/rh/cargos-aprovados"');
+    expect(managerMarkup).not.toContain('href="/rh/cargos-aprovados"');
+    expect(managerMarkup).toContain('href="/rh/cargos"');
+    expect(managerMarkup).toContain('href="/rh/clientes"');
+    expect(managerMarkup).toContain('href="/rh/obras"');
+    expect(managerMarkup).toContain('href="/rh/tributos"');
+    expect(managerMarkup).toContain('href="/rh/beneficios"');
+    expect(managerMarkup).toContain('href="/rh/outras-despesas"');
+    expect(managerMarkup).toContain('href="/gerencial/dre"');
     expect(managerMarkup).not.toContain('href="/rh/funcionarios"');
     expect(managerMarkup).not.toContain('href="/rh/funcionarios/importacao"');
     expect(renderSidebar("OPERADOR_F1")).not.toContain('href="/rh/cargos-aprovados"');
@@ -205,7 +219,7 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
 describe("modo recolhido (trilha de ícones)", () => {
   it("esconde os rótulos do fluxo e os transforma em tooltip nativo", () => {
     const markup = renderToStaticMarkup(
-      createElement(SidebarNav, { role: "GESTOR" as Role, pathname: "/gestao-entregas", collapsed: true }),
+      createElement(SidebarNav, { role: "GESTOR" as Role, collapsed: true }),
     );
 
     // Nenhum rótulo como TEXTO visível (>nome<) — só em atributos.

@@ -28,8 +28,8 @@ export const ALLOCATION_CHILD_KIND: Record<
 
 export const ALLOCATION_KIND_LABEL: Record<EmployeeAllocationNodeType, string> = {
   COMPANY: "Empresa empregadora",
-  CLIENT: "Cliente",
-  LOCATION: "Local de trabalho",
+  CLIENT: "Obra",
+  LOCATION: "Sub-Obra",
   AREA: "Área",
   SHIFT: "Turno",
   POSITION: "Posição",

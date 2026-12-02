@@ -22,50 +22,96 @@ import {
 export function RecruitmentVacancyForm({
   vacancy = null,
   options,
+  prefillPositionId = null,
 }: {
   vacancy?: RecruitmentVacancyRow | null;
   options: RecruitmentFormOptions;
+  /** 119: posição da árvore usada para pré-preencher a vaga. */
+  prefillPositionId?: string | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
   const [openingDate] = useState(vacancy?.opening_date ?? new Date().toISOString().slice(0, 10));
 
-  const initialCustomer = options.customers.find(
-    (customer) => normalizeRecruitmentLabel(customer.name) === normalizeRecruitmentLabel(vacancy?.customer ?? ""),
-  );
-  const initialLocation = initialCustomer?.locations.find(
-    (location) =>
-      location.id === vacancy?.allocation_location_id ||
-      normalizeRecruitmentLabel(location.name) === normalizeRecruitmentLabel(vacancy?.location ?? ""),
-  );
-  const initialArea = initialLocation?.areas.find(
-    (area) =>
-      area.id === vacancy?.allocation_area_id ||
-      normalizeRecruitmentLabel(area.name) === normalizeRecruitmentLabel(vacancy?.department ?? ""),
-  );
-  const initialPosition = initialArea?.positions.find(
-    (position) =>
-      position.id === vacancy?.allocation_position_id ||
-      normalizeRecruitmentLabel(position.name) === normalizeRecruitmentLabel(vacancy?.title ?? ""),
-  );
+  const positionLookup = new Map<
+    string,
+    {
+      customerName: string;
+      locationId: string;
+      areaId: string;
+      position: RecruitmentFormOptions["customers"][number]["locations"][number]["areas"][number]["positions"][number];
+    }
+  >();
+  for (const customer of options.customers) {
+    for (const location of customer.locations) {
+      for (const area of location.areas) {
+        for (const position of area.positions) {
+          positionLookup.set(position.id, {
+            customerName: customer.name,
+            locationId: location.id,
+            areaId: area.id,
+            position,
+          });
+        }
+      }
+    }
+  }
+  const prefill = prefillPositionId ? positionLookup.get(prefillPositionId) : undefined;
+
+  const initialCustomer =
+    options.customers.find(
+      (customer) =>
+        normalizeRecruitmentLabel(customer.name) === normalizeRecruitmentLabel(vacancy?.customer ?? ""),
+    ) ??
+    (prefill
+      ? options.customers.find((customer) => customer.name === prefill.customerName)
+      : undefined);
+  const initialLocation =
+    initialCustomer?.locations.find(
+      (location) =>
+        location.id === vacancy?.allocation_location_id ||
+        normalizeRecruitmentLabel(location.name) === normalizeRecruitmentLabel(vacancy?.location ?? ""),
+    ) ??
+    (prefill ? initialCustomer?.locations.find((location) => location.id === prefill.locationId) : undefined);
+  const initialArea =
+    initialLocation?.areas.find(
+      (area) =>
+        area.id === vacancy?.allocation_area_id ||
+        normalizeRecruitmentLabel(area.name) === normalizeRecruitmentLabel(vacancy?.department ?? ""),
+    ) ??
+    (prefill ? initialLocation?.areas.find((area) => area.id === prefill.areaId) : undefined);
+  const initialPosition =
+    initialArea?.positions.find(
+      (position) =>
+        position.id === vacancy?.allocation_position_id ||
+        normalizeRecruitmentLabel(position.name) === normalizeRecruitmentLabel(vacancy?.title ?? ""),
+    ) ?? prefill?.position;
   const initialApprovedRole = initialCustomer?.approvedRoles.find(
-    (role) => role.id === vacancy?.approved_role_id && role.clientId === initialLocation?.clientId,
+    (role) =>
+      role.id === vacancy?.approved_role_id &&
+      (role.clientId === null || role.clientId === initialLocation?.clientId),
   );
   const initialReplacementEmployee = initialCustomer?.employees.find(
     (employee) =>
       employee.id === vacancy?.replacement_employee_id &&
       (!initialLocation || employee.clientId === initialLocation.clientId),
   );
+  const initialPositionId = vacancy?.allocation_position_id ?? prefill?.position.id ?? null;
   const [customerName, setCustomerName] = useState(initialCustomer?.name ?? "");
   const [locationId, setLocationId] = useState(initialLocation?.id ?? "");
   const [areaId, setAreaId] = useState(initialArea?.id ?? "");
-  const [cargoSelection, setCargoSelection] = useState(
-    initialApprovedRole?.id ??
-      (vacancy?.allocation_position_id && !vacancy.approved_role_id && initialPosition
-        ? `legacy:${initialPosition.id}`
-        : ""),
-  );
+  const [positionId, setPositionId] = useState<string | null>(initialPositionId);
+  const [cargoSelection, setCargoSelection] = useState(() => {
+    if (initialApprovedRole?.id) return initialApprovedRole.id;
+    if (vacancy?.allocation_position_id && !vacancy.approved_role_id && initialPosition) {
+      return `legacy:${initialPosition.id}`;
+    }
+    if (prefill) {
+      return prefill.position.roleId ? prefill.position.roleId : `position:${prefill.position.id}`;
+    }
+    return "";
+  });
   const [requestReason, setRequestReason] = useState(vacancy?.request_reason ?? "NOVA_VAGA");
   const [replacementEmployeeId, setReplacementEmployeeId] = useState(initialReplacementEmployee?.id ?? "");
 
@@ -75,17 +121,26 @@ export function RecruitmentVacancyForm({
   const selectedArea = areas.find((area) => area.id === areaId);
   const approvedRoles = (selectedCustomer?.approvedRoles ?? []).filter(
     (role) =>
-      role.clientId === selectedLocation?.clientId &&
+      (role.clientId === null || role.clientId === selectedLocation?.clientId) &&
       (role.active || role.id === vacancy?.approved_role_id),
   );
-  const canKeepLegacyPosition = Boolean(
-    vacancy &&
-      !vacancy.approved_role_id &&
-      vacancy.allocation_position_id === initialPosition?.id &&
+  const canKeepPosition = Boolean(
+    positionId &&
       initialPosition &&
+      initialPosition.id === positionId &&
       selectedLocation?.id === initialLocation?.id &&
-      selectedArea?.id === initialArea?.id,
+      selectedArea?.id === initialArea?.id &&
+      (!initialPosition.roleId || !approvedRoles.some((role) => role.id === initialPosition.roleId)),
   );
+  const cargoOptionExists =
+    cargoSelection.startsWith("position:") ||
+    cargoSelection.startsWith("legacy:") ||
+    approvedRoles.some((role) => role.id === cargoSelection);
+  const effectiveCargoSelection = cargoOptionExists
+    ? cargoSelection
+    : canKeepPosition && initialPosition
+      ? `position:${initialPosition.id}`
+      : "";
   const employees = (selectedCustomer?.employees ?? []).filter(
     (employee) => !selectedLocation || employee.clientId === selectedLocation.clientId,
   );
@@ -96,18 +151,19 @@ export function RecruitmentVacancyForm({
   function submit(formData: FormData) {
     setError("");
     startTransition(async () => {
+      const rawSelection = String(formData.get("cargoSelection") ?? "");
+      const isLegacy = rawSelection.startsWith("legacy:");
+      const isPositionOnly = rawSelection.startsWith("position:");
       const result = await saveRecruitmentVacancyAction({
         id: vacancy?.id ?? null,
         customer: String(formData.get("customer") ?? ""),
         allocationClientId: String(formData.get("allocationClientId") ?? ""),
         allocationLocationId: String(formData.get("allocationLocationId") ?? ""),
         allocationAreaId: String(formData.get("allocationAreaId") ?? ""),
-        approvedRoleId: String(formData.get("cargoSelection") ?? "").startsWith("legacy:")
-          ? null
-          : String(formData.get("cargoSelection") ?? "") || null,
-        allocationPositionId: String(formData.get("cargoSelection") ?? "").startsWith("legacy:")
-          ? String(formData.get("cargoSelection") ?? "").slice("legacy:".length)
-          : null,
+        approvedRoleId: isLegacy || isPositionOnly ? null : rawSelection || null,
+        allocationPositionId: isLegacy || isPositionOnly
+          ? rawSelection.slice(rawSelection.indexOf(":") + 1)
+          : positionId,
         requestReason: String(formData.get("requestReason") ?? "") as "NOVA_VAGA" | "SUBSTITUICAO" | "REFORCO",
         replacementEmployeeId: String(formData.get("replacementEmployeeId") ?? "") || null,
         employmentType: String(formData.get("employmentType") ?? "CLT"),
@@ -137,7 +193,7 @@ export function RecruitmentVacancyForm({
     <form action={submit} className="space-y-5 rounded-lg border bg-card p-4 sm:p-6" aria-label={vacancy ? "Editar vaga" : "Abrir vaga"}>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className={`${field} sm:col-span-2 lg:col-span-3`}>
-          <Label htmlFor="customer">Cliente *</Label>
+          <Label htmlFor="customer">Obra *</Label>
           <select
             id="customer"
             name="customer"
@@ -147,13 +203,14 @@ export function RecruitmentVacancyForm({
               setLocationId("");
               setAreaId("");
               setCargoSelection("");
+              setPositionId(null);
               setReplacementEmployeeId("");
             }}
             className={selectClass}
             required
             disabled={pending}
           >
-            <option value="">Selecione o cliente</option>
+            <option value="">Selecione a obra</option>
             {options.customers.map((customer) => (
               <option key={customer.name} value={customer.name}>{customer.name}</option>
             ))}
@@ -161,7 +218,7 @@ export function RecruitmentVacancyForm({
         </div>
 
         <div className={field}>
-          <Label htmlFor="allocationLocationId">Local de trabalho *</Label>
+          <Label htmlFor="allocationLocationId">Sub-Obra *</Label>
           <select
             id="allocationLocationId"
             name="allocationLocationId"
@@ -171,6 +228,7 @@ export function RecruitmentVacancyForm({
               setLocationId(nextId);
               setAreaId("");
               setCargoSelection("");
+              setPositionId(null);
               const nextLocation = selectedCustomer?.locations.find((location) => location.id === nextId);
               if (replacementEmployeeId && nextLocation &&
                   !selectedCustomer?.employees.some(
@@ -183,13 +241,13 @@ export function RecruitmentVacancyForm({
             required
             disabled={!selectedCustomer || pending}
           >
-            <option value="">{selectedCustomer ? "Selecione o local" : "Selecione primeiro o cliente"}</option>
+            <option value="">{selectedCustomer ? "Selecione a sub-obra" : "Selecione primeiro a obra"}</option>
           {(selectedCustomer?.locations ?? []).map((location) => (
             <option key={location.id} value={location.id}>{location.name}</option>
           ))}
           </select>
           {selectedCustomer && selectedCustomer.locations.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Nenhum local ativo está cadastrado para este cliente.</p>
+            <p className="text-xs text-muted-foreground">Nenhuma sub-obra ativa está cadastrada para esta obra.</p>
           ) : null}
         </div>
         <div className={field}>
@@ -201,43 +259,52 @@ export function RecruitmentVacancyForm({
             onChange={(event) => {
               setAreaId(event.target.value);
               setCargoSelection("");
+              setPositionId(null);
             }}
             className={selectClass}
             required
             disabled={!selectedLocation || pending}
           >
-            <option value="">{selectedLocation ? "Selecione a área" : "Selecione primeiro o local"}</option>
+            <option value="">{selectedLocation ? "Selecione a área" : "Selecione primeiro a sub-obra"}</option>
             {areas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
           </select>
           {selectedLocation && areas.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Nenhuma área ativa está cadastrada para este local.</p>
+            <p className="text-xs text-muted-foreground">Nenhuma área ativa está cadastrada para esta sub-obra.</p>
           ) : null}
         </div>
         <div className={field}>
-          <Label htmlFor="cargoSelection">Cargo aprovado *</Label>
+          <Label htmlFor="cargoSelection">Cargo / posição *</Label>
           <select
             id="cargoSelection"
             name="cargoSelection"
-            value={cargoSelection}
-            onChange={(event) => setCargoSelection(event.target.value)}
+            value={effectiveCargoSelection}
+            onChange={(event) => {
+              const value = event.target.value;
+              setCargoSelection(value);
+              setPositionId(value.startsWith("position:") ? value.slice("position:".length) : null);
+            }}
             className={selectClass}
-            required
-            disabled={!selectedArea || pending || (approvedRoles.length === 0 && !canKeepLegacyPosition)}
+            required={!positionId}
+            disabled={!selectedArea || pending || (approvedRoles.length === 0 && !canKeepPosition)}
           >
             <option value="">
               {!selectedArea ? "Selecione primeiro a área" : approvedRoles.length ? "Selecione o cargo aprovado" : "Nenhum cargo aprovado cadastrado"}
             </option>
             {approvedRoles.map((role) => (
-              <option key={role.id} value={role.id}>{role.name}</option>
+              <option key={role.id} value={role.id}>{role.name} — {role.level}</option>
             ))}
-            {canKeepLegacyPosition && initialPosition ? (
-              <option value={`legacy:${initialPosition.id}`}>
-                {initialPosition.name} · {initialPosition.shiftName} (vaga existente)
+            {canKeepPosition && initialPosition ? (
+              <option value={`position:${initialPosition.id}`}>
+                {initialPosition.name} · {initialPosition.shiftName} (posição da árvore)
               </option>
             ) : null}
           </select>
-          {selectedArea && approvedRoles.length === 0 && !canKeepLegacyPosition ? (
-            <p className="text-xs text-muted-foreground">Cadastre um cargo aprovado para este cliente antes de abrir a vaga.</p>
+          {positionId ? (
+            <p className="text-xs text-muted-foreground">
+              A vaga será vinculada à posição da árvore e ao cargo padrão dela.
+            </p>
+          ) : selectedArea && approvedRoles.length === 0 && !canKeepPosition ? (
+            <p className="text-xs text-muted-foreground">Cadastre um cargo aprovado para esta obra antes de abrir a vaga.</p>
           ) : null}
           <input type="hidden" name="allocationClientId" value={selectedLocation?.clientId ?? ""} />
         </div>
@@ -279,7 +346,7 @@ export function RecruitmentVacancyForm({
             >
               <option value="">
                 {!selectedCustomer
-                  ? "Selecione primeiro o cliente"
+                  ? "Selecione primeiro a obra"
                   : employees.length
                     ? "Selecione o funcionário ativo ou inativo"
                     : "Nenhum funcionário com alocação atual ou histórica encontrado"}

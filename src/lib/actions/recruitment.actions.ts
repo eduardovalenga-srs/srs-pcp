@@ -6,7 +6,6 @@ import { requireCapability } from "@/lib/auth/guards";
 import {
   createRecruitmentApprovedRole,
   createRecruitmentCandidate,
-  createRecruitmentCustomer,
   deleteRecruitmentApprovedRole,
   saveRecruitmentVacancy,
   saveRecruitmentCandidateSchedule,
@@ -42,15 +41,13 @@ export async function createRecruitmentCustomerAction(
   input: CreateRecruitmentClientInput,
 ): Promise<RecruitmentActionResult> {
   try {
-    const user = await requireCapability("rh.recruitment.manage");
+    await requireCapability("rh.recruitment.manage");
     const parsed = createRecruitmentClientSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
-    const id = await createRecruitmentCustomer(client, parsed.data.name, user.id);
-    revalidatePath("/rh/alocacoes");
-    revalidatePath("/rh/cargos-aprovados");
-    revalidatePath("/rh/vagas/novo");
-    return { success: true, message: "Cliente cadastrado na árvore de alocações.", id };
+    return {
+      success: false,
+      message: "Cadastre a obra em RH → Obras e selecione as tabelas de tributos e benefícios.",
+    };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }
@@ -66,6 +63,7 @@ export async function createRecruitmentApprovedRoleAction(
     const client = await createClient();
     const saved = await createRecruitmentApprovedRole(client, parsed.data, user.id);
     revalidatePath("/rh/cargos-aprovados");
+    revalidatePath("/rh/cargos");
     revalidatePath("/rh/vagas/novo");
     return { success: true, message: "Cargo aprovado cadastrado.", id: saved.id };
   } catch (error) {
@@ -84,6 +82,7 @@ export async function setRecruitmentApprovedRoleActiveAction(input: {
     const client = await createClient();
     await setRecruitmentApprovedRoleActive(client, parsed.data.id, parsed.data.active, user.id);
     revalidatePath("/rh/cargos-aprovados");
+    revalidatePath("/rh/cargos");
     revalidatePath("/rh/vagas/novo");
     return { success: true, message: parsed.data.active ? "Cargo aprovado reativado." : "Cargo aprovado inativado." };
   } catch (error) {
@@ -101,6 +100,7 @@ export async function updateRecruitmentApprovedRoleAction(
     const client = await createClient();
     await updateRecruitmentApprovedRole(client, parsed.data, user.id);
     revalidatePath("/rh/cargos-aprovados");
+    revalidatePath("/rh/cargos");
     revalidatePath("/rh/vagas");
     revalidatePath("/rh/vagas/novo");
     return { success: true, message: "Cargo aprovado atualizado." };
@@ -119,6 +119,7 @@ export async function deleteRecruitmentApprovedRoleAction(
     const client = await createClient();
     await deleteRecruitmentApprovedRole(client, parsed.data.id);
     revalidatePath("/rh/cargos-aprovados");
+    revalidatePath("/rh/cargos");
     revalidatePath("/rh/vagas");
     revalidatePath("/rh/vagas/novo");
     return { success: true, message: "Cargo aprovado excluído." };

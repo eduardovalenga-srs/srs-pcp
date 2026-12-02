@@ -1,14 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  BriefcaseBusiness,
   ChevronDown,
   ChevronRight,
   CircleUserRound,
+  ExternalLink,
   FolderTree,
   Loader2,
-  Minus,
   Pencil,
   Plus,
   Trash2,
@@ -20,7 +22,6 @@ import { toast } from "sonner";
 import {
   assignEmployeeToPositionAction,
   createEmployeeAllocationNodeAction,
-  setEmployeeAllocationNodeActiveAction,
   deleteEmployeeAllocationNodeAction,
   updateEmployeeAllocationNodeAction,
 } from "@/lib/actions/employee-allocation.actions";
@@ -42,6 +43,7 @@ import {
   type EmployeeAllocationKind,
   type EmployeeAllocationNode,
 } from "@/lib/types/employee-allocation";
+import { formatCurrency, type AllocationCostSummary } from "@/lib/workforce-costs";
 
 type TreeDialog =
   | { kind: "create"; parent: EmployeeAllocationNode }
@@ -51,7 +53,27 @@ type TreeDialog =
 
 type AllocationSummary = { positions: number; occupied: number };
 
+type RoleOption = {
+  id: string;
+  client_id: string | null;
+  name: string;
+  level: string;
+  base_salary: number | null;
+  active: boolean;
+};
+
 const EMPTY_SUMMARY: AllocationSummary = { positions: 0, occupied: 0 };
+
+const EMPTY_COST: AllocationCostSummary = {
+  positions: 0,
+  occupied: 0,
+  vacant: 0,
+  pendingRole: 0,
+  allocatedMonthly: 0,
+  provisionMonthly: 0,
+  totalMonthly: 0,
+  openVacancies: 0,
+};
 
 function classNames(...values: (string | false | null | undefined)[]) {
   return values.filter(Boolean).join(" ");
@@ -63,18 +85,26 @@ export function EmployeeAllocationTree({
   canCreateClient,
   canCreate,
   canEdit,
-  canDeactivate,
   canDelete,
   canAssign,
+  canViewCosts = false,
+  canOpenVacancy = false,
+  costByNode = {},
+  roles = [],
+  openVacancyIdByPosition = {},
 }: {
   nodes: EmployeeAllocationNode[];
   employees: AllocationEmployee[];
   canCreateClient: boolean;
   canCreate: Record<EmployeeAllocationKind, boolean>;
   canEdit: boolean;
-  canDeactivate: boolean;
   canDelete: boolean;
   canAssign: boolean;
+  canViewCosts?: boolean;
+  canOpenVacancy?: boolean;
+  costByNode?: Record<string, AllocationCostSummary>;
+  roles?: RoleOption[];
+  openVacancyIdByPosition?: Record<string, string>;
 }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -99,6 +129,43 @@ export function EmployeeAllocationTree({
       .map((employee) => [employee.allocation_position_id!, employee])),
     [employees],
   );
+
+  const clientIdByNode = useMemo(() => {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const result = new Map<string, string>();
+    for (const node of nodes) {
+      let current: EmployeeAllocationNode | undefined = node;
+      const visited = new Set<string>();
+      while (current && !visited.has(current.id)) {
+        visited.add(current.id);
+        if (current.node_type === "CLIENT") {
+          result.set(node.id, current.id);
+          break;
+        }
+        current = current.parent_id ? byId.get(current.parent_id) : undefined;
+      }
+    }
+    return result;
+  }, [nodes]);
+
+  const rolesByClient = useMemo(() => {
+    const map = new Map<string, RoleOption[]>();
+    const globalRoles: RoleOption[] = [];
+    for (const role of roles) {
+      if (role.client_id === null) {
+        globalRoles.push(role);
+        continue;
+      }
+      const list = map.get(role.client_id) ?? [];
+      list.push(role);
+      map.set(role.client_id, list);
+    }
+    for (const list of [...map.values(), globalRoles]) {
+      list.sort((left, right) => left.name.localeCompare(right.name, "pt-BR"));
+    }
+    map.set("*", globalRoles);
+    return map;
+  }, [roles]);
 
   const summaryByNode = useMemo(() => {
     const summaries = new Map<string, AllocationSummary>();
@@ -174,12 +241,14 @@ export function EmployeeAllocationTree({
             name: String(formData.get("name") ?? ""),
             locationLeader: String(formData.get("locationLeader") ?? ""),
             locationSupervisor: String(formData.get("locationSupervisor") ?? ""),
+            roleId: String(formData.get("roleId") ?? "") || null,
           })
         : await updateEmployeeAllocationNodeAction({
             id: dialog.node.id,
             name: String(formData.get("name") ?? ""),
             locationLeader: String(formData.get("locationLeader") ?? ""),
             locationSupervisor: String(formData.get("locationSupervisor") ?? ""),
+            roleId: String(formData.get("roleId") ?? "") || null,
           });
       if (!result.success) {
         setFormError(result.message);
@@ -193,28 +262,6 @@ export function EmployeeAllocationTree({
       const message = error instanceof Error ? error.message : "Não foi possível salvar.";
       setFormError(message);
       toast.error(message);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function toggleActive(node: EmployeeAllocationNode) {
-    if (pending || node.node_type === "COMPANY") return;
-    const nextActive = !node.active;
-    if (!nextActive && !window.confirm(`Inativar "${node.name}"? Isso também impedirá novas alocações nos níveis abaixo.`)) {
-      return;
-    }
-    setPending(true);
-    try {
-      const result = await setEmployeeAllocationNodeActiveAction({ id: node.id, active: nextActive });
-      if (!result.success) {
-        toast.error(result.message);
-        return;
-      }
-      toast.success(result.message);
-      router.refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível alterar o status.");
     } finally {
       setPending(false);
     }
@@ -340,6 +387,15 @@ export function EmployeeAllocationTree({
     const duplicatePositionNumber = sameNamePositions.length > 1
       ? sameNamePositions.findIndex((sibling) => sibling.id === node.id) + 1
       : null;
+    const cost = costByNode[node.id] ?? EMPTY_COST;
+    const openVacancyId = openVacancyIdByPosition[node.id] ?? null;
+    const showVacancyBadge = canViewCosts && cost.openVacancies > 0;
+    const canOpenVacancyHere =
+      canOpenVacancy &&
+      isPosition &&
+      effectiveActive &&
+      !occupant &&
+      Boolean(node.role_id);
 
     return (
       <li key={node.id} className="min-w-0">
@@ -378,6 +434,16 @@ export function EmployeeAllocationTree({
             <span className="ml-2 text-xs text-muted-foreground">
               {ALLOCATION_KIND_LABEL[node.node_type]}
             </span>
+            {showVacancyBadge ? (
+              <span
+                className="ml-2 inline-flex items-center gap-1 rounded-full bg-sky-100 px-1.5 py-0.5 text-xs font-medium text-sky-900 dark:bg-sky-950 dark:text-sky-200"
+                title={`${cost.openVacancies} vaga(s) de recrutamento em aberto neste nível`}
+              >
+                <BriefcaseBusiness className="h-3 w-3" aria-hidden />
+                {cost.openVacancies}
+                <span className="sr-only">vagas em aberto</span>
+              </span>
+            ) : null}
             {node.node_type === "LOCATION" &&
             (node.location_leader || node.location_supervisor) ? (
               <span className="block text-xs text-muted-foreground">
@@ -408,6 +474,33 @@ export function EmployeeAllocationTree({
               {occupant ? "Ocupada" : "Vaga"}
             </span>
           )}
+          {canViewCosts && cost.positions > 0 ? (
+            <span
+              className="whitespace-nowrap text-xs text-muted-foreground"
+              title="Custos mensais estimados pelo cargo padrão; não representam folha real."
+            >
+              {isPosition ? (
+                cost.pendingRole > 0 ? (
+                  <span className="text-amber-700 dark:text-amber-300">Cargo sem custo</span>
+                ) : cost.occupied > 0 ? (
+                  <>Alocado: {formatCurrency(cost.allocatedMonthly)}/mês</>
+                ) : (
+                  <>Provisão: {formatCurrency(cost.provisionMonthly)}/mês</>
+                )
+              ) : (
+                <>
+                  Alocado: {formatCurrency(cost.allocatedMonthly)}
+                  <span className="mx-1">·</span>
+                  Provisão: {formatCurrency(cost.provisionMonthly)}
+                  {cost.pendingRole > 0 ? (
+                    <span className="ml-1 text-amber-700 dark:text-amber-300">
+                      · {cost.pendingRole} sem cargo
+                    </span>
+                  ) : null}
+                </>
+              )}
+            </span>
+          ) : null}
           {!effectiveActive ? (
             <span className="whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs">Inativa</span>
           ) : null}
@@ -425,7 +518,7 @@ export function EmployeeAllocationTree({
               <span className="hidden sm:inline">Adicionar</span>
             </Button>
           ) : null}
-          {node.node_type !== "COMPANY" && (canEdit || canDeactivate || canDelete) ? (
+          {node.node_type !== "COMPANY" && (canEdit || canDelete) ? (
             <>
               {canEdit ? (
                 <Button
@@ -438,20 +531,6 @@ export function EmployeeAllocationTree({
                   aria-label={`Editar ${node.name}`}
                 >
                   <Pencil className="h-4 w-4" aria-hidden />
-                </Button>
-              ) : null}
-              {canDeactivate ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-8"
-                  onClick={() => void toggleActive(node)}
-                  disabled={pending}
-                  aria-label={`${node.active ? "Inativar" : "Reativar"} ${node.name}`}
-                >
-                  {node.active ? <Minus className="h-4 w-4" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
-                  <span className="hidden sm:inline">{node.active ? "Inativar" : "Reativar"}</span>
                 </Button>
               ) : null}
               {canDelete ? (
@@ -508,6 +587,25 @@ export function EmployeeAllocationTree({
               </Button>
             )
           ) : null}
+          {isPosition && effectiveActive ? (
+            openVacancyId ? (
+              <Button asChild size="sm" variant="outline" className="h-8">
+                <Link href={`/rh/vagas/${openVacancyId}`}>
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                  <span className="hidden sm:inline">Ver vaga</span>
+                  <span className="sr-only sm:hidden">Ver vaga de recrutamento</span>
+                </Link>
+              </Button>
+            ) : canOpenVacancyHere ? (
+              <Button asChild size="sm" variant="outline" className="h-8">
+                <Link href={`/rh/vagas/novo?position=${node.id}`}>
+                  <BriefcaseBusiness className="h-3.5 w-3.5" aria-hidden />
+                  <span className="hidden sm:inline">Abrir vaga</span>
+                  <span className="sr-only sm:hidden">Abrir vaga no recrutamento</span>
+                </Link>
+              </Button>
+            ) : null
+          ) : null}
         </div>
         {hasChildren && isOpen ? (
           <ul className="ml-4 mt-1 space-y-1 border-l pl-3 sm:ml-6 sm:pl-4">
@@ -538,6 +636,18 @@ export function EmployeeAllocationTree({
     : dialog?.kind === "edit"
       ? dialog.node.node_type
       : null;
+  const dialogClientId = dialog?.kind === "create"
+    ? clientIdByNode.get(dialog.parent.id) ?? null
+    : dialog?.kind === "edit"
+      ? clientIdByNode.get(dialog.node.id) ?? null
+      : null;
+  const dialogRoles = dialogClientId
+    ? [
+        ...(rolesByClient.get(dialogClientId) ?? []),
+        ...(rolesByClient.get("*") ?? []),
+      ]
+    : [];
+  const dialogRoleId = dialog?.kind === "edit" ? dialog.node.role_id : null;
 
   return (
     <section className="space-y-4">
@@ -552,7 +662,7 @@ export function EmployeeAllocationTree({
           {canCreateClient ? (
             <Button type="button" size="sm" variant="outline" onClick={openCreateClient} disabled={pending}>
               <Plus className="h-3.5 w-3.5" aria-hidden />
-              Adicionar cliente
+              Adicionar obra
             </Button>
           ) : null}
           {nodes.length > 0 ? (
@@ -576,7 +686,7 @@ export function EmployeeAllocationTree({
         </ul>
       ) : (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          Nenhum cliente cadastrado para iniciar a árvore.
+          Nenhuma obra cadastrada para iniciar a árvore.
         </div>
       )}
 
@@ -595,14 +705,14 @@ export function EmployeeAllocationTree({
               <DialogHeader>
                 <DialogTitle>
                   {dialog.kind === "create-client"
-                    ? "Adicionar cliente"
+                    ? "Adicionar obra"
                     : dialog.kind === "create"
                       ? `Adicionar ${ALLOCATION_KIND_LABEL[ALLOCATION_CHILD_KIND[dialog.parent.node_type]!].toLowerCase()}`
                     : `Editar ${ALLOCATION_KIND_LABEL[dialog.node.node_type].toLowerCase()}`}
                 </DialogTitle>
                 <DialogDescription>
                   {dialog.kind === "create-client"
-                    ? "Novo cliente na raiz da árvore de alocações."
+                    ? "Nova obra na raiz da árvore de alocações."
                     : dialog.kind === "create"
                       ? `Novo item abaixo de ${dialog.parent.name}.`
                     : "A alteração também atualiza os dados de alocação dos funcionários vinculados."}
@@ -622,7 +732,7 @@ export function EmployeeAllocationTree({
               {dialogNodeType === "LOCATION" ? (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="allocation-location-leader">Líder do local de trabalho</Label>
+                    <Label htmlFor="allocation-location-leader">Líder da sub-obra</Label>
                     <Input
                       id="allocation-location-leader"
                       name="locationLeader"
@@ -631,7 +741,7 @@ export function EmployeeAllocationTree({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="allocation-location-supervisor">Encarregado do local de trabalho</Label>
+                    <Label htmlFor="allocation-location-supervisor">Encarregado da sub-obra</Label>
                     <Input
                       id="allocation-location-supervisor"
                       name="locationSupervisor"
@@ -639,6 +749,34 @@ export function EmployeeAllocationTree({
                       maxLength={150}
                     />
                   </div>
+                </div>
+              ) : null}
+              {dialogNodeType === "POSITION" ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="allocation-role">Cargo padrão da posição</Label>
+                  <select
+                    id="allocation-role"
+                    name="roleId"
+                    defaultValue={dialog.kind === "edit" ? dialog.node.role_id ?? "" : ""}
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="">Sem cargo definido</option>
+                    {dialogRoles.map((role) => (
+                      <option
+                        key={role.id}
+                        value={role.id}
+                        disabled={!role.active && role.id !== dialogRoleId}
+                      >
+                        {role.name} — {role.level}{role.active ? "" : " (inativo)"}
+                        {role.base_salary !== null
+                          ? ` — ${formatCurrency(role.base_salary)}`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-muted-foreground">
+                    O cargo define o custo da posição e pré-preenche a abertura de vagas.
+                  </p>
                 </div>
               ) : null}
               {formError ? <p role="alert" className="text-sm text-destructive">{formError}</p> : null}

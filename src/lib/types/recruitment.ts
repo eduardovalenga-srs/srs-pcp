@@ -45,12 +45,15 @@ export type RecruitmentPositionOption = {
   id: string;
   name: string;
   shiftName: string;
+  /** 119: cargo padrão da posição (pré-seleciona a vaga). */
+  roleId: string | null;
 };
 
 export type RecruitmentApprovedRoleOption = {
   id: string;
-  clientId: string;
+  clientId: string | null;
   name: string;
+  level: string;
   active: boolean;
 };
 
@@ -122,7 +125,7 @@ export function buildRecruitmentFormOptions(
     status: "ATIVO" | "INATIVO";
     allocation_position_id: string | null;
   }[],
-  approvedRoleRows: readonly Pick<RecruitmentApprovedRoleRow, "id" | "client_id" | "name" | "active">[] = [],
+  approvedRoleRows: readonly Pick<RecruitmentApprovedRoleRow, "id" | "client_id" | "name" | "level" | "active">[] = [],
 ): RecruitmentFormOptions {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const isActivePath = (start: EmployeeAllocationNodeRow) => {
@@ -185,6 +188,7 @@ export function buildRecruitmentFormOptions(
                 id: position.id,
                 name: position.name,
                 shiftName: shift.name,
+                roleId: position.role_id,
               })).sort((left, right) =>
                 `${left.name} ${left.shiftName}`.localeCompare(`${right.name} ${right.shiftName}`, "pt-BR"),
               ),
@@ -196,9 +200,17 @@ export function buildRecruitmentFormOptions(
       );
       const clientIds = new Set(allocationClients.map((client) => client.id));
       const approvedRoles = approvedRoleRows
-        .filter((role) => clientIds.has(role.client_id))
-        .map((role) => ({ id: role.id, clientId: role.client_id, name: role.name, active: role.active }))
-        .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"));
+        .filter((role) => role.client_id === null || clientIds.has(role.client_id))
+        .map((role) => ({
+          id: role.id,
+          clientId: role.client_id,
+          name: role.name,
+          level: role.level,
+          active: role.active,
+        }))
+        .sort((left, right) =>
+          `${left.name} ${left.level}`.localeCompare(`${right.name} ${right.level}`, "pt-BR"),
+        );
       const clientEmployees = employees
         .flatMap((employee) => {
           const clientId = clientAncestorForPosition(employee.allocation_position_id);

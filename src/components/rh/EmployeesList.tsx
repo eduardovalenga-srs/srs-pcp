@@ -321,16 +321,16 @@ export function EmployeesList({
               {!restricted ? (
                 <TableHead aria-sort={ariaSort(sort, "registered_client")}>
                   <HeaderLabel
-                    sort={sortHeader("registered_client", "Cliente Cadastrado")}
-                    filter={textFilter("registeredClient", "Cliente Cadastrado", "cliente cadastrado")}
+                    sort={sortHeader("registered_client", "Obra cadastrada")}
+                    filter={textFilter("registeredClient", "Obra cadastrada", "obra cadastrada")}
                   />
                 </TableHead>
               ) : null}
               <TableHead aria-sort={ariaSort(sort, "client")}>
-                <HeaderLabel sort={sortHeader("client", "Cliente")} filter={textFilter("client", "Cliente", "cliente")} />
+                <HeaderLabel sort={sortHeader("client", "Obra")} filter={textFilter("client", "Obra", "obra")} />
               </TableHead>
               <TableHead aria-sort={ariaSort(sort, "location")}>
-                <HeaderLabel sort={sortHeader("location", "Local")} filter={textFilter("location", "Local", "local")} />
+                <HeaderLabel sort={sortHeader("location", "Sub-Obra")} filter={textFilter("location", "Sub-Obra", "sub-obra")} />
               </TableHead>
               <TableHead aria-sort={ariaSort(sort, "shift")}>
                 <HeaderLabel sort={sortHeader("shift", "Turno")} filter={textFilter("shift", "Turno", "turno")} />

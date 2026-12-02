@@ -2,6 +2,16 @@ import { z } from "zod";
 
 import type { RecruitmentCandidateStageValue, RecruitmentVacancyStatusValue } from "@/lib/types/database";
 
+/** Aceita vazio/nulo (sem salário) ou converte texto do formulário em número. */
+const optionalMoneySchema = z.preprocess(
+  (value) => (value === "" || value === null || value === undefined ? null : value),
+  z.coerce
+    .number()
+    .min(0, "Informe um valor maior ou igual a zero.")
+    .max(1_000_000, "Valor acima do limite permitido.")
+    .nullable(),
+);
+
 export const saveRecruitmentVacancySchema = z.object({
   id: z.string().uuid().nullable().optional(),
   customer: z.string().trim().min(1, "Selecione o cliente").max(180),
@@ -31,13 +41,6 @@ export const saveRecruitmentVacancySchema = z.object({
       message: "Selecione um cargo aprovado.",
     });
   }
-  if (value.approvedRoleId && value.allocationPositionId) {
-    context.addIssue({
-      code: "custom",
-      path: ["approvedRoleId"],
-      message: "Selecione somente um cargo aprovado.",
-    });
-  }
   if (value.requestReason === "SUBSTITUICAO" && !value.replacementEmployeeId) {
     context.addIssue({
       code: "custom",
@@ -60,12 +63,20 @@ export type SaveRecruitmentVacancyOutput = z.output<typeof saveRecruitmentVacanc
 export const createRecruitmentApprovedRoleSchema = z.object({
   clientId: z.string().uuid("Selecione um cliente válido."),
   name: z.string().trim().min(1, "Informe o cargo").max(120, "Máximo de 120 caracteres"),
+  description: z.string().trim().max(2000, "Máximo de 2000 caracteres").nullable().optional(),
+  level: z.string().trim().max(60, "Máximo de 60 caracteres").nullable().optional(),
+  baseSalary: optionalMoneySchema.optional(),
+  allocationLocationId: z.string().uuid("Local inválido.").nullable().optional(),
 });
 export type CreateRecruitmentApprovedRoleInput = z.input<typeof createRecruitmentApprovedRoleSchema>;
 
 export const updateRecruitmentApprovedRoleSchema = z.object({
   id: z.string().uuid("Cargo inválido."),
   name: z.string().trim().min(1, "Informe o cargo").max(120, "Máximo de 120 caracteres"),
+  description: z.string().trim().max(2000, "Máximo de 2000 caracteres").nullable().optional(),
+  level: z.string().trim().max(60, "Máximo de 60 caracteres").nullable().optional(),
+  baseSalary: optionalMoneySchema.optional(),
+  allocationLocationId: z.string().uuid("Local inválido.").nullable().optional(),
 });
 export type UpdateRecruitmentApprovedRoleInput = z.input<typeof updateRecruitmentApprovedRoleSchema>;
 
@@ -79,6 +90,44 @@ export const setRecruitmentApprovedRoleActiveSchema = z.object({
   active: z.boolean(),
 });
 export type SetRecruitmentApprovedRoleActiveInput = z.input<typeof setRecruitmentApprovedRoleActiveSchema>;
+
+export const createRecruitmentFunctionSchema = z.object({
+  clientId: z.string().uuid("Selecione um cliente válido."),
+  name: z.string().trim().min(1, "Informe a função").max(120, "Máximo de 120 caracteres"),
+  description: z.string().trim().max(2000, "Máximo de 2000 caracteres").nullable().optional(),
+});
+export type CreateRecruitmentFunctionInput = z.input<typeof createRecruitmentFunctionSchema>;
+
+export const updateRecruitmentFunctionSchema = z.object({
+  id: z.string().uuid("Função inválida."),
+  name: z.string().trim().min(1, "Informe a função").max(120, "Máximo de 120 caracteres"),
+  description: z.string().trim().max(2000, "Máximo de 2000 caracteres").nullable().optional(),
+});
+export type UpdateRecruitmentFunctionInput = z.input<typeof updateRecruitmentFunctionSchema>;
+
+export const createRecruitmentFunctionLevelSchema = z.object({
+  functionId: z.string().uuid("Selecione uma função válida."),
+  level: z.string().trim().min(1, "Informe o nível").max(60, "Máximo de 60 caracteres"),
+  description: z.string().trim().max(2000, "Máximo de 2000 caracteres").nullable().optional(),
+  baseSalary: z.coerce
+    .number()
+    .min(0, "Informe um salário-base maior ou igual a zero.")
+    .max(1_000_000, "Valor acima do limite permitido."),
+  allocationLocationId: z.string().uuid("Local inválido.").nullable().optional(),
+});
+export type CreateRecruitmentFunctionLevelInput = z.input<typeof createRecruitmentFunctionLevelSchema>;
+
+export const updateRecruitmentFunctionLevelSchema = z.object({
+  id: z.string().uuid("Nível inválido."),
+  level: z.string().trim().min(1, "Informe o nível").max(60, "Máximo de 60 caracteres"),
+  description: z.string().trim().max(2000, "Máximo de 2000 caracteres").nullable().optional(),
+  baseSalary: z.coerce
+    .number()
+    .min(0, "Informe um salário-base maior ou igual a zero.")
+    .max(1_000_000, "Valor acima do limite permitido."),
+  allocationLocationId: z.string().uuid("Local inválido.").nullable().optional(),
+});
+export type UpdateRecruitmentFunctionLevelInput = z.input<typeof updateRecruitmentFunctionLevelSchema>;
 
 export const createRecruitmentClientSchema = z.object({
   name: z.string().trim().min(1, "Informe o cliente").max(120, "Máximo de 120 caracteres"),

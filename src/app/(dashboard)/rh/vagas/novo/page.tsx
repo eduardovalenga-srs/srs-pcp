@@ -13,12 +13,18 @@ import { hasPermission } from "@/lib/auth/access";
 
 export const metadata = { title: "Abrir vaga" };
 
-export default async function NewRecruitmentVacancyPage() {
+export default async function NewRecruitmentVacancyPage({
+  searchParams,
+}: PageProps<"/rh/vagas/novo">) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
   if (!hasPermission(user.access, "rh.recruitment.manage")) {
     return <><Header title="Abrir vaga" /><AccessDenied /></>;
   }
+  const params = await searchParams;
+  const rawPosition = params.position;
+  const prefillPositionId =
+    typeof rawPosition === "string" && /^[0-9a-f-]{36}$/i.test(rawPosition) ? rawPosition : null;
   let options: RecruitmentFormOptions | null = null;
   let loadError: unknown = null;
   try {
@@ -41,7 +47,7 @@ export default async function NewRecruitmentVacancyPage() {
   return (
     <>
       <Header title="Abrir vaga" description="Registre a necessidade e os critérios para iniciar o recrutamento." />
-      <RecruitmentVacancyForm options={options} />
+      <RecruitmentVacancyForm options={options} prefillPositionId={prefillPositionId} />
     </>
   );
 }

@@ -75,7 +75,7 @@ export function EmployeeImport() {
         <div>
           <h2 className="font-semibold">Arquivos de origem</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            A planilha é a fonte das datas. O PDF da folha complementa Cliente Cadastrado (Departamento)
+            A planilha é a fonte das datas. O PDF da folha complementa Obra cadastrada (Departamento)
             e Função Cadastrada (Função). Antes de importar, serão sinalizados funcionários ausentes em
             um dos arquivos e matrículas com nomes divergentes. Datas em branco não apagam datas já cadastradas.
           </p>
@@ -177,7 +177,7 @@ export function EmployeeImport() {
               <thead className="sticky top-0 bg-muted">
                 <tr>
                   <th className="p-2">Origem</th><th className="p-2">Empresa</th><th className="p-2">Matrícula</th>
-                  <th className="p-2">Nome</th><th className="p-2">Admissão</th><th className="p-2">Demissão</th><th className="p-2">Cliente Cadastrado</th>
+                  <th className="p-2">Nome</th><th className="p-2">Admissão</th><th className="p-2">Demissão</th><th className="p-2">Obra cadastrada</th>
                   <th className="p-2">Função Cadastrada</th>
                 </tr>
               </thead>

@@ -114,7 +114,7 @@ export function RecruitmentVacancyDetail({
             </div>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               <span className={meta}><Users className="h-4 w-4" aria-hidden />{vacancy.department}</span>
-              {vacancy.customer ? <span className={meta}>Cliente: {vacancy.customer}</span> : null}
+              {vacancy.customer ? <span className={meta}>Obra: {vacancy.customer}</span> : null}
               <span className={meta}>Motivo: {requestReasonLabel}</span>
               {vacancy.replacement_employee_name ? (
                 <span className={meta}>Substituição de: {vacancy.replacement_employee_name}</span>

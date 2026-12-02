@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 
 import { SidebarNav } from "@/components/layout/SidebarNav";
@@ -23,7 +22,6 @@ interface MobileTopBarProps {
  */
 export function MobileTopBar({ user }: MobileTopBarProps) {
   const [open, setOpen] = useState(false);
-  const pathname = usePathname();
 
   return (
     <header className="z-40 flex h-12 shrink-0 items-center gap-2 border-b bg-card px-3 lg:hidden">
@@ -52,7 +50,7 @@ export function MobileTopBar({ user }: MobileTopBarProps) {
           </SheetHeader>
 
           <nav aria-label="Navegação principal" className="min-h-0 flex-1 overflow-y-auto p-2">
-            <SidebarNav role={user.role} permissions={user.permissions} pathname={pathname} onNavigate={() => setOpen(false)} />
+            <SidebarNav role={user.role} permissions={user.permissions} onNavigate={() => setOpen(false)} />
           </nav>
 
           <div className="border-t p-2">

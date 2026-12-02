@@ -56,7 +56,7 @@ export default async function FuncionariosPage() {
         title="Funcionários"
         description={
           external
-            ? "Funcionários alocados à operação ou vinculados ao cliente cadastrado na folha."
+            ? "Funcionários alocados à operação ou vinculados à obra cadastrada na folha."
             : "Cadastro e consulta de funcionários."
         }
       />

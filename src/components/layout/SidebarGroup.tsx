@@ -1,15 +1,9 @@
 "use client";
 
 import { useId, useState } from "react";
-import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 
-import {
-  activeGroupIds,
-  isNavGroup,
-  navEntryContainsPath,
-  type NavGroup,
-} from "@/lib/navigation";
+import { isNavGroup, type NavGroup } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { SidebarNavItem } from "@/components/layout/SidebarNavItem";
 
@@ -33,27 +27,16 @@ interface SidebarGroupProps {
  * `aria-expanded`/`aria-controls`; os itens ficam numa lista que sai da árvore
  * de acessibilidade quando recolhida.
  *
- * O layout do dashboard NÃO remonta entre navegações, então `defaultOpen`
- * sozinho não basta: o grupo também se abre quando a rota muda para dentro
- * dele. Esse ajuste acontece durante o render (padrão React de estado
- * derivado de prop), e não num efeito — evita render extra e o lint de
- * `setState` em `useEffect`.
+ * Os grupos não se expandem automaticamente quando muda a rota. A rota ativa
+ * continua marcada no link; o usuário escolhe quando abrir cada menu.
  */
 export function SidebarGroup({ group, defaultOpen, collapsed, onExpand, onNavigate }: SidebarGroupProps) {
-  const pathname = usePathname();
-  const containsActive = navEntryContainsPath(group, pathname);
-
-  const [open, setOpen] = useState(defaultOpen || containsActive);
-  const [lastPath, setLastPath] = useState(pathname);
+  const [open, setOpen] = useState(defaultOpen);
   const contentId = useId();
-
-  if (pathname !== lastPath) {
-    setLastPath(pathname);
-    if (containsActive) setOpen(true);
-  }
 
   const handleClick = () => {
     if (collapsed) {
+      setOpen(true);
       onExpand?.();
       return;
     }
@@ -99,7 +82,7 @@ export function SidebarGroup({ group, defaultOpen, collapsed, onExpand, onNaviga
             <SidebarGroup
               key={item.id}
               group={item}
-              defaultOpen={activeGroupIds(pathname, [item]).includes(item.id)}
+              defaultOpen={false}
               collapsed={collapsed}
               onExpand={onExpand}
               onNavigate={onNavigate}

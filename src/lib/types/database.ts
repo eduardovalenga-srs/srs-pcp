@@ -23,6 +23,15 @@ export type MpReceiptStateValue = "NONE" | "PARCIAL" | "TOTAL";
 export type ImportBatchStatusValue = "PENDENTE" | "PROCESSANDO" | "CONCLUIDO" | "COM_ERROS" | "FALHOU";
 export type EmployeeStatusValue = "ATIVO" | "INATIVO";
 export type EmployeeBillingModelValue = "HORA" | "KG";
+/** 119: natureza do componente de custo de mão de obra. */
+export type CostItemCategoryValue = "TRIBUTO" | "BENEFICIO" | "OUTRA_DESPESA";
+export type CostItemValueType = "FIXO" | "PERCENTUAL";
+/** 119: grupos de encargos usados como base de itens compostos. */
+export type CostItemGroupValue =
+  | "CONTRIBUICAO_PATRONAL"
+  | "FGTS"
+  | "PROVISOES_13_FERIAS"
+  | "AVISO_PREVIO";
 export type RecruitmentVacancyStatusValue =
   | "VAGAS_ABERTAS"
   | "TRIAGEM"
@@ -135,6 +144,8 @@ export type EmployeeAllocationNodeRow = {
   name: string;
   location_leader: string | null;
   location_supervisor: string | null;
+  /** 119: cargo padrão da posição (usado no custo e no recrutamento). */
+  role_id: string | null;
   active: boolean;
   sort_order: number;
   created_at: string;
@@ -145,12 +156,148 @@ export type EmployeeAllocationNodeRow = {
 
 export type RecruitmentApprovedRoleRow = {
   id: string;
-  client_id: string;
+  function_id: string;
+  client_id: string | null;
   name: string;
+  /** 119: descrição legada do cargo/nível. */
+  description: string | null;
+  /** 120: nível/senioridade (ex.: I, II, Pleno). */
+  level: string;
+  /** 119: salário-base mensal usado no custo. */
+  base_salary: number | string | null;
+  /** 119: local (obra) padrão do cargo. */
+  allocation_location_id: string | null;
   active: boolean;
   created_at: string;
   updated_at: string;
   created_by: string | null;
+  updated_by: string | null;
+};
+
+export type RecruitmentFunctionRow = {
+  id: string;
+  client_id: string | null;
+  name: string;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+/** 119: componente de custo por cliente/cargo. 130: escopo por sub-obra. */
+export type CostItemRow = {
+  id: string;
+  client_id: string;
+  location_id: string | null;
+  role_id: string | null;
+  category: CostItemCategoryValue;
+  code: string;
+  name: string;
+  description: string | null;
+  value_type: CostItemValueType;
+  value: number | string;
+  base_groups: CostItemGroupValue[];
+  calc_group: CostItemGroupValue | null;
+  valid_from: string;
+  valid_to: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceTaxTableRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceTaxTableItemRow = {
+  id: string;
+  tax_table_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  value_type: CostItemValueType;
+  value: number | string;
+  base_groups: CostItemGroupValue[];
+  calc_group: CostItemGroupValue | null;
+  valid_from: string;
+  valid_to: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceTaxTableAssignmentRow = {
+  id: string;
+  client_id: string;
+  /** 130: sub-obra vinculada. Nulo em vínculos legados por obra. */
+  location_id: string | null;
+  tax_table_id: string;
+  valid_from: string;
+  valid_to: string | null;
+  updated_at: string;
+  updated_by: string | null;
+};
+
+export type WorkforceBenefitKey =
+  | "VALE_ALIMENTACAO"
+  | "VALE_REFEICAO"
+  | "VALE_TRANSPORTE"
+  | "PLANO_SAUDE"
+  | "SEGURO_VIDA"
+  | "BONIFICACAO"
+  | "ABONO_FINAL_ANO"
+  | "OUTROS_BENEFICIOS";
+
+export type WorkforceBenefitTableRow = {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  vale_alimentacao: number | string;
+  vale_refeicao: number | string;
+  vale_transporte: number | string;
+  plano_saude: number | string;
+  seguro_vida: number | string;
+  bonificacao: number | string;
+  abono_final_ano: number | string;
+  outros_beneficios: number | string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceBenefitTableAssignmentRow = {
+  id: string;
+  client_id: string;
+  /** 130: sub-obra vinculada. Nulo em vínculos legados por obra. */
+  location_id: string | null;
+  benefit_table_id: string;
+  valid_from: string;
+  valid_to: string | null;
+  updated_at: string;
+  updated_by: string | null;
+};
+
+/** 119: parâmetros de apuração do custo por cliente. */
+export type WorkforceCostSettingsRow = {
+  client_id: string;
+  hours_per_month: number | string;
+  created_at: string;
+  updated_at: string;
   updated_by: string | null;
 };
 
@@ -730,6 +877,7 @@ export type Database = {
           name: string;
           location_leader?: string | null;
           location_supervisor?: string | null;
+          role_id?: string | null;
           active?: boolean;
           sort_order?: number;
           created_by?: string | null;
@@ -743,6 +891,7 @@ export type Database = {
           name: string;
           location_leader: string | null;
           location_supervisor: string | null;
+          role_id: string | null;
           active: boolean;
           sort_order: number;
           updated_by: string | null;
@@ -767,6 +916,13 @@ export type Database = {
             columns: ["updated_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employee_allocation_nodes_role_id_fkey";
+            columns: ["role_id"];
+            isOneToOne: false;
+            referencedRelation: "recruitment_approved_roles";
             referencedColumns: ["id"];
           },
         ];
@@ -948,15 +1104,25 @@ export type Database = {
         Row: RecruitmentApprovedRoleRow;
         Insert: {
           id?: string;
-          client_id: string;
+          function_id: string;
+          client_id: string | null;
           name: string;
+          description?: string | null;
+          level: string;
+          base_salary?: number | string | null;
+          allocation_location_id?: string | null;
           active?: boolean;
           created_by?: string | null;
           updated_by?: string | null;
         };
         Update: Partial<{
-          client_id: string;
+          function_id: string;
+          client_id: string | null;
           name: string;
+          description: string | null;
+          level: string;
+          base_salary: number | string | null;
+          allocation_location_id: string | null;
           active: boolean;
           updated_by: string | null;
         }>;
@@ -977,6 +1143,60 @@ export type Database = {
           },
           {
             foreignKeyName: "recruitment_approved_roles_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recruitment_approved_roles_allocation_location_id_fkey";
+            columns: ["allocation_location_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_allocation_nodes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recruitment_approved_roles_function_id_fkey";
+            columns: ["function_id"];
+            isOneToOne: false;
+            referencedRelation: "recruitment_functions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      recruitment_functions: {
+        Row: RecruitmentFunctionRow;
+        Insert: {
+          id?: string;
+          client_id: string | null;
+          name: string;
+          description?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          client_id: string | null;
+          name: string;
+          description: string | null;
+          updated_by: string | null;
+        }>;
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_functions_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_allocation_nodes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recruitment_functions_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recruitment_functions_updated_by_fkey";
             columns: ["updated_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
@@ -1025,6 +1245,271 @@ export type Database = {
             columns: ["updated_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      cost_items: {
+        Row: CostItemRow;
+        Insert: {
+          id?: string;
+          client_id: string;
+          location_id?: string | null;
+          role_id?: string | null;
+          category: CostItemCategoryValue;
+          code: string;
+          name: string;
+          description?: string | null;
+          value_type: CostItemValueType;
+          value: number | string;
+          base_groups?: CostItemGroupValue[];
+          calc_group?: CostItemGroupValue | null;
+          valid_from?: string;
+          valid_to?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          client_id: string;
+          location_id: string | null;
+          role_id: string | null;
+          category: CostItemCategoryValue;
+          code: string;
+          name: string;
+          description: string | null;
+          value_type: CostItemValueType;
+          value: number | string;
+          base_groups: CostItemGroupValue[];
+          calc_group: CostItemGroupValue | null;
+          valid_from: string;
+          valid_to: string | null;
+          active: boolean;
+          updated_by: string | null;
+        }>;
+        Relationships: [
+          {
+            foreignKeyName: "cost_items_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_allocation_nodes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "cost_items_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_allocation_nodes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "cost_items_role_id_fkey";
+            columns: ["role_id"];
+            isOneToOne: false;
+            referencedRelation: "recruitment_approved_roles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      workforce_tax_tables: {
+        Row: WorkforceTaxTableRow;
+        Insert: {
+          id?: string;
+          name: string;
+          description?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          name: string;
+          description: string | null;
+          active: boolean;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_tax_table_items: {
+        Row: WorkforceTaxTableItemRow;
+        Insert: {
+          id?: string;
+          tax_table_id: string;
+          code: string;
+          name: string;
+          description?: string | null;
+          value_type: CostItemValueType;
+          value: number | string;
+          base_groups?: CostItemGroupValue[];
+          calc_group?: CostItemGroupValue | null;
+          valid_from?: string;
+          valid_to?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          tax_table_id: string;
+          code: string;
+          name: string;
+          description: string | null;
+          value_type: CostItemValueType;
+          value: number | string;
+          base_groups: CostItemGroupValue[];
+          calc_group: CostItemGroupValue | null;
+          valid_from: string;
+          valid_to: string | null;
+          active: boolean;
+          updated_by: string | null;
+        }>;
+        Relationships: [
+          {
+            foreignKeyName: "workforce_tax_table_items_tax_table_id_fkey";
+            columns: ["tax_table_id"];
+            isOneToOne: false;
+            referencedRelation: "workforce_tax_tables";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      workforce_tax_table_assignments: {
+        Row: WorkforceTaxTableAssignmentRow;
+        Insert: {
+          id?: string;
+          client_id: string;
+          location_id?: string | null;
+          tax_table_id: string;
+          valid_from?: string;
+          valid_to?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          client_id: string;
+          location_id: string | null;
+          tax_table_id: string;
+          valid_from: string;
+          valid_to: string | null;
+          updated_by: string | null;
+        }>;
+        Relationships: [
+          {
+            foreignKeyName: "workforce_tax_table_assignments_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_allocation_nodes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "workforce_tax_table_assignments_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_allocation_nodes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "workforce_tax_table_assignments_tax_table_id_fkey";
+            columns: ["tax_table_id"];
+            isOneToOne: false;
+            referencedRelation: "workforce_tax_tables";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      workforce_benefit_tables: {
+        Row: WorkforceBenefitTableRow;
+        Insert: {
+          id?: string;
+          code?: string;
+          name: string;
+          description?: string | null;
+          vale_alimentacao?: number | string;
+          vale_refeicao?: number | string;
+          vale_transporte?: number | string;
+          plano_saude?: number | string;
+          seguro_vida?: number | string;
+          bonificacao?: number | string;
+          abono_final_ano?: number | string;
+          outros_beneficios?: number | string;
+          active?: boolean;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          code: string;
+          name: string;
+          description: string | null;
+          vale_alimentacao: number | string;
+          vale_refeicao: number | string;
+          vale_transporte: number | string;
+          plano_saude: number | string;
+          seguro_vida: number | string;
+          bonificacao: number | string;
+          abono_final_ano: number | string;
+          outros_beneficios: number | string;
+          active: boolean;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_benefit_table_assignments: {
+        Row: WorkforceBenefitTableAssignmentRow;
+        Insert: {
+          id?: string;
+          client_id: string;
+          location_id?: string | null;
+          benefit_table_id: string;
+          valid_from?: string;
+          valid_to?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          client_id: string;
+          location_id: string | null;
+          benefit_table_id: string;
+          valid_from: string;
+          valid_to: string | null;
+          updated_by: string | null;
+        }>;
+        Relationships: [
+          {
+            foreignKeyName: "workforce_benefit_table_assignments_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_allocation_nodes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "workforce_benefit_table_assignments_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_allocation_nodes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "workforce_benefit_table_assignments_benefit_table_id_fkey";
+            columns: ["benefit_table_id"];
+            isOneToOne: false;
+            referencedRelation: "workforce_benefit_tables";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      workforce_cost_settings: {
+        Row: WorkforceCostSettingsRow;
+        Insert: {
+          client_id: string;
+          hours_per_month?: number | string;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          hours_per_month: number | string;
+          updated_by: string | null;
+        }>;
+        Relationships: [
+          {
+            foreignKeyName: "workforce_cost_settings_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: true;
+            referencedRelation: "employee_allocation_nodes";
             referencedColumns: ["id"];
           },
         ];
@@ -2165,6 +2650,68 @@ export type Database = {
         // exclusão para correção — recalcula o espelho dos itens afetados (056/059)
         Args: { p_receipt_id: string };
         Returns: { id: string; orderId: string };
+      };
+      save_workforce_tax_table_locations: {
+        Args: {
+          p_tax_table_id: string;
+          p_location_ids: string[];
+          p_valid_from: string;
+          p_valid_to?: string | null;
+          p_sync_assignments?: boolean;
+        };
+        Returns: undefined;
+      };
+      save_workforce_tax_table_with_rates: {
+        Args: {
+          p_table_id: string | null;
+          p_name: string;
+          p_description: string | null;
+          p_rates: Json;
+        };
+        Returns: string;
+      };
+      save_workforce_benefit_table: {
+        Args: {
+          p_table_id: string | null;
+          p_name: string;
+          p_description: string | null;
+          p_benefits: Json;
+        };
+        Returns: string;
+      };
+      save_workforce_benefit_table_locations: {
+        Args: {
+          p_benefit_table_id: string;
+          p_location_ids: string[];
+          p_valid_from: string;
+          p_valid_to?: string | null;
+          p_sync_assignments?: boolean;
+        };
+        Returns: undefined;
+      };
+      save_workforce_function_with_levels: {
+        Args: {
+          p_client_id: string;
+          p_name: string;
+          p_levels: Json;
+        };
+        Returns: string;
+      };
+      create_global_workforce_function_with_levels: {
+        Args: {
+          p_name: string;
+          p_levels: Json;
+        };
+        Returns: string;
+      };
+      save_workforce_location_cost_tables: {
+        Args: {
+          p_location_id: string;
+          p_tax_table_id: string;
+          p_benefit_table_id: string;
+          p_valid_from: string;
+        };
+        Returns: undefined;
       };
     };
     Enums: Record<string, never>;

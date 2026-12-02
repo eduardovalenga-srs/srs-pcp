@@ -23,6 +23,7 @@ function node(
     name,
     location_leader: null,
     location_supervisor: null,
+    role_id: null,
     active,
     sort_order: 0,
     created_at: "",
@@ -62,9 +63,10 @@ describe("opções de alocação para vagas", () => {
         { id: "employee-other-client", name: "Daniela Funcionária", status: "ATIVO", allocation_position_id: "other-position" },
       ],
       [
-        { id: "approved-soldador", client_id: "client", name: "Soldador", active: true },
-        { id: "approved-inactive", client_id: "client", name: "Torneiro", active: false },
-        { id: "approved-other-client", client_id: "other-client", name: "Pintor", active: true },
+        { id: "approved-global", client_id: null, name: "Ajudante", level: "I", active: true },
+        { id: "approved-soldador", client_id: "client", name: "Soldador", level: "Pleno", active: true },
+        { id: "approved-inactive", client_id: "client", name: "Torneiro", level: "Júnior", active: false },
+        { id: "approved-other-client", client_id: "other-client", name: "Pintor", level: "Sênior", active: true },
       ],
     );
 
@@ -72,17 +74,18 @@ describe("opções de alocação para vagas", () => {
     expect(options.customers[0]?.locations.map((location) => location.name)).toEqual(["Unidade Norte"]);
     expect(options.customers[0]?.locations[0]?.areas.map((area) => area.name)).toEqual(["Solda"]);
     expect(options.customers[0]?.locations[0]?.areas[0]?.positions).toEqual([
-      { id: "position", name: "Soldador", shiftName: "1º turno" },
+      { id: "position", name: "Soldador", shiftName: "1º turno", roleId: null },
     ]);
     expect(options.customers[0]?.employees).toEqual([
       { id: "employee-active", name: "Ana Funcionária", clientId: "client", status: "ATIVO" },
       { id: "employee-dismissed", name: "Bruno Funcionário", clientId: "client", status: "INATIVO" },
     ]);
     expect(options.customers[0]?.approvedRoles).toEqual([
-      { id: "approved-soldador", clientId: "client", name: "Soldador", active: true },
-      { id: "approved-inactive", clientId: "client", name: "Torneiro", active: false },
+      { id: "approved-global", clientId: null, name: "Ajudante", level: "I", active: true },
+      { id: "approved-soldador", clientId: "client", name: "Soldador", level: "Pleno", active: true },
+      { id: "approved-inactive", clientId: "client", name: "Torneiro", level: "Júnior", active: false },
     ]);
-    expect(options.customers[1]?.approvedRoles.map((role) => role.name)).toEqual(["Pintor"]);
+    expect(options.customers[1]?.approvedRoles.map((role) => role.name)).toEqual(["Ajudante", "Pintor"]);
   });
 
   it("só resolve cargo, área e local pertencentes ao cliente selecionado", () => {

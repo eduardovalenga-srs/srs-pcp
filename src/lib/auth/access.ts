@@ -32,7 +32,12 @@ export type RhPermissionKey =
   | "rh.allocations.edit"
   | "rh.allocations.deactivate"
   | "rh.allocations.delete"
-  | "rh.allocations.assign";
+  | "rh.allocations.assign"
+  | "rh.clients.view"
+  | "rh.clients.manage"
+  | "rh.costs.view"
+  | "rh.costs.manage"
+  | "gerencial.dre.view";
 
 export type PermissionKey = Capability | RhPermissionKey;
 
@@ -97,7 +102,7 @@ const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
   { key: "rh.employees.import", label: "Funcionários — importar", accountTypes: INTERNAL_ONLY },
   // RH — alocações
   { key: "rh.allocations.view", label: "Alocações — visualizar", accountTypes: EVERYONE },
-  { key: "rh.allocations.create_client", label: "Alocações — criar cliente", accountTypes: INTERNAL_ONLY },
+  { key: "rh.allocations.create_client", label: "Alocações — criar obra", accountTypes: INTERNAL_ONLY },
   { key: "rh.allocations.create_location", label: "Alocações — criar local", accountTypes: EVERYONE },
   { key: "rh.allocations.create_shift", label: "Alocações — criar turno", accountTypes: EVERYONE },
   { key: "rh.allocations.create_area", label: "Alocações — criar área", accountTypes: EVERYONE },
@@ -108,7 +113,14 @@ const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
   { key: "rh.allocations.assign", label: "Alocações — alocar/transferir funcionário", accountTypes: INTERNAL_ONLY },
   // RH — recrutamento
   { key: "rh.recruitment.view", label: "Vagas — visualizar", accountTypes: EVERYONE },
-  { key: "rh.recruitment.manage", label: "Vagas/cargos — gerenciar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.recruitment.manage", label: "Vagas — gerenciar", accountTypes: INTERNAL_ONLY },
+  // RH — cadastros e custos (migração 119)
+  { key: "rh.clients.view", label: "Obras/sub-obras — visualizar", accountTypes: EVERYONE },
+  { key: "rh.clients.manage", label: "Obras/sub-obras — gerenciar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.costs.view", label: "Custos — visualizar", accountTypes: EVERYONE },
+  { key: "rh.costs.manage", label: "Custos — gerenciar", accountTypes: INTERNAL_ONLY },
+  // Gerencial
+  { key: "gerencial.dre.view", label: "DRE gerencial — visualizar", accountTypes: INTERNAL_ONLY },
   // RH — legado (mantido para compatibilidade das telas antigas)
   { key: "menu.rh", label: "Menu: RH", accountTypes: INTERNAL_ONLY },
   { key: "rh.view", label: "RH (legado) — visualizar", accountTypes: INTERNAL_ONLY },
@@ -263,11 +275,11 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     id: "allocations",
     menu: "RH",
     label: "Alocações",
-    description: "Árvore cliente → local → turno → área → posição.",
+    description: "Árvore obra → sub-obra → turno → área → posição.",
     view: ["menu.rh", "rh.allocations.view"],
     operations: [
-      { key: "rh.allocations.create_client", label: "Criar cliente" },
-      { key: "rh.allocations.create_location", label: "Criar local" },
+      { key: "rh.allocations.create_client", label: "Criar obra" },
+      { key: "rh.allocations.create_location", label: "Criar sub-obra" },
       { key: "rh.allocations.create_shift", label: "Criar turno" },
       { key: "rh.allocations.create_area", label: "Criar área" },
       { key: "rh.allocations.create_position", label: "Criar posição" },
@@ -286,12 +298,28 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     operations: [{ key: "rh.recruitment.manage", label: "Gerenciar vagas" }],
   },
   {
-    id: "approved_roles",
+    id: "clients",
     menu: "RH",
-    label: "Cargos aprovados",
-    description: "Cargos por cliente usados nas vagas.",
-    view: ["menu.rh", "rh.recruitment.view"],
-    operations: [{ key: "rh.recruitment.manage", label: "Gerenciar cargos aprovados" }],
+    label: "Obras e sub-obras",
+    description: "Obras raiz e suas sub-obras na árvore de alocação.",
+    view: ["menu.rh", "rh.clients.view"],
+    operations: [{ key: "rh.clients.manage", label: "Gerenciar obras e sub-obras" }],
+  },
+  {
+    id: "costs",
+    menu: "RH",
+    label: "Custos de mão de obra",
+    description: "Tributos, benefícios e outras despesas por obra/cargo.",
+    view: ["menu.rh", "rh.costs.view"],
+    operations: [{ key: "rh.costs.manage", label: "Gerenciar custos" }],
+  },
+  {
+    id: "dre",
+    menu: "Gerencial",
+    label: "DRE de mão de obra",
+    description: "Custo mensal dos funcionários alocados por obra/sub-obra.",
+    view: ["gerencial.dre.view"],
+    operations: [],
   },
   {
     id: "settings",
@@ -367,7 +395,7 @@ export interface AccessContext {
   permissions: PermissionKey[];
   /** Empresas visíveis para usuários internos. */
   companyCodes: string[];
-  /** Clientes (raízes CLIENT) visíveis para usuários externos. */
+  /** Obras (raízes CLIENT) visíveis para usuários externos. */
   clientIds: string[];
 }
 
@@ -419,6 +447,14 @@ export function roleDefaultPermissions(role: Role | null | undefined): Permissio
     permissions.add("rh.allocations.deactivate");
     permissions.add("rh.allocations.delete");
     permissions.add("rh.allocations.assign");
+  }
+  // 119: gestão de custos/cadastros acompanha a gestão de alocações.
+  if (legacy.has("rh.allocation.manage")) {
+    permissions.add("rh.clients.view");
+    permissions.add("rh.clients.manage");
+    permissions.add("rh.costs.view");
+    permissions.add("rh.costs.manage");
+    permissions.add("gerencial.dre.view");
   }
   return [...permissions];
 }
@@ -510,7 +546,7 @@ export function normalizeAccessConfig(input: {
 
   if (accountType === "EXTERNAL") {
     if (clientIds.length === 0) {
-      return { ok: false, message: "Selecione ao menos um cliente para o usuário externo." };
+      return { ok: false, message: "Selecione ao menos uma obra para o usuário externo." };
     }
     if (companyCodes.length > 0) {
       return { ok: false, message: "Usuário externo não possui escopo por empresa empregadora." };

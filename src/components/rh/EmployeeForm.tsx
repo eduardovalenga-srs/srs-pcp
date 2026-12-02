@@ -113,7 +113,7 @@ export function EmployeeForm({ employee = null }: EmployeeFormProps) {
         ) : null}
       </div>
       <p className="text-sm text-muted-foreground">
-        A alocação em cliente, local, área e turno, bem como o líder e o encarregado do local, é gerenciada na árvore de alocações.
+        A alocação em obra, sub-obra, área e turno, bem como o líder e o encarregado da sub-obra, é gerenciada na árvore de alocações.
       </p>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap gap-2">

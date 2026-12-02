@@ -1,6 +1,6 @@
 "use client";
 
-import { activeGroupIds, isNavGroup, visibleEntries, type NavEntry } from "@/lib/navigation";
+import { isNavGroup, visibleEntries, type NavEntry } from "@/lib/navigation";
 import type { PermissionKey } from "@/lib/auth/access";
 import { SidebarGroup } from "@/components/layout/SidebarGroup";
 import { SidebarNavItem } from "@/components/layout/SidebarNavItem";
@@ -9,8 +9,6 @@ interface SidebarNavProps {
   role: Parameters<typeof visibleEntries>[0];
   /** 101: permissões efetivas do usuário (menu personalizado). */
   permissions?: readonly PermissionKey[];
-  /** Rota atual — define que grupo nasce aberto. */
-  pathname: string;
   /** Sidebar em modo trilha de ícones (só no desktop recolhido). */
   collapsed?: boolean;
   /** Sidebar recolhida + clique num grupo → abre a sidebar e o grupo. */
@@ -20,15 +18,14 @@ interface SidebarNavProps {
 }
 
 /**
- * Árvore de navegação (043): entradas filtradas pelo papel, com o grupo da
- * rota atual aberto na primeira pintura.
+ * Árvore de navegação (043): entradas filtradas pelo papel. Os grupos nascem
+ * recolhidos; a rota atual é indicada no link sem abrir menus automaticamente.
  *
  * Compartilhada pela sidebar fixa (desktop) e pelo drawer mobile — mesmo
  * modelo, mesma filtragem de capabilities, mesmos rótulos.
  */
-export function SidebarNav({ role, permissions, pathname, collapsed = false, onExpand, onNavigate }: SidebarNavProps) {
+export function SidebarNav({ role, permissions, collapsed = false, onExpand, onNavigate }: SidebarNavProps) {
   const entries: NavEntry[] = visibleEntries(role, permissions);
-  const openIds = activeGroupIds(pathname, entries);
 
   return (
     <ul className="space-y-1">
@@ -37,7 +34,7 @@ export function SidebarNav({ role, permissions, pathname, collapsed = false, onE
           <SidebarGroup
             key={entry.id}
             group={entry}
-            defaultOpen={openIds.includes(entry.id)}
+            defaultOpen={false}
             collapsed={collapsed}
             onExpand={onExpand}
             onNavigate={onNavigate}

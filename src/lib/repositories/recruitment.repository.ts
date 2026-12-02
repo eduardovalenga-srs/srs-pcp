@@ -35,11 +35,18 @@ const VACANCY_COLUMNS =
   "id, title, customer, request_reason, replacement_employee_id, allocation_client_id, allocation_location_id, allocation_area_id, allocation_position_id, approved_role_id, selected_candidate_id, department, location, employment_type, quantity, description, requirements, salary_range, requester, recruiter, priority, status, opening_date, target_date, closed_reason, created_at, updated_at, created_by, updated_by";
 const CANDIDATE_COLUMNS =
   "id, vacancy_id, name, email, phone, source, stage, notes, triage_scheduled_at, interview_scheduled_at, interviewer_name, aso_scheduled_at, integration_scheduled_at, hired_at, created_at, updated_at, created_by, updated_by";
-const APPROVED_ROLE_COLUMNS = "id, client_id, name, active, created_at, updated_at, created_by, updated_by";
+const APPROVED_ROLE_COLUMNS =
+  "id, function_id, client_id, name, description, level, base_salary, allocation_location_id, active, created_at, updated_at, created_by, updated_by";
 
 function sameInstant(left: string | null, right: string | null): boolean {
   if (!left || !right) return left === right;
   return new Date(left).getTime() === new Date(right).getTime();
+}
+
+function optionalNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export async function getRecruitmentVacancies(client: SupabaseServer): Promise<VacancyListItem[]> {
@@ -116,7 +123,9 @@ export async function getRecruitmentApprovedRoleManagementData(
   const roles = ((roleResult.data ?? []) as unknown as RecruitmentApprovedRoleRow[])
     .map((role) => ({
       ...role,
-      client_name: clientNames.get(role.client_id) ?? "Cliente não encontrado",
+      client_name: role.client_id
+        ? (clientNames.get(role.client_id) ?? "Cliente não encontrado")
+        : "Todas as empresas",
     }))
     .sort((left, right) =>
       `${left.client_name} ${left.name}`.localeCompare(`${right.client_name} ${right.name}`, "pt-BR"),
@@ -156,11 +165,33 @@ export async function createRecruitmentApprovedRole(
   if (!allocationNode || allocationNode.node_type !== "CLIENT" || !allocationNode.active) {
     throw new Error("Selecione um cliente ativo cadastrado na árvore de alocações.");
   }
-  const { data, error } = await client
-    .from("recruitment_approved_roles")
+  const { data: fn, error: functionError } = await client
+    .from("recruitment_functions")
     .insert({
       client_id: input.clientId,
       name: input.name,
+      description: input.description || null,
+      created_by: userId,
+      updated_by: userId,
+    })
+    .select("id")
+    .single();
+  if (functionError?.code === "23505") {
+    throw new Error("Já existe uma função com esse nome para este cliente.");
+  }
+  assertOk(functionError, "Não foi possível cadastrar a função");
+  if (!fn) throw new Error("A função não foi retornada após o cadastro.");
+
+  const { data, error } = await client
+    .from("recruitment_approved_roles")
+    .insert({
+      function_id: fn.id,
+      client_id: input.clientId,
+      name: input.name,
+      description: input.description || null,
+      level: input.level?.trim() || "Nível inicial",
+      base_salary: optionalNumber(input.baseSalary),
+      allocation_location_id: input.allocationLocationId ?? null,
       created_by: userId,
       updated_by: userId,
     })
@@ -190,9 +221,43 @@ export async function updateRecruitmentApprovedRole(
   input: UpdateRecruitmentApprovedRoleInput,
   userId: string,
 ): Promise<void> {
+  const { data: role, error: roleLookupError } = await client
+    .from("recruitment_approved_roles")
+    .select("id, function_id")
+    .eq("id", input.id)
+    .maybeSingle();
+  assertOk(roleLookupError, "Não foi possível carregar o nível");
+  if (!role) throw new Error("O nível não foi encontrado.");
+
+  const functionPatch: { name: string; updated_by: string; description?: string | null } = {
+    name: input.name,
+    updated_by: userId,
+  };
+  if (input.description !== undefined) functionPatch.description = input.description || null;
+  const { error: functionError } = await client
+    .from("recruitment_functions")
+    .update(functionPatch)
+    .eq("id", role.function_id);
+  if (functionError?.code === "23505") {
+    throw new Error("Já existe uma função com esse nome para este cliente.");
+  }
+  assertOk(functionError, "Não foi possível atualizar a função");
+
+  const patch: {
+    updated_by: string;
+    description?: string | null;
+    level?: string;
+    base_salary?: number | null;
+    allocation_location_id?: string | null;
+  } = { updated_by: userId };
+  if (input.description !== undefined) patch.description = input.description || null;
+  if (input.level !== undefined) patch.level = input.level?.trim() || "Nível inicial";
+  if (input.baseSalary !== undefined) patch.base_salary = optionalNumber(input.baseSalary);
+  if (input.allocationLocationId !== undefined) patch.allocation_location_id = input.allocationLocationId ?? null;
+
   const { error } = await client
     .from("recruitment_approved_roles")
-    .update({ name: input.name, updated_by: userId })
+    .update(patch)
     .eq("id", input.id)
     .select("id")
     .single();
@@ -278,9 +343,25 @@ export async function saveRecruitmentVacancy(
   let department: string;
   let location: string;
   let approvedRoleId: string | null = null;
-  let allocationPositionId: string | null = null;
+  const allocationPositionId: string | null = input.allocationPositionId ?? null;
+  const byId = new Map(allocationNodes.map((node) => [node.id, node]));
 
-  if (input.approvedRoleId) {
+  if (allocationPositionId) {
+    const labels = resolveRecruitmentVacancySelection(allocationNodes, {
+      customer: input.customer,
+      allocationClientId: input.allocationClientId,
+      allocationLocationId: input.allocationLocationId,
+      allocationAreaId: input.allocationAreaId,
+      allocationPositionId,
+    });
+    if (!labels) {
+      throw new Error("A posição não pertence ao local selecionado ou está inativa.");
+    }
+    title = labels.title;
+    department = labels.department;
+    location = labels.location;
+    approvedRoleId = byId.get(allocationPositionId)?.role_id ?? null;
+  } else {
     const labels = resolveRecruitmentVacancyArea(allocationNodes, {
       customer: input.customer,
       allocationClientId: input.allocationClientId,
@@ -290,46 +371,30 @@ export async function saveRecruitmentVacancy(
     if (!labels) {
       throw new Error("Local ou área não pertence ao cliente selecionado ou está inativo.");
     }
+    department = labels.department;
+    location = labels.location;
+    title = "";
+  }
+
+  const roleId = input.approvedRoleId ?? approvedRoleId;
+  if (roleId) {
     const { data: role, error: roleError } = await client
       .from("recruitment_approved_roles")
-      .select("id, client_id, name, active")
-      .eq("id", input.approvedRoleId)
-      .eq("client_id", input.allocationClientId)
+      .select("id, client_id, name, level, active")
+      .eq("id", roleId)
       .maybeSingle();
     assertOk(roleError, "Não foi possível validar o cargo aprovado");
     if (
       !role ||
+      (role.client_id !== null && role.client_id !== input.allocationClientId) ||
       (!role.active && existingVacancy?.approved_role_id !== role.id)
     ) {
       throw new Error("O cargo aprovado não está ativo para o cliente selecionado.");
     }
-    title = role.name;
-    department = labels.department;
-    location = labels.location;
+    if (!allocationPositionId) title = `${role.name} — ${role.level}`;
     approvedRoleId = role.id;
-  } else {
-    if (
-      !input.id ||
-      !input.allocationPositionId ||
-      existingVacancy?.approved_role_id ||
-      existingVacancy?.allocation_position_id !== input.allocationPositionId
-    ) {
-      throw new Error("Selecione um cargo aprovado para esta vaga.");
-    }
-    const labels = resolveRecruitmentVacancySelection(allocationNodes, {
-      customer: input.customer,
-      allocationClientId: input.allocationClientId,
-      allocationLocationId: input.allocationLocationId,
-      allocationAreaId: input.allocationAreaId,
-      allocationPositionId: input.allocationPositionId,
-    });
-    if (!labels) {
-      throw new Error("O cargo legado não pertence ao local selecionado ou está inativo.");
-    }
-    title = labels.title;
-    department = labels.department;
-    location = labels.location;
-    allocationPositionId = input.allocationPositionId;
+  } else if (!allocationPositionId) {
+    throw new Error("Selecione um cargo aprovado ou uma posição.");
   }
 
   if (input.requestReason === "SUBSTITUICAO") {

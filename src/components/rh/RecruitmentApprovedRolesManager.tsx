@@ -2,12 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Check, Loader2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { Check, Loader2, Pencil, Save, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import {
   createRecruitmentApprovedRoleAction,
-  createRecruitmentCustomerAction,
   deleteRecruitmentApprovedRoleAction,
   setRecruitmentApprovedRoleActiveAction,
   updateRecruitmentApprovedRoleAction,
@@ -30,29 +29,9 @@ export function RecruitmentApprovedRolesManager({
     data.clients.find((client) => client.active)?.id ?? data.clients[0]?.id ?? "",
   );
   const [roleName, setRoleName] = useState("");
-  const [newClientName, setNewClientName] = useState("");
-  const [showNewClient, setShowNewClient] = useState(false);
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [editingRoleName, setEditingRoleName] = useState("");
   const [error, setError] = useState("");
-
-  function createClient(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    startTransition(async () => {
-      const result = await createRecruitmentCustomerAction({ name: newClientName });
-      if (!result.success || !result.id) {
-        setError(result.message);
-        toast.error(result.message);
-        return;
-      }
-      setClientId(result.id);
-      setNewClientName("");
-      setShowNewClient(false);
-      toast.success(result.message);
-      router.refresh();
-    });
-  }
 
   function createRole(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,25 +118,27 @@ export function RecruitmentApprovedRolesManager({
   const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
   const activeClients = new Set(data.clients.filter((client) => client.active).map((client) => client.id));
   const selectedClientActive = activeClients.has(clientId);
-  const visibleRoles = data.roles.filter((role) => role.client_id === clientId);
+  const visibleRoles = data.roles.filter(
+    (role) => role.client_id === null || role.client_id === clientId,
+  );
 
   return (
     <div className="space-y-5">
       <section className="space-y-4 rounded-lg border bg-card p-4 sm:p-6">
         <div>
           <h2 className="font-semibold">
-            {canManage ? "Cadastrar cargo aprovado" : "Cargos aprovados do cliente"}
+            {canManage ? "Cadastrar cargo aprovado" : "Cargos aprovados da obra"}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {canManage
-              ? "O cargo ficará disponível na abertura de vagas para o cliente selecionado."
-              : "Você está vendo somente os cargos do cliente vinculado à sua conta."}
+              ? "O cargo ficará disponível na abertura de vagas para a obra selecionada. Cadastre obras em RH → Obras, vinculando as tabelas de custos."
+              : "Você está vendo somente os cargos da obra vinculada à sua conta."}
           </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <div className="space-y-1.5">
-            <Label htmlFor="approvedRoleClient">Cliente</Label>
+            <Label htmlFor="approvedRoleClient">Obra</Label>
             <select
               id="approvedRoleClient"
               value={clientId}
@@ -165,50 +146,13 @@ export function RecruitmentApprovedRolesManager({
               className={selectClass}
               disabled={pending || data.clients.length === 0}
             >
-              <option value="">Selecione o cliente</option>
+              <option value="">Selecione a obra</option>
               {data.clients.map((client) => (
                 <option key={client.id} value={client.id}>{client.name}</option>
               ))}
             </select>
           </div>
-          {canManage ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setError("");
-                setShowNewClient((current) => !current);
-              }}
-              disabled={pending}
-            >
-              <Plus className="h-4 w-4" aria-hidden />
-              Novo cliente
-            </Button>
-          ) : null}
         </div>
-
-        {canManage && showNewClient ? (
-          <form onSubmit={createClient} className="grid gap-3 rounded-md border border-dashed p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-            <div className="space-y-1.5">
-              <Label htmlFor="newRecruitmentClient">Nome do novo cliente</Label>
-              <Input
-                id="newRecruitmentClient"
-                value={newClientName}
-                onChange={(event) => setNewClientName(event.target.value)}
-                maxLength={120}
-                required
-                disabled={pending}
-              />
-            </div>
-            <Button type="submit" disabled={pending}>
-              {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
-              Cadastrar cliente
-            </Button>
-            <p className="text-xs text-muted-foreground sm:col-span-2">
-              O cliente será criado na raiz da árvore. Cadastre local, turno e área em Alocações antes de abrir uma vaga.
-            </p>
-          </form>
-        ) : null}
 
         {canManage ? (
           <form onSubmit={createRole} className="grid gap-4 border-t pt-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -242,12 +186,12 @@ export function RecruitmentApprovedRolesManager({
         </div>
         {visibleRoles.length === 0 ? (
           <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-            Nenhum cargo aprovado cadastrado para este cliente.
+            Nenhum cargo aprovado cadastrado para esta obra.
           </div>
         ) : (
           <ul className="divide-y rounded-lg border bg-card">
             {visibleRoles.map((role) => {
-              const clientActive = activeClients.has(role.client_id);
+              const clientActive = role.client_id === null || activeClients.has(role.client_id);
               return (
                 <li key={role.id} className="flex flex-wrap items-center justify-between gap-3 p-3 sm:px-4">
                   <div>
@@ -285,7 +229,7 @@ export function RecruitmentApprovedRolesManager({
                       <p className="font-medium">{role.name}</p>
                     )}
                     <p className="text-sm text-muted-foreground">
-                      {role.client_name}{!clientActive ? " · cliente inativo" : ""}
+                      {role.client_name}{!clientActive ? " · obra inativa" : ""}
                     </p>
                   </div>
                   {editingRoleId === role.id ? null : (
