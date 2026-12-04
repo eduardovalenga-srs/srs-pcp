@@ -37,11 +37,29 @@ export function WorkforceClientsManager({
   const [editingName, setEditingName] = useState("");
   const [error, setError] = useState("");
   const today = new Date().toISOString().slice(0, 10);
-  const taxTableByLocation = new Map(
+  const chargeTableIds = new Set(
+    data.taxTables.filter((table) => table.table_kind === "ENCARGOS").map((table) => table.id),
+  );
+  const provisionTableIds = new Set(
+    data.taxTables.filter((table) => table.table_kind === "PROVISOES").map((table) => table.id),
+  );
+  const chargeTableByLocation = new Map(
     data.taxAssignments
       .filter(
         (assignment) =>
           assignment.location_id !== null &&
+          chargeTableIds.has(assignment.tax_table_id) &&
+          assignment.valid_from <= today &&
+          (!assignment.valid_to || assignment.valid_to >= today),
+      )
+      .map((assignment) => [assignment.location_id as string, assignment.tax_table_id]),
+  );
+  const provisionTableByLocation = new Map(
+    data.taxAssignments
+      .filter(
+        (assignment) =>
+          assignment.location_id !== null &&
+          provisionTableIds.has(assignment.tax_table_id) &&
           assignment.valid_from <= today &&
           (!assignment.valid_to || assignment.valid_to >= today),
       )
@@ -117,7 +135,7 @@ export function WorkforceClientsManager({
           <div>
             <h2 className="font-semibold">Nova obra</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              A obra é a raiz da árvore de alocação. As tabelas de tributos e benefícios são
+              A obra é a raiz da árvore de alocação. As tabelas de Encargos, Provisões e Benefícios são
               configuradas em cada sub-obra.
             </p>
           </div>
@@ -158,8 +176,10 @@ export function WorkforceClientsManager({
             {data.clients.map((client) => {
               const activeLocations = client.locations.filter((location) => location.active);
               const configuredLocations = activeLocations.filter(
-                (location) =>
-                  taxTableByLocation.has(location.id) && benefitTableByLocation.has(location.id),
+                  (location) =>
+                    chargeTableByLocation.has(location.id) &&
+                    provisionTableByLocation.has(location.id) &&
+                    benefitTableByLocation.has(location.id),
               );
               const missingConfiguration =
                 canViewCosts &&
@@ -217,7 +237,7 @@ export function WorkforceClientsManager({
                           <p className={`text-xs ${missingConfiguration ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>
                             {activeLocations.length === 0
                               ? "Nenhuma sub-obra ativa"
-                              : `${configuredLocations.length} de ${activeLocations.length} sub-obra(s) com tributos e benefícios`}
+                              : `${configuredLocations.length} de ${activeLocations.length} sub-obra(s) com Encargos, Provisões e Benefícios`}
                           </p>
                         ) : null}
                         {missingConfiguration ? (

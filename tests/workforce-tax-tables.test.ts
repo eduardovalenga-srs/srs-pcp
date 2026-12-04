@@ -12,10 +12,13 @@ import {
   roleCostMapKey,
   resolveEffectiveBenefitTableItems,
   resolveEffectiveTaxTableItems,
+  sumActiveTaxTableRates,
+  sumBenefitTableValues,
 } from "@/lib/workforce-costs";
 
 const table: WorkforceTaxTableRow = {
   id: "table-shared",
+  table_kind: "ENCARGOS",
   name: "Encargos padrão",
   description: null,
   active: true,
@@ -175,7 +178,6 @@ describe("tabelas tributárias reutilizáveis", () => {
       plano_saude: 800,
       seguro_vida: 50,
       bonificacao: 100,
-      abono_final_ano: 200,
       outros_beneficios: 75,
       active: true,
       created_at: "2026-01-01",
@@ -212,8 +214,8 @@ describe("tabelas tributárias reutilizáveis", () => {
       referenceDate: "2026-06-01",
     });
 
-    expect(costByRole.get(roleCostMapKey("role-a", "location-a"))?.benefits).toBe(2175);
-    expect(costByRole.get(roleCostMapKey("role-a", "location-a"))?.monthlyTotal).toBe(5175);
+    expect(costByRole.get(roleCostMapKey("role-a", "location-a"))?.benefits).toBe(1975);
+    expect(costByRole.get(roleCostMapKey("role-a", "location-a"))?.monthlyTotal).toBe(4975);
   });
 
   it("calcula o mesmo nível global com a tabela vigente de cada sub-obra", () => {
@@ -260,5 +262,49 @@ describe("tabelas tributárias reutilizáveis", () => {
 
     expect(costByRole.get(roleCostMapKey("shared-role-level", "location-a"))?.charges).toBe(200);
     expect(costByRole.get(roleCostMapKey("shared-role-level", "location-b"))?.charges).toBe(300);
+  });
+});
+
+describe("totais das tabelas de tributos e benefícios", () => {
+  it("soma apenas as alíquotas ativas da tabela tributária", () => {
+    expect(
+      sumActiveTaxTableRates([
+        taxItem("tax-cpp", "CPP", 20),
+        taxItem("tax-fgts", "FGTS", 8),
+        taxItem("tax-terceiros", "TERCEIROS", 5.8, { active: false }),
+        taxItem("tax-abono", "ABONO_FINAL_ANO", 200, { value_type: "FIXO" }),
+      ]),
+    ).toBe(28);
+    expect(sumActiveTaxTableRates([])).toBe(0);
+  });
+
+  it("soma todos os valores mensais da tabela de benefícios", () => {
+    const benefitTable: WorkforceBenefitTableRow = {
+      id: "benefits-total",
+      code: "AUTO-000002",
+      name: "Benefícios padrão",
+      description: null,
+      vale_alimentacao: 500,
+      vale_refeicao: 300,
+      vale_transporte: 150,
+      plano_saude: 800,
+      seguro_vida: 50,
+      bonificacao: 100,
+      outros_beneficios: 75,
+      active: true,
+      created_at: "2026-01-01",
+      updated_at: "2026-01-01",
+      created_by: null,
+      updated_by: null,
+    };
+
+    expect(sumBenefitTableValues(benefitTable)).toBe(1975);
+    expect(
+      sumBenefitTableValues({
+        ...benefitTable,
+        vale_alimentacao: "",
+        outros_beneficios: "",
+      }),
+    ).toBe(1400);
   });
 });

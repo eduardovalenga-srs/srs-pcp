@@ -1,5 +1,6 @@
 import type {
   CostItemRow,
+  EmployeeRemunerationRow,
   EmployeeAllocationNodeRow,
   WorkforceBenefitTableAssignmentRow,
   WorkforceBenefitTableRow,
@@ -69,4 +70,16 @@ export type WorkforceDreData = {
   roles: WorkforceRoleSummary[];
   items: CostItemRow[];
   hoursByClient: Record<string, number>;
+};
+
+/** Dados autorizados e usados na nova DRE baseada na remuneração importada. */
+export type WorkforceCostDreData = {
+  nodes: EmployeeAllocationNodeRow[];
+  employees: { id: string; name: string; allocation_position_id: string | null }[];
+  remunerations: Pick<EmployeeRemunerationRow, "employee_id" | "amount" | "basis" | "effective_date">[];
+  taxTables: WorkforceTaxTableRow[];
+  taxTableItems: WorkforceTaxTableItemRow[];
+  taxAssignments: WorkforceTaxTableAssignmentRow[];
+  benefitTables: WorkforceBenefitTableRow[];
+  benefitAssignments: WorkforceBenefitTableAssignmentRow[];
 };

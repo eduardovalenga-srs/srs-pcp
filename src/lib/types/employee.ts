@@ -32,6 +32,44 @@ export type EmployeeImportRow = Pick<
   warning?: string;
 };
 
+/**
+ * Linha de remuneração importada da folha. A base (`basis`) é o valor da
+ * coluna "Salário Cont." (MENSAL / SALARIO HORA) e não se confunde com o
+ * modelo de cobrança do funcionário (`billing_model`).
+ */
+export type EmployeeRemunerationImportRow = {
+  company_code: string;
+  company_name: string;
+  registration: string;
+  name: string;
+  amount: number;
+  basis: string;
+  effective_date: string | null;
+};
+
+/** Remuneração já gravada, usada na lista de funcionários. */
+export type EmployeeRemunerationSummary = {
+  employee_id: string;
+  amount: number;
+  basis: string;
+  effective_date: string | null;
+};
+
+export type EmployeeRemunerationSkipReason = "NAO_ENCONTRADO" | "NOME_DIVERGENTE";
+
+/** Linha da folha que não foi aplicada (sem criar funcionário). */
+export type EmployeeRemunerationSkipped = {
+  company_code: string;
+  registration: string;
+  name: string;
+  reason: EmployeeRemunerationSkipReason;
+};
+
+export type EmployeeRemunerationImportResult = {
+  updated: number;
+  skipped: EmployeeRemunerationSkipped[];
+};
+
 export type EmployeeFilters = {
   search: string;
   company: string;

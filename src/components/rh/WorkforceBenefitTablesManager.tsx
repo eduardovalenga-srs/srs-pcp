@@ -21,6 +21,7 @@ import type {
 import {
   BENEFIT_TABLE_FIELDS,
   formatCurrency,
+  sumBenefitTableValues,
   type BenefitTableFieldCode,
 } from "@/lib/workforce-costs";
 
@@ -217,13 +218,14 @@ export function WorkforceBenefitTablesManager({
           </div>
         ) : (
           <div className="overflow-x-auto rounded-lg border bg-card">
-            <table className="w-full min-w-[1900px] text-sm">
+            <table className="w-full min-w-[2050px] text-sm">
               <thead className="border-b bg-muted/40 text-left">
                 <tr>
                   <th className="sticky left-0 z-10 min-w-64 bg-muted/90 px-3 py-2 font-medium">Código / tabela</th>
                   {BENEFIT_TABLE_FIELDS.map((field) => (
                     <th key={field.key} className="min-w-40 px-3 py-2 text-right font-medium">{field.label}</th>
                   ))}
+                  <th className="min-w-36 px-3 py-2 text-right font-medium">Total de benefícios</th>
                   <th className="min-w-24 px-3 py-2 text-right font-medium">Sub-obras</th>
                   <th className="min-w-24 px-3 py-2 font-medium">Status</th>
                 </tr>
@@ -256,6 +258,12 @@ export function WorkforceBenefitTablesManager({
                         {formatCurrency(Number(table[field.column]))}
                       </td>
                     ))}
+                    <td
+                      className="px-3 py-2 text-right font-medium tabular-nums"
+                      title="Soma dos valores mensais dos benefícios da tabela"
+                    >
+                      {formatCurrency(sumBenefitTableValues(table))}
+                    </td>
                     <td className="px-3 py-2 text-right tabular-nums">{table.assigned_location_ids.length}</td>
                     <td className="px-3 py-2">{table.active ? "Ativa" : "Inativa"}</td>
                   </tr>

@@ -17,6 +17,7 @@ import type {
   WorkforceDreData,
   WorkforceFunctionSummary,
   WorkforceBenefitTableSummary,
+  WorkforceCostDreData,
   WorkforceRoleSummary,
   WorkforceTaxTableSummary,
 } from "@/lib/types/workforce-cost";
@@ -33,6 +34,7 @@ import type {
   SaveCostItemOutput,
   SaveWorkforceCostSettingsInput,
   UpdateWorkLocationInput,
+  DeleteTaxTableInput,
   DeleteTaxTableItemInput,
   SaveTaxTableItemOutput,
   SaveTaxTableOutput,
@@ -52,6 +54,7 @@ import type {
   UpdateRecruitmentFunctionLevelInput,
 } from "@/lib/validators/recruitment.schema";
 import { setRecruitmentApprovedRoleActive } from "@/lib/repositories/recruitment.repository";
+import { getEmployeeRemunerations } from "@/lib/repositories/employee-remunerations.repository";
 import { assertOk } from "@/lib/utils/supabase-result";
 import {
   REFERENCE_COST_ITEMS,
@@ -66,13 +69,13 @@ const SETTINGS_COLUMNS = "client_id, hours_per_month, created_at, updated_at, up
 const ROLE_COLUMNS =
   "id, function_id, client_id, name, description, level, base_salary, allocation_location_id, active, created_at, updated_at, created_by, updated_by";
 const FUNCTION_COLUMNS = "id, client_id, name, description, created_at, updated_at, created_by, updated_by";
-const TAX_TABLE_COLUMNS = "id, name, description, active, created_at, updated_at, created_by, updated_by";
+const TAX_TABLE_COLUMNS = "id, table_kind, name, description, active, created_at, updated_at, created_by, updated_by";
 const TAX_TABLE_ITEM_COLUMNS =
   "id, tax_table_id, code, name, description, value_type, value, base_groups, calc_group, valid_from, valid_to, active, created_at, updated_at, created_by, updated_by";
 const TAX_ASSIGNMENT_COLUMNS =
   "id, client_id, location_id, tax_table_id, valid_from, valid_to, updated_at, updated_by";
 const BENEFIT_TABLE_COLUMNS =
-  "id, code, name, description, vale_alimentacao, vale_refeicao, vale_transporte, plano_saude, seguro_vida, bonificacao, abono_final_ano, outros_beneficios, active, created_at, updated_at, created_by, updated_by";
+  "id, code, name, description, vale_alimentacao, vale_refeicao, vale_transporte, plano_saude, seguro_vida, bonificacao, outros_beneficios, active, created_at, updated_at, created_by, updated_by";
 const BENEFIT_ASSIGNMENT_COLUMNS =
   "id, client_id, location_id, benefit_table_id, valid_from, valid_to, updated_at, updated_by";
 
@@ -386,6 +389,59 @@ export async function getWorkforceDreData(client: SupabaseServer): Promise<Workf
   };
 }
 
+/**
+ * Carrega as fontes da DRE detalhada. A remuneração é lida pela tabela
+ * protegida por RLS; não usa salário-base do cargo como substituto.
+ */
+export async function getWorkforceCostDreData(
+  client: SupabaseServer,
+): Promise<WorkforceCostDreData> {
+  const [
+    nodes,
+    employeeResult,
+    remunerations,
+    taxTableResult,
+    taxTableItemResult,
+    taxAssignmentResult,
+    benefitTableResult,
+    benefitAssignmentResult,
+  ] = await Promise.all([
+    getEmployeeAllocationNodes(client),
+    client
+      .from("employees")
+      .select("id, name, allocation_position_id")
+      .eq("status", "ATIVO")
+      .order("name", { ascending: true }),
+    getEmployeeRemunerations(client),
+    client.from("workforce_tax_tables").select(TAX_TABLE_COLUMNS),
+    client.from("workforce_tax_table_items").select(TAX_TABLE_ITEM_COLUMNS),
+    client.from("workforce_tax_table_assignments").select(TAX_ASSIGNMENT_COLUMNS),
+    client.from("workforce_benefit_tables").select(BENEFIT_TABLE_COLUMNS),
+    client.from("workforce_benefit_table_assignments").select(BENEFIT_ASSIGNMENT_COLUMNS),
+  ]);
+
+  assertOk(employeeResult.error, "Não foi possível carregar os funcionários alocados");
+  assertOk(taxTableResult.error, "Não foi possível carregar as tabelas tributárias");
+  assertOk(taxTableItemResult.error, "Não foi possível carregar os itens tributários");
+  assertOk(taxAssignmentResult.error, "Não foi possível carregar os vínculos tributários");
+  assertOk(benefitTableResult.error, "Não foi possível carregar as tabelas de benefícios");
+  assertOk(benefitAssignmentResult.error, "Não foi possível carregar os vínculos de benefícios");
+  return {
+    nodes,
+    employees: (employeeResult.data ?? []).map((employee) => ({
+      id: employee.id,
+      name: employee.name,
+      allocation_position_id: employee.allocation_position_id,
+    })),
+    remunerations,
+    taxTables: (taxTableResult.data ?? []) as unknown as WorkforceTaxTableRow[],
+    taxTableItems: (taxTableItemResult.data ?? []) as unknown as WorkforceTaxTableItemRow[],
+    taxAssignments: (taxAssignmentResult.data ?? []) as unknown as WorkforceTaxTableAssignmentRow[],
+    benefitTables: (benefitTableResult.data ?? []) as unknown as WorkforceBenefitTableRow[],
+    benefitAssignments: (benefitAssignmentResult.data ?? []) as unknown as WorkforceBenefitTableAssignmentRow[],
+  };
+}
+
 /** Quantidade de vagas em aberto por posição da árvore. */
 export async function getOpenVacancyCountsByPosition(
   client: SupabaseServer,
@@ -656,6 +712,7 @@ export async function saveWorkforceTaxTable(
   input: SaveTaxTableOutput,
 ): Promise<string> {
   const { data, error } = await client.rpc("save_workforce_tax_table_with_rates", {
+    p_table_kind: input.tableKind,
     p_table_id: input.id ?? null,
     p_name: input.name,
     p_description: input.description || null,
@@ -678,6 +735,17 @@ export async function setWorkforceTaxTableActive(
     .select("id")
     .single();
   assertOk(error, "Não foi possível atualizar a tabela tributária");
+}
+
+export async function deleteWorkforceTaxTable(
+  client: SupabaseServer,
+  input: DeleteTaxTableInput,
+): Promise<void> {
+  const { error } = await client.rpc("delete_workforce_tax_table", {
+    p_table_id: input.id,
+    p_table_kind: input.tableKind,
+  });
+  assertOk(error, "Não foi possível excluir a tabela tributária");
 }
 
 export async function saveWorkforceTaxTableItem(
@@ -817,7 +885,8 @@ export async function saveWorkforceLocationCostTables(
 ): Promise<void> {
   const { error } = await client.rpc("save_workforce_location_cost_tables", {
     p_location_id: input.locationId,
-    p_tax_table_id: input.taxTableId,
+    p_charge_table_id: input.chargeTableId,
+    p_provision_table_id: input.provisionTableId,
     p_benefit_table_id: input.benefitTableId,
     p_valid_from: input.validFrom,
   });
@@ -851,31 +920,60 @@ export async function seedReferenceCostItems(
 
   const { data: taxAssignments, error: taxAssignmentError } = await client
     .from("workforce_tax_table_assignments")
-    .select("location_id")
+    .select("location_id, tax_table_id")
     .in("location_id", locations.map((location) => location.id))
     .lte("valid_from", today)
     .or(`valid_to.is.null,valid_to.gte.${today}`);
   assertOk(taxAssignmentError, "Não foi possível verificar a tabela tributária das sub-obras");
 
-  const locationsWithTax = new Set(
-    (taxAssignments ?? []).map((assignment) => assignment.location_id),
+  const { data: taxTables, error: taxTablesError } = await client
+    .from("workforce_tax_tables")
+    .select("id, table_kind");
+  assertOk(taxTablesError, "Não foi possível identificar as tabelas tributárias das sub-obras");
+  const tableKindById = new Map((taxTables ?? []).map((table) => [table.id, table.table_kind]));
+  const locationsWithCharges = new Set(
+    (taxAssignments ?? [])
+      .filter((assignment) => tableKindById.get(assignment.tax_table_id) === "ENCARGOS")
+      .map((assignment) => assignment.location_id),
   );
-  const taxLocations = locations.filter((location) => !locationsWithTax.has(location.id));
+  const locationsWithProvisions = new Set(
+    (taxAssignments ?? [])
+      .filter((assignment) => tableKindById.get(assignment.tax_table_id) === "PROVISOES")
+      .map((assignment) => assignment.location_id),
+  );
+  const chargeLocations = locations.filter((location) => !locationsWithCharges.has(location.id));
+  const provisionLocations = locations.filter((location) => !locationsWithProvisions.has(location.id));
 
   let insertedTaxItems = 0;
-  if (taxLocations.length > 0) {
+  if (chargeLocations.length > 0) {
     const tableId = await saveWorkforceTaxTable(client, {
+      tableKind: "ENCARGOS",
       name: `Encargos patronais de referência — ${allocationClient.name}`.slice(0, 120),
       description: "Tabela baseada na referência da planilha Custo Real Funcionário.",
       rates: REFERENCE_TAX_TABLE_RATES,
     });
     await saveWorkforceTaxTableLocations(client, {
       taxTableId: tableId,
-      locationIds: taxLocations.map((location) => location.id),
+      locationIds: chargeLocations.map((location) => location.id),
       validFrom: today,
       validTo: null,
     });
-    insertedTaxItems = REFERENCE_COST_ITEMS.filter((item) => item.category === "TRIBUTO").length;
+    insertedTaxItems += 4;
+  }
+  if (provisionLocations.length > 0) {
+    const tableId = await saveWorkforceTaxTable(client, {
+      tableKind: "PROVISOES",
+      name: `Provisões de referência — ${allocationClient.name}`.slice(0, 120),
+      description: "Tabela baseada na referência da planilha Custo Real Funcionário.",
+      rates: REFERENCE_TAX_TABLE_RATES,
+    });
+    await saveWorkforceTaxTableLocations(client, {
+      taxTableId: tableId,
+      locationIds: provisionLocations.map((location) => location.id),
+      validFrom: today,
+      validTo: null,
+    });
+    insertedTaxItems += 10;
   }
 
   const { data: benefitAssignments, error: benefitAssignmentError } = await client
@@ -907,7 +1005,6 @@ export async function seedReferenceCostItems(
         PLANO_SAUDE: 0,
         SEGURO_VIDA: 0,
         BONIFICACAO: 0,
-        ABONO_FINAL_ANO: 0,
         OUTROS_BENEFICIOS: benefit?.value ?? 0,
       },
     });

@@ -15,7 +15,7 @@ export const metadata = { title: "Obras" };
 export default async function WorkforceClientsPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  if (!hasPermission(user.access, "rh.clients.view") && !hasPermission(user.access, "rh.clients.manage")) {
+  if (!hasPermission(user.access, "rh.obras.view")) {
     return (
       <>
         <Header title="Obras" />
@@ -49,19 +49,26 @@ export default async function WorkforceClientsPage() {
     <>
       <Header
         title="Obras"
-        description="Obras raiz da árvore de alocação, cada uma vinculada às tabelas de tributos e benefícios."
+        description="Obras raiz da árvore de alocação, com tabelas de Encargos, Provisões e Benefícios nas sub-obras."
       />
       <WorkforceClientsManager
         data={data}
-        canManage={hasPermission(user.access, "rh.clients.manage")}
-        canManageCosts={hasPermission(user.access, "rh.costs.manage")}
+        canManage={hasPermission(user.access, "rh.obras.manage")}
+        canManageCosts={
+          hasPermission(user.access, "rh.encargos.manage") &&
+          hasPermission(user.access, "rh.provisoes.manage") &&
+          hasPermission(user.access, "rh.beneficios.manage")
+        }
         canViewCosts={
-          hasPermission(user.access, "rh.costs.view") ||
-          hasPermission(user.access, "rh.costs.manage")
+          hasPermission(user.access, "rh.encargos.view") &&
+          hasPermission(user.access, "rh.provisoes.view") &&
+          hasPermission(user.access, "rh.beneficios.view")
         }
         canCreate={
-          hasPermission(user.access, "rh.clients.manage") &&
-          hasPermission(user.access, "rh.costs.manage")
+          hasPermission(user.access, "rh.obras.manage") &&
+          hasPermission(user.access, "rh.encargos.manage") &&
+          hasPermission(user.access, "rh.provisoes.manage") &&
+          hasPermission(user.access, "rh.beneficios.manage")
         }
       />
     </>

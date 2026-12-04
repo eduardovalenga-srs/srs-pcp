@@ -53,7 +53,7 @@ describe("WorkforceClientsManager", () => {
     expect(markup).toContain("Editar");
     expect(markup).not.toContain("Renomear");
     expect(markup).not.toContain("Editar tabelas");
-    expect(markup).toContain("0 de 1 sub-obra(s) com tributos e benefícios");
+    expect(markup).toContain("0 de 1 sub-obra(s) com Encargos, Provisões e Benefícios");
     expect(markup).toContain("Configure as tabelas nas sub-obras para calcular os custos.");
   });
 });

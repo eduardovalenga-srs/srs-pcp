@@ -59,8 +59,8 @@ function screenAvailable(screen: AccessScreen, accountType: AccountType) {
 
 function screenState(screen: AccessScreen, permissions: readonly PermissionKey[]): ScreenState {
   const selection = screenSelection(screen, permissions);
-  if (!selection.view) return "none";
-  return selection.operations.length > 0 ? "edit" : "view";
+  if (selection.operations.length > 0) return "edit";
+  return selection.view ? "view" : "none";
 }
 
 /**
@@ -108,6 +108,29 @@ export function AccessEditor({
       value.accountType,
     );
     update({ permissions });
+  };
+
+  const changeOperation = (
+    screen: AccessScreen,
+    operation: PermissionKey,
+    checked: boolean,
+  ) => {
+    const current = screenSelection(screen, value.permissions);
+    const operations = new Set(current.operations);
+    if (checked) operations.add(operation);
+    else operations.delete(operation);
+
+    update({
+      permissions: applyScreenSelection(
+        value.permissions,
+        screen,
+        {
+          view: checked || current.view,
+          operations: [...operations],
+        },
+        value.accountType,
+      ),
+    });
   };
 
   const toggleClient = (clientId: string, checked: boolean) => {
@@ -229,7 +252,7 @@ export function AccessEditor({
                 return (
                   <div
                     key={screen.id}
-                    className="flex flex-col gap-1 rounded border px-2 py-1.5 sm:flex-row sm:items-center sm:justify-between"
+                    className="flex flex-col gap-2 rounded border px-2 py-1.5 sm:flex-row sm:items-start sm:justify-between"
                   >
                     <div>
                       <p className="text-sm font-medium">{screen.label}</p>
@@ -248,12 +271,36 @@ export function AccessEditor({
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">Sem acesso</SelectItem>
-                        <SelectItem value="view">Visualizar</SelectItem>
+                        <SelectItem value="view">
+                          {canEdit ? "Visualizar" : "Acessar"}
+                        </SelectItem>
                         <SelectItem value="edit" disabled={!canEdit}>
                           Editar
                         </SelectItem>
                       </SelectContent>
                     </Select>
+                    {allowedOperations(screen, value.accountType).length > 0 ? (
+                      <div className="grid gap-1 sm:min-w-64">
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Operações autorizadas
+                        </p>
+                        {allowedOperations(screen, value.accountType).map((operation) => (
+                          <label
+                            key={operation.key}
+                            className="flex items-center gap-2 text-xs"
+                          >
+                            <Checkbox
+                              checked={value.permissions.includes(operation.key)}
+                              onCheckedChange={(checked) =>
+                                changeOperation(screen, operation.key, checked === true)
+                              }
+                              disabled={locked}
+                            />
+                            {operation.label}
+                          </label>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                 );
               })}

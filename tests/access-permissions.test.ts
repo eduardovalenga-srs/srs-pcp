@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { NAV_ENTRIES } from "@/lib/navigation";
 import {
   ACCESS_SCREENS,
   applyScreenSelection,
   defaultAccessConfig,
   normalizeAccessConfig,
+  permissionsForAccessEditor,
   roleDefaultPermissions,
   screenSelection,
 } from "@/lib/auth/access";
@@ -16,6 +18,177 @@ describe("per-screen access", () => {
     expect(gestor).toContain("rh.allocations.create_position");
     expect(gestor).not.toContain("rh.employees.view");
     expect(defaultAccessConfig("OPERADOR_F2").permissions).toContain("fabrica2.view");
+  });
+
+  it("keeps remuneration permissions restricted to ADMIN by default", () => {
+    const admin = roleDefaultPermissions("ADMIN");
+    expect(admin).toContain("rh.employees.remuneration.view");
+    expect(admin).toContain("rh.employees.remuneration.import");
+
+    for (const role of ["GESTOR", "OPERADOR_F1", "OPERADOR_F2", "VISUALIZADOR"] as const) {
+      const permissions = roleDefaultPermissions(role);
+      expect(permissions).not.toContain("rh.employees.remuneration.view");
+      expect(permissions).not.toContain("rh.employees.remuneration.import");
+    }
+  });
+
+  it("expõe a remuneração como uma tela própria no editor de acesso", () => {
+    const remunerationView = ACCESS_SCREENS.find(
+      (screen) => screen.id === "employee-remuneration-view",
+    );
+    const remunerationImport = ACCESS_SCREENS.find(
+      (screen) => screen.id === "employee-remuneration-import",
+    );
+    expect(remunerationView?.view).toEqual(["rh.employees.remuneration.view"]);
+    expect(remunerationView?.operations).toEqual([]);
+    expect(remunerationImport?.view).toEqual(["rh.employees.remuneration.import"]);
+    expect(remunerationImport?.operations).toEqual([]);
+  });
+
+  it("expõe a Projeção DRE como tela interna separada", () => {
+    const screen = ACCESS_SCREENS.find((candidate) => candidate.id === "dre-costs");
+    const group = NAV_ENTRIES.find((entry) => entry.type === "group" && entry.id === "gerencial");
+    expect(screen?.view).toEqual(["gerencial.dre_costs.view"]);
+    expect(screen?.label).toBe("Projeção DRE");
+    expect(screen?.menu).toBe("Gerencial");
+    expect(
+      group?.type === "group" &&
+        group.items.some(
+          (item) => item.type === "item" && item.href === "/gerencial/dre-custos",
+        ),
+    ).toBe(true);
+  });
+
+  it("não confunde o menu legado RH com acesso à lista de funcionários", () => {
+    const employees = ACCESS_SCREENS.find((screen) => screen.id === "employees");
+    expect(employees).toBeDefined();
+    if (!employees) return;
+
+    expect(screenSelection(employees, roleDefaultPermissions("GESTOR"))).toEqual({
+      view: false,
+      operations: [],
+    });
+    expect(employees.view).toEqual(["rh.employees.view"]);
+  });
+
+  it("converte permissões amplas legadas em telas específicas sem conceder Funcionários", () => {
+    const permissions = permissionsForAccessEditor([
+      "menu.rh",
+      "rh.clients.manage",
+      "rh.costs.manage",
+    ]);
+
+    expect(permissions).toContain("rh.obras.view");
+    expect(permissions).toContain("rh.obras.manage");
+    expect(permissions).toContain("rh.subobras.manage");
+    expect(permissions).not.toContain("rh.tributos.manage");
+    expect(permissions).toContain("rh.encargos.manage");
+    expect(permissions).toContain("rh.provisoes.manage");
+    expect(permissions).toContain("rh.beneficios.manage");
+    expect(permissions).toContain("rh.despesas.manage");
+    expect(permissions).not.toContain("menu.rh");
+    expect(permissions).not.toContain("rh.clients.manage");
+    expect(permissions).not.toContain("rh.costs.manage");
+    expect(permissions).not.toContain("rh.employees.view");
+  });
+
+  it("mantém permissões de Obras e Sub-Obras isoladas ao alterar uma delas", () => {
+    const obras = ACCESS_SCREENS.find((screen) => screen.id === "clients");
+    const subobras = ACCESS_SCREENS.find((screen) => screen.id === "locations");
+    expect(obras).toBeDefined();
+    expect(subobras).toBeDefined();
+    if (!obras || !subobras) return;
+
+    const permissions = applyScreenSelection(
+      ["rh.obras.view", "rh.subobras.view", "rh.subobras.manage"],
+      obras,
+      { view: false, operations: [] },
+      "INTERNAL",
+    );
+
+    expect(permissions).not.toContain("rh.obras.view");
+    expect(permissions).not.toContain("rh.obras.manage");
+    expect(screenSelection(subobras, permissions)).toEqual({
+      view: true,
+      operations: ["rh.subobras.manage"],
+    });
+  });
+
+  it("não aceita operação RH sem acesso de visualização à tela", () => {
+    const normalized = normalizeAccessConfig({
+      accountType: "INTERNAL",
+      permissions: ["rh.employees.edit", "rh.beneficios.manage"],
+      companyCodes: [],
+    });
+
+    expect(normalized.ok).toBe(true);
+    if (!normalized.ok) return;
+    expect(normalized.value.permissions).toContain("rh.employees.view");
+    expect(normalized.value.permissions).toContain("rh.beneficios.view");
+  });
+
+  it("separa cada item RH no editor em vez de agrupar os custos", () => {
+    const rhScreens = ACCESS_SCREENS.filter((screen) => screen.menu === "RH");
+    const ids = rhScreens.map((screen) => screen.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "employees",
+        "employee-import",
+        "employee-remuneration-view",
+        "employee-remuneration-import",
+        "allocations",
+        "vacancies",
+        "clients",
+        "locations",
+        "workforce-roles",
+        "charges",
+        "provisions",
+        "benefits",
+        "other-expenses",
+      ]),
+    );
+
+    const viewKeys = rhScreens.map((screen) => screen.view[0]);
+    expect(new Set(viewKeys).size).toBe(viewKeys.length);
+
+    const rhGroup = NAV_ENTRIES.find((entry) => entry.type === "group" && entry.id === "rh");
+    const navPermissions =
+      rhGroup?.type === "group"
+        ? rhGroup.items.flatMap((item) =>
+            item.type === "item" && item.permission ? [item.permission] : [],
+          )
+        : [];
+    const editorKeys = new Set(
+      rhScreens.flatMap((screen) => [
+        ...screen.view,
+        ...screen.operations.map((operation) => operation.key),
+      ]),
+    );
+    expect(navPermissions.filter((key) => !editorKeys.has(key))).toEqual([]);
+  });
+
+  it("não permite conceder remuneração a usuários externos", () => {
+    for (const permission of [
+      "rh.employees.remuneration.view",
+      "rh.employees.remuneration.import",
+    ]) {
+      expect(
+        normalizeAccessConfig({
+          accountType: "EXTERNAL",
+          permissions: [permission],
+          clientIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+        }),
+      ).toMatchObject({ ok: false });
+    }
+  });
+
+  it("não deixa permissões legadas de custos virarem opções internas em contas externas", () => {
+    expect(
+      permissionsForAccessEditor(
+        ["rh.employees.view", "rh.clients.view", "rh.costs.view"],
+        "EXTERNAL",
+      ),
+    ).toEqual(["rh.employees.view"]);
   });
 
   it("supports no access, view-only, and edit per screen", () => {

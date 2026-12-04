@@ -43,25 +43,50 @@ export function WorkforceLocationsManager({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<LocationForm>(emptyForm);
   const [configuringId, setConfiguringId] = useState<string | null>(null);
-  const [configTaxTableId, setConfigTaxTableId] = useState("");
+  const [configChargeTableId, setConfigChargeTableId] = useState("");
+  const [configProvisionTableId, setConfigProvisionTableId] = useState("");
   const [configBenefitTableId, setConfigBenefitTableId] = useState("");
   const [configValidFrom, setConfigValidFrom] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState("");
 
   const today = new Date().toISOString().slice(0, 10);
-  const taxTableByLocation = useMemo(
+  const chargeTableIds = useMemo(
+    () => new Set(data.taxTables.filter((table) => table.table_kind === "ENCARGOS").map((table) => table.id)),
+    [data.taxTables],
+  );
+  const provisionTableIds = useMemo(
+    () => new Set(data.taxTables.filter((table) => table.table_kind === "PROVISOES").map((table) => table.id)),
+    [data.taxTables],
+  );
+  const chargeTableByLocation = useMemo(
     () =>
       new Map(
         data.taxAssignments
           .filter(
             (assignment) =>
               assignment.location_id !== null &&
+              chargeTableIds.has(assignment.tax_table_id) &&
               assignment.valid_from <= today &&
               (!assignment.valid_to || assignment.valid_to >= today),
           )
           .map((assignment) => [assignment.location_id as string, assignment.tax_table_id]),
       ),
-    [data.taxAssignments, today],
+    [data.taxAssignments, today, chargeTableIds],
+  );
+  const provisionTableByLocation = useMemo(
+    () =>
+      new Map(
+        data.taxAssignments
+          .filter(
+            (assignment) =>
+              assignment.location_id !== null &&
+              provisionTableIds.has(assignment.tax_table_id) &&
+              assignment.valid_from <= today &&
+              (!assignment.valid_to || assignment.valid_to >= today),
+          )
+          .map((assignment) => [assignment.location_id as string, assignment.tax_table_id]),
+      ),
+    [data.taxAssignments, today, provisionTableIds],
   );
   const benefitTableByLocation = useMemo(
     () =>
@@ -150,7 +175,8 @@ export function WorkforceLocationsManager({
 
   function startConfigure(locationId: string) {
     setConfiguringId(locationId);
-    setConfigTaxTableId(taxTableByLocation.get(locationId) ?? "");
+    setConfigChargeTableId(chargeTableByLocation.get(locationId) ?? "");
+    setConfigProvisionTableId(provisionTableByLocation.get(locationId) ?? "");
     setConfigBenefitTableId(benefitTableByLocation.get(locationId) ?? "");
     setConfigValidFrom(today);
     setError("");
@@ -162,7 +188,8 @@ export function WorkforceLocationsManager({
     startTransition(async () => {
       const result = await saveWorkforceLocationCostTablesAction({
         locationId,
-        taxTableId: configTaxTableId,
+        chargeTableId: configChargeTableId,
+        provisionTableId: configProvisionTableId,
         benefitTableId: configBenefitTableId,
         validFrom: configValidFrom,
       });
@@ -327,9 +354,14 @@ export function WorkforceLocationsManager({
                           {!location.active ? <span className="ml-2 text-xs text-muted-foreground">inativa</span> : null}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          Tributos:{" "}
-                          {taxTableByLocation.get(location.id)
-                            ? taxTablesById.get(taxTableByLocation.get(location.id) as string)?.name ?? "Vinculada"
+                          Encargos:{" "}
+                          {chargeTableByLocation.get(location.id)
+                            ? taxTablesById.get(chargeTableByLocation.get(location.id) as string)?.name ?? "Vinculada"
+                            : "não configurada"}
+                          {" · "}
+                          Provisões:{" "}
+                          {provisionTableByLocation.get(location.id)
+                            ? taxTablesById.get(provisionTableByLocation.get(location.id) as string)?.name ?? "Vinculada"
                             : "não configurada"}
                           {" · "}
                           Benefícios:{" "}
@@ -399,18 +431,36 @@ export function WorkforceLocationsManager({
                         className="grid gap-3 rounded-md border border-dashed p-3 sm:grid-cols-2 lg:grid-cols-4"
                       >
                         <div className="space-y-1.5">
-                          <Label htmlFor={`config-tax-${location.id}`}>Tabela de tributos</Label>
+                          <Label htmlFor={`config-charge-${location.id}`}>Tabela de encargos</Label>
                           <select
-                            id={`config-tax-${location.id}`}
-                            value={configTaxTableId}
-                            onChange={(event) => setConfigTaxTableId(event.target.value)}
+                            id={`config-charge-${location.id}`}
+                            value={configChargeTableId}
+                            onChange={(event) => setConfigChargeTableId(event.target.value)}
                             className={selectClass}
                             required
                             disabled={pending}
                           >
                             <option value="">Selecione</option>
                             {data.taxTables
-                              .filter((table) => table.active)
+                              .filter((table) => table.active && table.table_kind === "ENCARGOS")
+                              .map((table) => (
+                                <option key={table.id} value={table.id}>{table.name}</option>
+                              ))}
+                          </select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor={`config-provision-${location.id}`}>Tabela de provisões</Label>
+                          <select
+                            id={`config-provision-${location.id}`}
+                            value={configProvisionTableId}
+                            onChange={(event) => setConfigProvisionTableId(event.target.value)}
+                            className={selectClass}
+                            required
+                            disabled={pending}
+                          >
+                            <option value="">Selecione</option>
+                            {data.taxTables
+                              .filter((table) => table.active && table.table_kind === "PROVISOES")
                               .map((table) => (
                                 <option key={table.id} value={table.id}>{table.name}</option>
                               ))}
@@ -449,7 +499,12 @@ export function WorkforceLocationsManager({
                           <Button
                             type="submit"
                             size="sm"
-                            disabled={pending || !configTaxTableId || !configBenefitTableId}
+                            disabled={
+                              pending ||
+                              !configChargeTableId ||
+                              !configProvisionTableId ||
+                              !configBenefitTableId
+                            }
                           >
                             {pending ? (
                               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -459,10 +514,11 @@ export function WorkforceLocationsManager({
                             Salvar tabelas
                           </Button>
                         </div>
-                        {data.taxTables.every((table) => !table.active) ||
+                        {data.taxTables.every((table) => !table.active || table.table_kind !== "ENCARGOS") ||
+                        data.taxTables.every((table) => !table.active || table.table_kind !== "PROVISOES") ||
                         data.benefitTables.every((table) => !table.active) ? (
                           <p className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2 lg:col-span-4">
-                            Cadastre e ative as tabelas de tributos e de benefícios antes de configurar a sub-obra.
+                            Cadastre e ative tabelas de Encargos, Provisões e Benefícios antes de configurar a sub-obra.
                           </p>
                         ) : null}
                       </form>

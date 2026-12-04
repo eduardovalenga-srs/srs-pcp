@@ -16,7 +16,10 @@ export default async function EditarFuncionarioPage({
 }: PageProps<"/rh/funcionarios/[id]/editar">) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  if (!hasPermission(user.access, "rh.employees.edit")) {
+  if (
+    !hasPermission(user.access, "rh.employees.view") ||
+    !hasPermission(user.access, "rh.employees.edit")
+  ) {
     return <><Header title="Editar funcionário" /><AccessDenied /></>;
   }
 

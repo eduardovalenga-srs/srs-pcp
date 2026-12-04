@@ -78,23 +78,38 @@ export const seedReferenceCostItemsSchema = z.object({
 export type SeedReferenceCostItemsInput = z.input<typeof seedReferenceCostItemsSchema>;
 
 export const saveTaxTableSchema = z.object({
+  tableKind: z.enum(["ENCARGOS", "PROVISOES"]),
   id: z.string().uuid("Tabela inválida.").nullable().optional(),
   name: z.string().trim().min(1, "Informe o nome da tabela").max(120, "Máximo de 120 caracteres"),
   description: z.string().trim().max(2000, "Máximo de 2000 caracteres").nullable().optional(),
   rates: z.object({
-    CPP: z.coerce.number().min(0).max(1_000_000),
-    RAT: z.coerce.number().min(0).max(1_000_000),
-    TERCEIROS: z.coerce.number().min(0).max(1_000_000),
-    FGTS: z.coerce.number().min(0).max(1_000_000),
-    PROV_13: z.coerce.number().min(0).max(1_000_000),
-    PROV_FERIAS: z.coerce.number().min(0).max(1_000_000),
-    PROV_1_3: z.coerce.number().min(0).max(1_000_000),
-    INSS_PROV: z.coerce.number().min(0).max(1_000_000),
-    FGTS_PROV: z.coerce.number().min(0).max(1_000_000),
-    AVISO_PREVIO: z.coerce.number().min(0).max(1_000_000),
-    FGTS_AVISO: z.coerce.number().min(0).max(1_000_000),
-    MULTA_FGTS: z.coerce.number().min(0).max(1_000_000),
+    CPP: z.coerce.number().min(0).max(1_000_000).optional(),
+    RAT: z.coerce.number().min(0).max(1_000_000).optional(),
+    TERCEIROS: z.coerce.number().min(0).max(1_000_000).optional(),
+    FGTS: z.coerce.number().min(0).max(1_000_000).optional(),
+    PROV_13: z.coerce.number().min(0).max(1_000_000).optional(),
+    PROV_FERIAS: z.coerce.number().min(0).max(1_000_000).optional(),
+    PROV_1_3: z.coerce.number().min(0).max(1_000_000).optional(),
+    INSS_PROV: z.coerce.number().min(0).max(1_000_000).optional(),
+    FGTS_PROV: z.coerce.number().min(0).max(1_000_000).optional(),
+    AVISO_PREVIO: z.coerce.number().min(0).max(1_000_000).optional(),
+    FGTS_AVISO: z.coerce.number().min(0).max(1_000_000).optional(),
+    MULTA_FGTS: z.coerce.number().min(0).max(1_000_000).optional(),
+    ABONO_FINAL_ANO: z.coerce.number().min(0).max(1_000_000).optional(),
   }),
+}).superRefine(({ tableKind, rates }, context) => {
+  const required = tableKind === "ENCARGOS"
+    ? ["CPP", "RAT", "TERCEIROS", "FGTS"] as const
+    : ["ABONO_FINAL_ANO", "PROV_13", "PROV_FERIAS", "PROV_1_3", "INSS_PROV", "FGTS_PROV", "AVISO_PREVIO", "FGTS_AVISO", "MULTA_FGTS"] as const;
+  for (const code of required) {
+    if (rates[code] === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["rates", code],
+        message: "Informe este percentual.",
+      });
+    }
+  }
 });
 export type SaveTaxTableInput = z.input<typeof saveTaxTableSchema>;
 export type SaveTaxTableOutput = z.output<typeof saveTaxTableSchema>;
@@ -104,6 +119,12 @@ export const setTaxTableActiveSchema = z.object({
   active: z.boolean(),
 });
 export type SetTaxTableActiveInput = z.input<typeof setTaxTableActiveSchema>;
+
+export const deleteTaxTableSchema = z.object({
+  id: z.string().uuid("Tabela inválida."),
+  tableKind: z.enum(["ENCARGOS", "PROVISOES"]),
+});
+export type DeleteTaxTableInput = z.input<typeof deleteTaxTableSchema>;
 
 export const saveTaxTableItemSchema = z.object({
   id: z.string().uuid("Item inválido.").nullable().optional(),
@@ -185,7 +206,6 @@ export const saveBenefitTableSchema = z.object({
     PLANO_SAUDE: z.coerce.number().min(0).max(1_000_000),
     SEGURO_VIDA: z.coerce.number().min(0).max(1_000_000),
     BONIFICACAO: z.coerce.number().min(0).max(1_000_000),
-    ABONO_FINAL_ANO: z.coerce.number().min(0).max(1_000_000),
     OUTROS_BENEFICIOS: z.coerce.number().min(0).max(1_000_000),
   }),
 });
@@ -246,7 +266,8 @@ export type CreateCostClientInput = z.input<typeof createCostClientSchema>;
 
 export const saveLocationCostTablesSchema = z.object({
   locationId: z.string().uuid("Sub-obra inválida."),
-  taxTableId: z.string().uuid("Selecione uma tabela de tributos."),
+  chargeTableId: z.string().uuid("Selecione uma tabela de encargos."),
+  provisionTableId: z.string().uuid("Selecione uma tabela de provisões."),
   benefitTableId: z.string().uuid("Selecione uma tabela de benefícios."),
   validFrom: z.string().date("Informe a data de vigência."),
 });

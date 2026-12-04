@@ -49,7 +49,14 @@ export default async function EmployeeAllocationsPage() {
   const openVacancyIdByPosition: Record<string, string> = {};
   let loadError: unknown = null;
   const access = user.access;
-  const canViewCosts = hasPermission(access, "rh.costs.view") || hasPermission(access, "rh.costs.manage");
+  const canViewCosts =
+    hasPermission(access, "rh.costs.view") ||
+    hasPermission(access, "rh.costs.manage") ||
+    (hasPermission(access, "rh.cargos.view") &&
+      hasPermission(access, "rh.encargos.view") &&
+      hasPermission(access, "rh.provisoes.view") &&
+      hasPermission(access, "rh.beneficios.view") &&
+      hasPermission(access, "rh.despesas.view"));
 
   try {
     const client = await createClient();

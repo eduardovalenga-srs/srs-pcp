@@ -33,7 +33,19 @@ const baseData = {
   items: [],
   taxTables: [{
     id: "tax-table-1",
+    table_kind: "ENCARGOS" as const,
     name: "Encargos padrão",
+    description: null,
+    active: true,
+    assigned_location_ids: ["location-1"],
+    created_at: "2026-01-01",
+    updated_at: "2026-01-01",
+    created_by: null,
+    updated_by: null,
+  }, {
+    id: "provision-table-1",
+    table_kind: "PROVISOES" as const,
+    name: "Provisões padrão",
     description: null,
     active: true,
     assigned_location_ids: ["location-1"],
@@ -52,6 +64,15 @@ const baseData = {
     valid_to: null,
     updated_at: "2026-01-01",
     updated_by: null,
+  }, {
+    id: "provision-assignment-1",
+    client_id: "client-1",
+    location_id: "location-1",
+    tax_table_id: "provision-table-1",
+    valid_from: "2026-01-01",
+    valid_to: null,
+    updated_at: "2026-01-01",
+    updated_by: null,
   }],
   benefitTables: [{
     id: "benefit-table-1",
@@ -64,7 +85,6 @@ const baseData = {
     plano_saude: 0,
     seguro_vida: 0,
     bonificacao: 0,
-    abono_final_ano: 0,
     outros_beneficios: 0,
     active: true,
     assigned_location_ids: ["location-1"],
@@ -88,7 +108,7 @@ const baseData = {
 };
 
 describe("WorkforceLocationsManager", () => {
-  it("mostra a configuração de tributos e benefícios de cada sub-obra", () => {
+    it("mostra a configuração de Encargos, Provisões e Benefícios de cada sub-obra", () => {
     const markup = renderToStaticMarkup(
       createElement(WorkforceLocationsManager, {
         canManage: true,
@@ -99,7 +119,8 @@ describe("WorkforceLocationsManager", () => {
 
     expect(markup).toContain("Sub-obras de Obra A");
     expect(markup).toContain("Sub-obra A");
-    expect(markup).toContain("Tributos: Encargos padrão");
+    expect(markup).toContain("Encargos: Encargos padrão");
+    expect(markup).toContain("Provisões: Provisões padrão");
     expect(markup).toContain("Benefícios: Benefícios padrão");
     expect(markup).toContain("Tabelas de custo");
   });
@@ -117,7 +138,8 @@ describe("WorkforceLocationsManager", () => {
       }),
     );
 
-    expect(markup).toContain("Tributos: não configurada");
+    expect(markup).toContain("Encargos: não configurada");
+    expect(markup).toContain("Provisões: não configurada");
     expect(markup).toContain("Benefícios: não configurada");
   });
 });

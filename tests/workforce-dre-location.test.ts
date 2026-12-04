@@ -14,6 +14,7 @@ import type {
 
 const table: WorkforceTaxTableRow = {
   id: "table-1",
+  table_kind: "ENCARGOS",
   name: "Encargos",
   description: null,
   active: true,

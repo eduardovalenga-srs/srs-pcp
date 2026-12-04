@@ -205,11 +205,15 @@ export const REFERENCE_COST_ITEMS: readonly ReferenceCostItem[] = [
   },
 ];
 
-export const TAX_TABLE_RATE_FIELDS = [
+export const ENCARGO_RATE_FIELDS = [
   { code: "CPP", label: "INSS Patronal (CPP)" },
   { code: "RAT", label: "RAT / GILRAT Ajustado (FAP)" },
   { code: "TERCEIROS", label: "Terceiros (Sistema S)" },
   { code: "FGTS", label: "FGTS Mensal" },
+] as const;
+
+export const PROVISION_RATE_FIELDS = [
+  { code: "ABONO_FINAL_ANO", label: "Abono Final de Ano (Provisão)", valueType: "FIXO", unit: "R$" },
   { code: "PROV_13", label: "13º Salário (Provisão)" },
   { code: "PROV_FERIAS", label: "Férias (Provisão)" },
   { code: "PROV_1_3", label: "1/3 Constitucional de Férias" },
@@ -220,7 +224,13 @@ export const TAX_TABLE_RATE_FIELDS = [
   { code: "MULTA_FGTS", label: "Multa Rescisória 40% FGTS" },
 ] as const;
 
+export const TAX_TABLE_RATE_FIELDS = [
+  ...ENCARGO_RATE_FIELDS,
+  ...PROVISION_RATE_FIELDS,
+] as const;
+
 export type TaxTableRateCode = (typeof TAX_TABLE_RATE_FIELDS)[number]["code"];
+export type TaxTableKind = "ENCARGOS" | "PROVISOES";
 export type TaxTableRates = Record<TaxTableRateCode, number>;
 
 export const REFERENCE_TAX_TABLE_RATES: TaxTableRates = {
@@ -236,6 +246,7 @@ export const REFERENCE_TAX_TABLE_RATES: TaxTableRates = {
   AVISO_PREVIO: 8.33,
   FGTS_AVISO: 100,
   MULTA_FGTS: 40,
+  ABONO_FINAL_ANO: 0,
 };
 
 export const BENEFIT_TABLE_FIELDS = [
@@ -245,11 +256,32 @@ export const BENEFIT_TABLE_FIELDS = [
   { key: "PLANO_SAUDE", column: "plano_saude", label: "Plano de Saúde (Cota Empresa)" },
   { key: "SEGURO_VIDA", column: "seguro_vida", label: "Seguro de Vida" },
   { key: "BONIFICACAO", column: "bonificacao", label: "Bonificação Mensal" },
-  { key: "ABONO_FINAL_ANO", column: "abono_final_ano", label: "Abono Final de Ano (Provisão)" },
   { key: "OUTROS_BENEFICIOS", column: "outros_beneficios", label: "Outros Benefícios" },
 ] as const;
 
 export type BenefitTableFieldCode = (typeof BENEFIT_TABLE_FIELDS)[number]["key"];
+
+/** Soma das alíquotas ativas da tabela tributária, em pontos percentuais. */
+export function sumActiveTaxTableRates(
+  items: Iterable<WorkforceTaxTableItemRow>,
+): number {
+  let total = 0;
+  for (const item of items) {
+    if (!item.active || item.value_type !== "PERCENTUAL") continue;
+    total += toNumber(item.value);
+  }
+  return roundMoney(total);
+}
+
+/** Soma dos valores mensais dos benefícios configurados na tabela. */
+export function sumBenefitTableValues(table: WorkforceBenefitTableRow): number {
+  return roundMoney(
+    BENEFIT_TABLE_FIELDS.reduce(
+      (total, field) => total + toNumber(table[field.column]),
+      0,
+    ),
+  );
+}
 
 /** Expande os valores de benefícios da tabela vigente em itens do motor de custo. */
 export function resolveEffectiveBenefitTableItems(input: {

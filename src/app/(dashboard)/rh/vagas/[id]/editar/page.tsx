@@ -19,7 +19,10 @@ export default async function EditRecruitmentVacancyPage({
 }: PageProps<"/rh/vagas/[id]/editar">) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  if (!hasPermission(user.access, "rh.recruitment.manage")) {
+  if (
+    !hasPermission(user.access, "rh.recruitment.view") ||
+    !hasPermission(user.access, "rh.recruitment.manage")
+  ) {
     return <><Header title="Editar vaga" /><AccessDenied /></>;
   }
 

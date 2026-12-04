@@ -127,6 +127,17 @@ export type EmployeeRow = {
   last_allocation_position_id: string | null;
 };
 
+export type EmployeeRemunerationRow = {
+  employee_id: string;
+  amount: number;
+  basis: string;
+  effective_date: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
 export type EmployeeAllocationNodeType =
   | "COMPANY"
   | "CLIENT"
@@ -210,6 +221,7 @@ export type CostItemRow = {
 
 export type WorkforceTaxTableRow = {
   id: string;
+  table_kind: "ENCARGOS" | "PROVISOES";
   name: string;
   description: string | null;
   active: boolean;
@@ -257,7 +269,6 @@ export type WorkforceBenefitKey =
   | "PLANO_SAUDE"
   | "SEGURO_VIDA"
   | "BONIFICACAO"
-  | "ABONO_FINAL_ANO"
   | "OUTROS_BENEFICIOS";
 
 export type WorkforceBenefitTableRow = {
@@ -271,7 +282,6 @@ export type WorkforceBenefitTableRow = {
   plano_saude: number | string;
   seguro_vida: number | string;
   bonificacao: number | string;
-  abono_final_ano: number | string;
   outros_beneficios: number | string;
   active: boolean;
   created_at: string;
@@ -927,6 +937,46 @@ export type Database = {
           },
         ];
       };
+      employee_remunerations: {
+        Row: EmployeeRemunerationRow;
+        Insert: {
+          employee_id: string;
+          amount: number;
+          basis: string;
+          effective_date?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          amount: number;
+          basis: string;
+          effective_date: string | null;
+          updated_by: string | null;
+        }>;
+        Relationships: [
+          {
+            foreignKeyName: "employee_remunerations_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: true;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employee_remunerations_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employee_remunerations_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       employees: {
         Row: EmployeeRow;
         Insert: {
@@ -1315,6 +1365,7 @@ export type Database = {
         Row: WorkforceTaxTableRow;
         Insert: {
           id?: string;
+          table_kind?: "ENCARGOS" | "PROVISOES";
           name: string;
           description?: string | null;
           active?: boolean;
@@ -1322,6 +1373,7 @@ export type Database = {
           updated_by?: string | null;
         };
         Update: Partial<{
+          table_kind: "ENCARGOS" | "PROVISOES";
           name: string;
           description: string | null;
           active: boolean;
@@ -1427,7 +1479,6 @@ export type Database = {
           plano_saude?: number | string;
           seguro_vida?: number | string;
           bonificacao?: number | string;
-          abono_final_ano?: number | string;
           outros_beneficios?: number | string;
           active?: boolean;
           created_by?: string | null;
@@ -1443,7 +1494,6 @@ export type Database = {
           plano_saude: number | string;
           seguro_vida: number | string;
           bonificacao: number | string;
-          abono_final_ano: number | string;
           outros_beneficios: number | string;
           active: boolean;
           updated_by: string | null;
@@ -2230,6 +2280,10 @@ export type Database = {
         Args: { p_rows: Json };
         Returns: number;
       };
+      import_employee_remunerations: {
+        Args: { p_rows: Json };
+        Returns: Json;
+      };
       claim_first_admin: {
         Args: Record<string, never>;
         Returns: { claimed: boolean; message: string };
@@ -2661,8 +2715,13 @@ export type Database = {
         };
         Returns: undefined;
       };
+      delete_workforce_tax_table: {
+        Args: { p_table_id: string; p_table_kind: "ENCARGOS" | "PROVISOES" };
+        Returns: undefined;
+      };
       save_workforce_tax_table_with_rates: {
         Args: {
+          p_table_kind: "ENCARGOS" | "PROVISOES";
           p_table_id: string | null;
           p_name: string;
           p_description: string | null;
@@ -2707,7 +2766,8 @@ export type Database = {
       save_workforce_location_cost_tables: {
         Args: {
           p_location_id: string;
-          p_tax_table_id: string;
+          p_charge_table_id: string;
+          p_provision_table_id: string;
           p_benefit_table_id: string;
           p_valid_from: string;
         };

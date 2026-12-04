@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  deleteWorkforceTaxTableAction,
   deleteWorkforceTaxTableItemAction,
   saveWorkforceTaxTableAction,
   saveWorkforceTaxTableLocationsAction,
@@ -24,10 +25,14 @@ import type {
 import {
   COST_GROUP_LABEL,
   COST_GROUPS,
+  ENCARGO_RATE_FIELDS,
+  PROVISION_RATE_FIELDS,
   TAX_TABLE_RATE_FIELDS,
   formatCurrency,
   formatPercent,
+  sumActiveTaxTableRates,
   type TaxTableRateCode,
+  type TaxTableKind,
 } from "@/lib/workforce-costs";
 
 type TableDraft = {
@@ -87,19 +92,30 @@ function itemDraftFromRow(item: WorkforceTaxTableItemRow): ItemDraft {
 export function WorkforceTaxTablesManager({
   data,
   canManage,
+  tableKind,
 }: {
   data: WorkforceCostManagementData;
   canManage: boolean;
+  tableKind: TaxTableKind;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const tables = useMemo(
+    () => data.taxTables.filter((table) => table.table_kind === tableKind),
+    [data.taxTables, tableKind],
+  );
+  const rateFields = tableKind === "ENCARGOS" ? ENCARGO_RATE_FIELDS : PROVISION_RATE_FIELDS;
+  const tableLabel = tableKind === "ENCARGOS" ? "encargos" : "provisões";
+  const componentLabel = tableKind === "ENCARGOS" ? "encargo" : "provisão";
+  const tableIds = useMemo(() => new Set(tables.map((table) => table.id)), [tables]);
   const [selectedTableId, setSelectedTableId] = useState(
-    data.taxTables.find((table) => table.active)?.id ?? data.taxTables[0]?.id ?? "",
+    tables.find((table) => table.active)?.id ?? tables[0]?.id ?? "",
   );
   const [tableDraft, setTableDraft] = useState<TableDraft>(emptyTableDraft);
   const [editingTable, setEditingTable] = useState(false);
+  const [editingTableId, setEditingTableId] = useState<string | null>(null);
   const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>(() => {
-    const table = data.taxTables.find((item) => item.id === selectedTableId);
+    const table = tables.find((item) => item.id === selectedTableId);
     return table?.assigned_location_ids ?? [];
   });
   const [assignmentValidFrom, setAssignmentValidFrom] = useState(
@@ -111,7 +127,7 @@ export function WorkforceTaxTablesManager({
   const [addingItem, setAddingItem] = useState(false);
   const [error, setError] = useState("");
 
-  const selectedTable = data.taxTables.find((table) => table.id === selectedTableId);
+  const selectedTable = tables.find((table) => table.id === selectedTableId);
   const allLocations = useMemo(
     () =>
       data.clients.flatMap((client) =>
@@ -135,12 +151,13 @@ export function WorkforceTaxTablesManager({
       data.taxAssignments
         .filter((assignment) =>
           assignment.location_id !== null &&
+          tableIds.has(assignment.tax_table_id) &&
           assignment.valid_from <= assignmentValidFrom &&
           (!assignment.valid_to || assignment.valid_to >= assignmentValidFrom),
         )
         .map((assignment) => [assignment.location_id as string, assignment.tax_table_id]),
     ),
-    [data.taxAssignments, assignmentValidFrom],
+    [data.taxAssignments, assignmentValidFrom, tableIds],
   );
   const ratesByTable = useMemo(() => {
     const rates = new Map<string, Map<string, WorkforceTaxTableItemRow>>();
@@ -172,7 +189,7 @@ export function WorkforceTaxTablesManager({
 
   function selectTable(tableId: string) {
     setSelectedTableId(tableId);
-    const table = data.taxTables.find((item) => item.id === tableId);
+    const table = tables.find((item) => item.id === tableId);
     setSelectedLocationIds(table?.assigned_location_ids ?? []);
     setAssignmentValidFrom(new Date().toISOString().slice(0, 10));
     setAssignmentValidTo("");
@@ -180,6 +197,8 @@ export function WorkforceTaxTablesManager({
     setAddingItem(false);
     setTableDraft(emptyTableDraft());
     setEditingTable(false);
+    setEditingTableId(null);
+    setTableDraft(emptyTableDraft());
     setError("");
   }
 
@@ -190,21 +209,76 @@ export function WorkforceTaxTablesManager({
     setAssignmentValidTo("");
     setTableDraft(emptyTableDraft());
     setEditingTable(true);
+    setEditingTableId(null);
     setEditingItemId(null);
     setAddingItem(false);
+  }
+
+  function startEditTable(table: WorkforceTaxTableSummary) {
+    setSelectedTableId(table.id);
+    setSelectedLocationIds(table.assigned_location_ids);
+    setEditingTable(false);
+    setEditingTableId(table.id);
+    setTableDraft({
+      name: table.name,
+      description: table.description ?? "",
+      rates: Object.fromEntries(
+        rateFields.map((field) => {
+          const item = data.taxTableItems.find(
+            (taxItem) => taxItem.tax_table_id === table.id && taxItem.code === field.code,
+          );
+          return [field.code, item ? String(item.value) : ""];
+        }),
+      ) as Record<TaxTableRateCode, string>,
+    });
+    setEditingItemId(null);
+    setAddingItem(false);
+    setError("");
   }
 
   function submitTable(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     runAction(
       () => saveWorkforceTaxTableAction({
-        id: editingTable && selectedTable ? selectedTable.id : null,
+        tableKind,
+        id: editingTable ? null : editingTableId,
         ...tableDraft,
       }),
       (id) => {
         if (id) setSelectedTableId(id);
         setEditingTable(false);
+        setEditingTableId(null);
         setTableDraft(emptyTableDraft());
+      },
+    );
+  }
+
+  function cancelEditTable() {
+    setEditingTable(false);
+    setEditingTableId(null);
+    setTableDraft(emptyTableDraft());
+    if (!selectedTableId) setSelectedTableId(tables[0]?.id ?? "");
+  }
+
+  function deleteTable(table: WorkforceTaxTableSummary) {
+    if (
+      pending ||
+      !window.confirm(
+        `Excluir permanentemente a tabela “${table.name}” e seus ${tableLabel}? Vínculos atuais ou futuros precisam ser removidos antes.`,
+      )
+    ) return;
+    runAction(
+      () => deleteWorkforceTaxTableAction({ id: table.id, tableKind }),
+      () => {
+        if (selectedTableId === table.id) {
+          const nextTable = tables.find((candidate) => candidate.id !== table.id);
+          setSelectedTableId(nextTable?.id ?? "");
+          setSelectedLocationIds(nextTable?.assigned_location_ids ?? []);
+        }
+        if (editingTableId === table.id) {
+          setEditingTableId(null);
+          setTableDraft(emptyTableDraft());
+        }
       },
     );
   }
@@ -305,59 +379,116 @@ export function WorkforceTaxTablesManager({
   return (
     <div className="space-y-5">
       <section className="space-y-3">
-        <div>
-          <h2 className="font-semibold">Tabelas tributárias cadastradas</h2>
-          <p className="text-sm text-muted-foreground">
-            Alíquotas configuradas em cada tabela. Role a tabela horizontalmente para consultar todos os campos.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-semibold">Tabelas de {tableLabel} cadastradas</h2>
+            <p className="text-sm text-muted-foreground">
+              Selecione uma tabela para gerenciar os vínculos. O total considera apenas as alíquotas ativas.
+              Role a tabela horizontalmente para consultar todos os campos.
+            </p>
+          </div>
+          {canManage && !editingTable && !editingTableId ? (
+            <Button type="button" onClick={startCreateTable} disabled={pending}>
+              <Plus className="h-4 w-4" aria-hidden />
+              Nova tabela
+            </Button>
+          ) : null}
         </div>
-        {data.taxTables.length === 0 ? (
+        {tables.length === 0 ? (
           <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
             Nenhuma tabela cadastrada.
           </div>
         ) : (
           <div className="overflow-x-auto rounded-lg border bg-card">
-            <table className="w-full min-w-[2200px] text-sm">
+            <table className="w-full min-w-[2450px] text-sm">
               <thead className="border-b bg-muted/40 text-left">
                 <tr>
                   <th className="sticky left-0 z-10 min-w-64 bg-muted/90 px-3 py-2 font-medium">
                     Tabela
                   </th>
-                  {TAX_TABLE_RATE_FIELDS.map((field) => (
+                  {rateFields.map((field) => (
                     <th key={field.code} className="min-w-40 px-3 py-2 text-right font-medium">
                       {field.label}
                     </th>
                   ))}
+                  <th className="min-w-36 px-3 py-2 text-right font-medium">
+                    Total
+                  </th>
                   <th className="min-w-28 px-3 py-2 text-right font-medium">Sub-obras</th>
                   <th className="min-w-24 px-3 py-2 font-medium">Status</th>
+                  {canManage ? <th className="min-w-56 px-3 py-2 font-medium">Ações</th> : null}
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {data.taxTables.map((table) => {
+                {tables.map((table) => {
                   const tableRates = ratesByTable.get(table.id);
+                  const isEditing = editingTableId === table.id;
+                  const formId = `tax-table-form-${table.id}`;
+                  const rateItems = rateFields.flatMap((field) => {
+                    const item = tableRates?.get(field.code);
+                    return item ? [item] : [];
+                  });
+                  const draftTotal = rateFields.reduce((sum, field) => {
+                    if (field.code === "ABONO_FINAL_ANO") return sum;
+                    const value = Number(tableDraft.rates[field.code]);
+                    return sum + (Number.isFinite(value) ? value : 0);
+                  }, 0);
                   return (
                     <tr
                       key={table.id}
                       className={selectedTableId === table.id ? "bg-accent/40" : undefined}
                     >
                       <td className="sticky left-0 z-10 bg-card px-3 py-2">
-                        <button
-                          type="button"
-                          className="text-left font-medium text-primary underline-offset-4 hover:underline disabled:no-underline"
-                          onClick={() => selectTable(table.id)}
-                          disabled={pending || editingTable}
-                          aria-label={`Gerenciar tabela ${table.name}`}
-                        >
-                          {table.name}
-                        </button>
-                        {table.description ? (
-                          <span className="block max-w-64 truncate text-xs text-muted-foreground">
-                            {table.description}
-                          </span>
-                        ) : null}
+                        {isEditing ? (
+                          <div className="space-y-1.5">
+                            <Input
+                              form={formId}
+                              aria-label="Nome da tabela"
+                              value={tableDraft.name}
+                              onChange={(event) =>
+                                setTableDraft((current) => ({ ...current, name: event.target.value }))
+                              }
+                              maxLength={120}
+                              required
+                              disabled={pending}
+                              className="min-w-52"
+                            />
+                            <Input
+                              form={formId}
+                              aria-label="Descrição da tabela"
+                              value={tableDraft.description}
+                              onChange={(event) =>
+                                setTableDraft((current) => ({ ...current, description: event.target.value }))
+                              }
+                              maxLength={2000}
+                              disabled={pending}
+                              placeholder="Descrição (opcional)"
+                              className="min-w-52 text-xs"
+                            />
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="text-left font-medium text-primary underline-offset-4 hover:underline disabled:no-underline"
+                              onClick={() => selectTable(table.id)}
+                              disabled={pending || editingTable || editingTableId !== null}
+                              aria-label={`Gerenciar tabela ${table.name}`}
+                              aria-pressed={selectedTableId === table.id}
+                            >
+                              {table.name}
+                            </button>
+                            {table.description ? (
+                              <span className="block max-w-64 truncate text-xs text-muted-foreground">
+                                {table.description}
+                              </span>
+                            ) : null}
+                          </>
+                        )}
                       </td>
-                      {TAX_TABLE_RATE_FIELDS.map((field) => {
+                      {rateFields.map((field) => {
                         const rateItem = tableRates?.get(field.code);
+                        const fixedAmount = field.code === "ABONO_FINAL_ANO";
                         return (
                           <td
                             key={field.code}
@@ -366,16 +497,107 @@ export function WorkforceTaxTablesManager({
                             }`}
                             title={rateItem && !rateItem.active ? "Alíquota inativa" : undefined}
                           >
-                            {rateItem ? `${formatPercent(Number(rateItem.value) / 100)}` : "—"}
+                            {isEditing ? (
+                              <Input
+                                form={formId}
+                                aria-label={`${field.label} (${fixedAmount ? "R$" : "%"})`}
+                                type="number"
+                                step={fixedAmount ? "0.01" : "0.0001"}
+                                min="0"
+                                value={tableDraft.rates[field.code]}
+                                onChange={(event) =>
+                                  setTableDraft((current) => ({
+                                    ...current,
+                                    rates: { ...current.rates, [field.code]: event.target.value },
+                                  }))
+                                }
+                                required
+                                disabled={pending}
+                                className="h-9 min-w-32 text-right"
+                              />
+                            ) : rateItem
+                              ? fixedAmount
+                                ? formatCurrency(Number(rateItem.value))
+                                : formatPercent(Number(rateItem.value) / 100)
+                              : "—"}
                           </td>
                         );
                       })}
+                      <td
+                        className="px-3 py-2 text-right font-medium tabular-nums"
+                        title="Soma das alíquotas ativas da tabela"
+                      >
+                        {isEditing
+                          ? formatPercent(draftTotal / 100)
+                          : rateItems.length > 0
+                            ? formatPercent(sumActiveTaxTableRates(rateItems) / 100)
+                            : "—"}
+                      </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {table.assigned_location_ids.length}
                       </td>
                       <td className="px-3 py-2">
                         {table.active ? "Ativa" : "Inativa"}
                       </td>
+                      {canManage ? (
+                        <td className="px-3 py-2">
+                          {isEditing ? (
+                            <div className="flex gap-1">
+                              <Button type="submit" size="sm" form={formId} disabled={pending}>
+                                {pending
+                                  ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                                  : <Save className="h-4 w-4" aria-hidden />}
+                                Salvar
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={cancelEditTable}
+                                disabled={pending}
+                              >
+                                <X className="h-4 w-4" aria-hidden />
+                                Cancelar
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => startEditTable(table)}
+                                disabled={pending || editingTable || editingTableId !== null}
+                                aria-label={`Editar tabela ${table.name}`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden />
+                                Editar
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={table.active ? "outline" : "secondary"}
+                                onClick={() => toggleTable(table)}
+                                disabled={pending || editingTable || editingTableId !== null}
+                              >
+                                {table.active ? "Inativar" : "Reativar"}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive hover:text-destructive"
+                                onClick={() => deleteTable(table)}
+                                disabled={pending || editingTable || editingTableId !== null}
+                                aria-label={`Excluir tabela ${table.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                                Excluir
+                              </Button>
+                            </div>
+                          )}
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
@@ -383,78 +605,11 @@ export function WorkforceTaxTablesManager({
             </table>
           </div>
         )}
-      </section>
-
-      <section className="space-y-4 rounded-lg border bg-card p-4 sm:p-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-[min(100%,20rem)] flex-1 space-y-1.5">
-            <Label htmlFor="taxTableSelect">Tabela tributária</Label>
-            <select
-              id="taxTableSelect"
-              value={selectedTableId}
-              onChange={(event) => selectTable(event.target.value)}
-              className={SELECT_CLASS}
-              disabled={pending || editingTable}
-            >
-              <option value="">Selecione uma tabela</option>
-              {data.taxTables.map((table) => (
-                <option key={table.id} value={table.id}>
-                  {table.name}{table.active ? "" : " (inativa)"}
-                </option>
-              ))}
-            </select>
-          </div>
-          {canManage ? (
-            <div className="flex gap-2">
-              {selectedTable && !editingTable ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setTableDraft({
-                        name: selectedTable.name,
-                        description: selectedTable.description ?? "",
-                        rates: Object.fromEntries(
-                          TAX_TABLE_RATE_FIELDS.map((field) => {
-                            const item = data.taxTableItems.find(
-                              (taxItem) =>
-                                taxItem.tax_table_id === selectedTable.id &&
-                                taxItem.code === field.code,
-                            );
-                            return [field.code, item ? String(item.value) : ""];
-                          }),
-                        ) as Record<TaxTableRateCode, string>,
-                      });
-                      setEditingTable(true);
-                    }}
-                    disabled={pending}
-                  >
-                    <Pencil className="h-4 w-4" aria-hidden />
-                    Editar tabela
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={selectedTable.active ? "outline" : "secondary"}
-                    onClick={() => toggleTable(selectedTable)}
-                    disabled={pending}
-                  >
-                    {selectedTable.active ? "Inativar" : "Reativar"}
-                  </Button>
-                </>
-              ) : null}
-              {!editingTable ? (
-                <Button type="button" onClick={startCreateTable} disabled={pending}>
-                  <Plus className="h-4 w-4" aria-hidden />
-                  Nova tabela
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
+        {editingTableId ? (
+          <form id={`tax-table-form-${editingTableId}`} onSubmit={submitTable} />
+        ) : null}
         {editingTable ? (
-          <form onSubmit={submitTable} className="grid gap-3 border-t pt-4 sm:grid-cols-2">
+          <form onSubmit={submitTable} className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="taxTableName">Nome da tabela</Label>
               <Input
@@ -481,20 +636,24 @@ export function WorkforceTaxTablesManager({
             </div>
             <div className="space-y-2 sm:col-span-2">
               <div>
-                <h3 className="text-sm font-medium">Alíquotas da tabela</h3>
+                <h3 className="text-sm font-medium">Valores da tabela</h3>
                 <p className="text-xs text-muted-foreground">
-                  Informe os percentuais da aba de encargos patronais. Bases compostas são calculadas
-                  automaticamente.
+                  {tableKind === "PROVISOES"
+                    ? "Informe os percentuais das provisões. O Abono Final de Ano é um valor mensal fixo em reais."
+                    : `Informe os percentuais de ${tableLabel}.`}
+                  {" "}Bases compostas são calculadas automaticamente.
                 </p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {TAX_TABLE_RATE_FIELDS.map((field) => (
+                  {rateFields.map((field) => (
                   <div key={field.code} className="space-y-1.5">
-                    <Label htmlFor={`tax-rate-${field.code}`}>{field.label} (%)</Label>
+                    <Label htmlFor={`tax-rate-${field.code}`}>
+                      {field.label} ({field.code === "ABONO_FINAL_ANO" ? "R$" : "%"})
+                    </Label>
                     <Input
                       id={`tax-rate-${field.code}`}
                       type="number"
-                      step="0.0001"
+                      step={field.code === "ABONO_FINAL_ANO" ? "0.01" : "0.0001"}
                       min="0"
                       value={tableDraft.rates[field.code]}
                       onChange={(event) =>
@@ -514,25 +673,18 @@ export function WorkforceTaxTablesManager({
             <div className="flex gap-2 sm:col-span-2">
               <Button type="submit" disabled={pending}>
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
-                Salvar tabela
+                Cadastrar tabela
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setEditingTable(false);
-                  setTableDraft(emptyTableDraft());
-                  if (!selectedTable) setSelectedTableId(data.taxTables[0]?.id ?? "");
-                }}
-                disabled={pending}
-              >
+              <Button type="button" variant="outline" onClick={cancelEditTable} disabled={pending}>
                 <X className="h-4 w-4" aria-hidden />
                 Cancelar
               </Button>
             </div>
           </form>
         ) : null}
+      </section>
 
+      <section className="space-y-4 rounded-lg border bg-card p-4 sm:p-6">
         {selectedTable && !editingTable ? (
           <div className="border-t pt-4">
             {selectedTable.description ? (
@@ -582,7 +734,7 @@ export function WorkforceTaxTablesManager({
                     {allLocations.map((location) => {
                       const currentlyAssignedTable = currentTableByLocation.get(location.id);
                       const otherTable = currentlyAssignedTable && currentlyAssignedTable !== selectedTable.id
-                        ? data.taxTables.find((table) => table.id === currentlyAssignedTable)
+                        ? tables.find((table) => table.id === currentlyAssignedTable)
                         : null;
                       return (
                         <label key={location.id} className="flex items-start gap-2 text-sm">
@@ -650,7 +802,7 @@ export function WorkforceTaxTablesManager({
                 disabled={pending || !selectedTable.active}
               >
                 <Plus className="h-4 w-4" aria-hidden />
-                Adicionar encargo
+                Adicionar {componentLabel}
               </Button>
             ) : null}
           </div>
@@ -660,6 +812,7 @@ export function WorkforceTaxTablesManager({
               draft={itemDraft}
               pending={pending}
               editing={Boolean(editingItemId)}
+              componentLabel={componentLabel}
               onChange={setItemDraft}
               onSubmit={submitItem}
               onCancel={() => {
@@ -672,7 +825,7 @@ export function WorkforceTaxTablesManager({
 
           {tableItems.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-              Esta tabela ainda não possui encargos cadastrados.
+              Esta tabela ainda não possui {tableLabel} cadastrados.
             </div>
           ) : (
             <ul className="divide-y rounded-lg border bg-card">
@@ -742,6 +895,7 @@ function TaxItemForm({
   draft,
   pending,
   editing,
+  componentLabel,
   onChange,
   onSubmit,
   onCancel,
@@ -749,6 +903,7 @@ function TaxItemForm({
   draft: ItemDraft;
   pending: boolean;
   editing: boolean;
+  componentLabel: string;
   onChange: (draft: ItemDraft) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
   onCancel: () => void;
@@ -756,12 +911,14 @@ function TaxItemForm({
   return (
     <form onSubmit={onSubmit} className="space-y-4 rounded-lg border bg-card p-4">
       <div>
-        <h3 className="font-medium">{editing ? "Editar encargo" : "Novo encargo"}</h3>
+        <h3 className="font-medium">
+          {editing ? `Editar ${componentLabel}` : `Nova ${componentLabel}`}
+        </h3>
         <p className="text-xs text-muted-foreground">O código é gerado automaticamente ao cadastrar.</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1.5 lg:col-span-2">
-          <Label htmlFor="taxItemName">Encargo</Label>
+          <Label htmlFor="taxItemName">Componente</Label>
           <Input
             id="taxItemName"
             value={draft.name}
@@ -824,7 +981,7 @@ function TaxItemForm({
           />
         </div>
         <div className="space-y-1.5 lg:col-span-2">
-          <Label htmlFor="taxItemGroup">Grupo alimentado pelo encargo</Label>
+          <Label htmlFor="taxItemGroup">Grupo alimentado pelo componente</Label>
           <select
             id="taxItemGroup"
             value={draft.calcGroup}
@@ -877,7 +1034,7 @@ function TaxItemForm({
       <div className="flex gap-2">
         <Button type="submit" disabled={pending}>
           {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
-          {editing ? "Salvar encargo" : "Cadastrar encargo"}
+          {editing ? `Salvar ${componentLabel}` : `Cadastrar ${componentLabel}`}
         </Button>
         <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>
           <X className="h-4 w-4" aria-hidden />

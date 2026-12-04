@@ -18,7 +18,10 @@ export default async function NewRecruitmentVacancyPage({
 }: PageProps<"/rh/vagas/novo">) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  if (!hasPermission(user.access, "rh.recruitment.manage")) {
+  if (
+    !hasPermission(user.access, "rh.recruitment.view") ||
+    !hasPermission(user.access, "rh.recruitment.manage")
+  ) {
     return <><Header title="Abrir vaga" /><AccessDenied /></>;
   }
   const params = await searchParams;

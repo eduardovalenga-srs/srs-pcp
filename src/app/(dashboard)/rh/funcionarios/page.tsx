@@ -4,6 +4,8 @@ import { hasPermission, isExternalAccess } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getEmployees } from "@/lib/repositories/employees.repository";
+import { getEmployeeRemunerations } from "@/lib/repositories/employee-remunerations.repository";
+import type { EmployeeRemunerationSummary } from "@/lib/types/employee";
 import type { EmployeeListRow } from "@/lib/utils/employee-list";
 import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
@@ -26,10 +28,27 @@ export default async function FuncionariosPage() {
     );
   }
 
+  const external = isExternalAccess(sessionUser.access);
+  const canViewRemuneration =
+    !external && hasPermission(sessionUser.access, "rh.employees.remuneration.view");
+
   let employees;
+  let remunerations: EmployeeRemunerationSummary[] = [];
   try {
     const client = await createClient();
     employees = await getEmployees(client);
+    if (canViewRemuneration) {
+      try {
+        remunerations = await getEmployeeRemunerations(client);
+      } catch (error) {
+        // A lista funcional continua disponível mesmo se a leitura da
+        // remuneração falhar; o salário nunca é registrado em log.
+        console.error(
+          "[funcionarios] Não foi possível carregar as remunerações.",
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
   } catch (error) {
     return (
       <>
@@ -42,7 +61,10 @@ export default async function FuncionariosPage() {
     );
   }
 
-  const external = isExternalAccess(sessionUser.access);
+  const remunerationByEmployee = Object.fromEntries(
+    remunerations.map((item) => [item.employee_id, item]),
+  );
+
   const visibleEmployees: EmployeeListRow[] = external
     ? employees.map(({ billing_model, ...employee }) => {
         void billing_model;
@@ -65,6 +87,8 @@ export default async function FuncionariosPage() {
         canCreate={hasPermission(sessionUser.access, "rh.employees.create")}
         canEdit={hasPermission(sessionUser.access, "rh.employees.edit")}
         canImport={hasPermission(sessionUser.access, "rh.employees.import")}
+        canViewRemuneration={canViewRemuneration}
+        remunerations={remunerationByEmployee}
         restricted={external}
       />
     </ListPage>

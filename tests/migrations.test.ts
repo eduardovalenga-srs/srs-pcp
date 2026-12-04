@@ -3554,11 +3554,13 @@ describe("123_tax_table_excel_rate_form", () => {
       AVISO_PREVIO: 8.33,
       FGTS_AVISO: 100,
       MULTA_FGTS: 40,
+      ABONO_FINAL_ANO: 250,
     };
 
     await asUser(db, "authenticated", managerId);
     const { rows: savedRows } = await db.query<{ id: string }>(
       `select public.save_workforce_tax_table_with_rates(
+         'ENCARGOS',
          null,
          'Tabela Encargos Excel',
          'Alíquotas informadas pelo formulário',
@@ -3566,7 +3568,30 @@ describe("123_tax_table_excel_rate_form", () => {
        ) as id`,
       [JSON.stringify(rates)],
     );
-    const tableId = savedRows[0]?.id as string;
+    const chargeTableId = savedRows[0]?.id as string;
+    const updatedRates = { ...rates, CPP: 21 };
+    const { rows: updatedRows } = await db.query<{ id: string }>(
+      `select public.save_workforce_tax_table_with_rates(
+         'ENCARGOS',
+         $1,
+         'Tabela Encargos Excel editada',
+         'Percentuais atualizados pelo formulário',
+         $2::jsonb
+       ) as id`,
+      [chargeTableId, JSON.stringify(updatedRates)],
+    );
+    expect(updatedRows[0]?.id).toBe(chargeTableId);
+    const { rows: savedProvisionRows } = await db.query<{ id: string }>(
+      `select public.save_workforce_tax_table_with_rates(
+         'PROVISOES',
+         null,
+         'Tabela Provisões Excel',
+         'Alíquotas informadas pelo formulário',
+         $1::jsonb
+       ) as id`,
+      [JSON.stringify(rates)],
+    );
+    const provisionTableId = savedProvisionRows[0]?.id as string;
     const { rows: items } = await db.query<{
       code: string;
       value: string;
@@ -3576,12 +3601,30 @@ describe("123_tax_table_excel_rate_form", () => {
          from public.workforce_tax_table_items
         where tax_table_id = $1
         order by code`,
-      [tableId],
+      [chargeTableId],
     );
-    expect(items).toHaveLength(13);
-    expect(items.find((item) => item.code === "CPP")?.value).toBe("20.0000");
-    expect(items.find((item) => item.code === "MULTA_FGTS")?.value).toBe("40.0000");
-    expect(items.find((item) => item.code === "MULTA_FGTS_PROV")).toMatchObject({
+    expect(items).toHaveLength(4);
+    expect(items.find((item) => item.code === "CPP")?.value).toBe("21.0000");
+    const { rows: provisionItems } = await db.query<{
+      code: string;
+      value: string;
+      value_type: string;
+      base_groups: string[];
+    }>(
+      `select code, value, value_type, base_groups
+         from public.workforce_tax_table_items
+        where tax_table_id = $1
+        order by code`,
+      [provisionTableId],
+    );
+    expect(provisionItems).toHaveLength(10);
+    expect(provisionItems.find((item) => item.code === "MULTA_FGTS")?.value).toBe("40.0000");
+    expect(provisionItems.find((item) => item.code === "ABONO_FINAL_ANO")).toMatchObject({
+      value: "250.0000",
+      value_type: "FIXO",
+      base_groups: [],
+    });
+    expect(provisionItems.find((item) => item.code === "MULTA_FGTS_PROV")).toMatchObject({
       value: "40.0000",
       base_groups: ["FGTS", "PROVISOES_13_FERIAS"],
     });
@@ -3737,7 +3780,6 @@ describe("124_workforce_benefit_tables", () => {
       PLANO_SAUDE: 800,
       SEGURO_VIDA: 50,
       BONIFICACAO: 100,
-      ABONO_FINAL_ANO: 200,
       OUTROS_BENEFICIOS: 75,
     };
 
@@ -3909,9 +3951,11 @@ describe("126_global_workforce_functions", () => {
 describe("130_workforce_costs_per_location", () => {
   it("configura tributos e benefícios por sub-obra sem exigir tabelas na criação da obra", async () => {
     await asSuperUser(db);
-    const { rows: taxRows } = await db.query<{ id: string }>(
-      `insert into public.workforce_tax_tables (name)
-       values ('Tabela tributos da sub-obra teste') returning id`,
+    const { rows: taxRows } = await db.query<{ id: string; table_kind: string }>(
+      `insert into public.workforce_tax_tables (table_kind, name)
+       values ('ENCARGOS', 'Tabela encargos da sub-obra teste'),
+              ('PROVISOES', 'Tabela provisões da sub-obra teste')
+       returning id, table_kind`,
     );
     const { rows: benefitRows } = await db.query<{ id: string }>(
       `insert into public.workforce_benefit_tables
@@ -3936,8 +3980,13 @@ describe("130_workforce_costs_per_location", () => {
 
     await asUser(db, "authenticated", managerId);
     await db.query(
-      `select public.save_workforce_location_cost_tables($1, $2, $3, current_date)`,
-      [locationId, taxRows[0]?.id, benefitRows[0]?.id],
+      `select public.save_workforce_location_cost_tables($1, $2, $3, $4, current_date)`,
+      [
+        locationId,
+        taxRows.find((table) => table.table_kind === "ENCARGOS")?.id,
+        taxRows.find((table) => table.table_kind === "PROVISOES")?.id,
+        benefitRows[0]?.id,
+      ],
     );
 
     const { rows: assignments } = await db.query<{
@@ -3955,12 +4004,21 @@ describe("130_workforce_costs_per_location", () => {
         where tax.location_id = $1`,
       [locationId],
     );
-    expect(assignments).toEqual([{
-      tax_table_id: taxRows[0]?.id,
-      benefit_table_id: benefitRows[0]?.id,
-      tax_location_id: locationId,
-      benefit_location_id: locationId,
-    }]);
+    expect(assignments).toHaveLength(2);
+    expect(assignments).toEqual(expect.arrayContaining([
+      {
+        tax_table_id: taxRows.find((table) => table.table_kind === "ENCARGOS")?.id,
+        benefit_table_id: benefitRows[0]?.id,
+        tax_location_id: locationId,
+        benefit_location_id: locationId,
+      },
+      {
+        tax_table_id: taxRows.find((table) => table.table_kind === "PROVISOES")?.id,
+        benefit_table_id: benefitRows[0]?.id,
+        tax_location_id: locationId,
+        benefit_location_id: locationId,
+      },
+    ]));
 
     const { rows: legacyFunctions } = await db.query<{ count: number }>(
       `select count(*)::int as count
@@ -3968,5 +4026,260 @@ describe("130_workforce_costs_per_location", () => {
         where proname = 'create_workforce_cost_client_with_tables'`,
     );
     expect(legacyFunctions[0]?.count).toBe(0);
+  });
+});
+
+describe("138_split_workforce_tax_table_kinds", () => {
+  it("separa em migração as provisões e duplica seus vínculos históricos", async () => {
+    const legacy = await createTestDatabase({ maxMigration: "137_workforce_cost_dre_access.sql" });
+    try {
+      await asSuperUser(legacy.db);
+      const { rows: clientRows } = await legacy.db.query<{ id: string }>(
+        `insert into public.employee_allocation_nodes
+           (company_code, company_name, parent_id, node_type, name)
+         values ('CLIENTES', 'Clientes', null, 'CLIENT', 'Obra antes da separação')
+         returning id`,
+      );
+      const clientId = clientRows[0]?.id as string;
+      const { rows: locationRows } = await legacy.db.query<{ id: string }>(
+        `insert into public.employee_allocation_nodes
+           (company_code, company_name, parent_id, node_type, name)
+         values ('CLIENTES', 'Clientes', $1, 'LOCATION', 'Sub-obra antes da separação')
+         returning id`,
+        [clientId],
+      );
+      const locationId = locationRows[0]?.id as string;
+      const { rows: tableRows } = await legacy.db.query<{ id: string }>(
+        `insert into public.workforce_tax_tables (name)
+         values ('Tabela combinada para migração') returning id`,
+      );
+      const tableId = tableRows[0]?.id as string;
+      await legacy.db.query(
+        `insert into public.workforce_tax_table_items
+           (tax_table_id, code, name, value_type, value, calc_group)
+         values
+           ($1, 'CPP', 'INSS Patronal', 'PERCENTUAL', 20, 'CONTRIBUICAO_PATRONAL'),
+           ($1, 'PROV_13', '13º Salário', 'PERCENTUAL', 8.33, 'PROVISOES_13_FERIAS')`,
+        [tableId],
+      );
+      await legacy.db.query(
+        `insert into public.workforce_tax_table_assignments
+           (client_id, location_id, tax_table_id, valid_from)
+         values ($1, $2, $3, current_date - 20)`,
+        [clientId, locationId, tableId],
+      );
+
+      const migration = readFileSync(
+        path.join(process.cwd(), "supabase", "migrations", "138_split_workforce_tax_table_kinds.sql"),
+        "utf8",
+      );
+      await legacy.db.exec(migration);
+
+      const { rows: splitTables } = await legacy.db.query<{ id: string; table_kind: string }>(
+        `select id, table_kind from public.workforce_tax_tables order by table_kind`,
+      );
+      expect(splitTables).toHaveLength(2);
+      const chargeTable = splitTables.find((table) => table.table_kind === "ENCARGOS");
+      const provisionTable = splitTables.find((table) => table.table_kind === "PROVISOES");
+      expect(chargeTable?.id).toBe(tableId);
+      expect(provisionTable?.id).toBeTruthy();
+
+      const { rows: migratedItems } = await legacy.db.query<{ tax_table_id: string; code: string }>(
+        `select tax_table_id, code
+           from public.workforce_tax_table_items
+          order by tax_table_id, code`,
+      );
+      expect(migratedItems).toEqual(expect.arrayContaining([
+        { tax_table_id: tableId, code: "CPP" },
+        { tax_table_id: provisionTable?.id, code: "PROV_13" },
+      ]));
+      const { rows: assignments } = await legacy.db.query<{ location_id: string; tax_table_id: string }>(
+        `select location_id, tax_table_id
+           from public.workforce_tax_table_assignments
+          order by tax_table_id`,
+      );
+      expect(assignments).toEqual(expect.arrayContaining([
+        { location_id: locationId, tax_table_id: tableId },
+        { location_id: locationId, tax_table_id: provisionTable?.id },
+      ]));
+    } finally {
+      await legacy.close();
+    }
+  });
+
+  it("permite vínculos paralelos por tipo e exclui tabela sem vínculos atuais mesmo com históricos", async () => {
+    await asSuperUser(db);
+    const { rows: clientRows } = await db.query<{ id: string }>(
+      `insert into public.employee_allocation_nodes
+         (company_code, company_name, parent_id, node_type, name)
+       values ('CLIENTES', 'Clientes', null, 'CLIENT', 'Obra para testar exclusão') returning id`,
+    );
+    const clientId = clientRows[0]?.id as string;
+    const { rows: locationRows } = await db.query<{ id: string }>(
+      `insert into public.employee_allocation_nodes
+         (company_code, company_name, parent_id, node_type, name)
+       values ('CLIENTES', 'Clientes', $1, 'LOCATION', 'Sub-obra para testar exclusão') returning id`,
+      [clientId],
+    );
+    const locationId = locationRows[0]?.id as string;
+    const { rows: tableRows } = await db.query<{ id: string; table_kind: string }>(
+      `insert into public.workforce_tax_tables (table_kind, name)
+       values ('ENCARGOS', 'Encargos para exclusão'), ('PROVISOES', 'Provisões para exclusão')
+       returning id, table_kind`,
+    );
+    const chargeId = tableRows.find((table) => table.table_kind === "ENCARGOS")?.id as string;
+    const provisionId = tableRows.find((table) => table.table_kind === "PROVISOES")?.id as string;
+    const managerId = await createUser(db, "split-table-delete-manager@test.local", "GESTOR");
+
+    await asUser(db, "authenticated", managerId);
+    await db.query(
+      `select public.save_workforce_tax_table_locations($1, array[$2]::uuid[], current_date - 10, null)`,
+      [chargeId, locationId],
+    );
+    await db.query(
+      `select public.save_workforce_tax_table_locations($1, array[$2]::uuid[], current_date - 10, null)`,
+      [provisionId, locationId],
+    );
+    const { rows: parallelLinks } = await db.query<{ tax_table_id: string }>(
+      `select tax_table_id from public.workforce_tax_table_assignments
+        where location_id = $1 order by tax_table_id`,
+      [locationId],
+    );
+    expect(parallelLinks.map((row) => row.tax_table_id)).toEqual([chargeId, provisionId].sort());
+
+    await expect(
+      db.query(`select public.delete_workforce_tax_table($1, 'ENCARGOS')`, [chargeId]),
+    ).rejects.toThrow(/atual ou futuro/i);
+
+    await db.query(
+      `select public.save_workforce_tax_table_locations($1, '{}'::uuid[], current_date, null)`,
+      [chargeId],
+    );
+    await db.query(
+      `select public.save_workforce_tax_table_locations($1, '{}'::uuid[], current_date, null)`,
+      [provisionId],
+    );
+    const { rows: expiredLinks } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_tax_table_assignments
+        where location_id = $1
+          and valid_to = current_date - 1`,
+      [locationId],
+    );
+    expect(expiredLinks[0]?.count).toBe(2);
+
+    await db.query(`select public.delete_workforce_tax_table($1, 'ENCARGOS')`, [chargeId]);
+    await db.query(`select public.delete_workforce_tax_table($1, 'PROVISOES')`, [provisionId]);
+    const { rows: remaining } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_tax_tables
+        where id = any(array[$1, $2]::uuid[])`,
+      [chargeId, provisionId],
+    );
+    expect(remaining[0]?.count).toBe(0);
+  });
+});
+
+describe("139_move_year_end_bonus_to_provisions", () => {
+  it("moves each linked sub-work's existing abono amount into its provision table", async () => {
+    const legacy = await createTestDatabase({ maxMigration: "138_split_workforce_tax_table_kinds.sql" });
+    try {
+      await asSuperUser(legacy.db);
+      const { rows: clientRows } = await legacy.db.query<{ id: string }>(
+        `insert into public.employee_allocation_nodes
+           (company_code, company_name, parent_id, node_type, name)
+         values ('CLIENTES', 'Clientes', null, 'CLIENT', 'Obra com Abono legado')
+         returning id`,
+      );
+      const clientId = clientRows[0]?.id as string;
+      const { rows: locationRows } = await legacy.db.query<{ id: string }>(
+        `insert into public.employee_allocation_nodes
+           (company_code, company_name, parent_id, node_type, name)
+         values
+           ('CLIENTES', 'Clientes', $1, 'LOCATION', 'Sub-obra Abono A'),
+           ('CLIENTES', 'Clientes', $1, 'LOCATION', 'Sub-obra Abono B')
+         returning id`,
+        [clientId],
+      );
+      const locationOne = locationRows[0]?.id as string;
+      const locationTwo = locationRows[1]?.id as string;
+      const { rows: provisionRows } = await legacy.db.query<{ id: string }>(
+        `insert into public.workforce_tax_tables (table_kind, name)
+         values ('PROVISOES', 'Provisões compartilhadas') returning id`,
+      );
+      const provisionTableId = provisionRows[0]?.id as string;
+      await legacy.db.query(
+        `insert into public.workforce_tax_table_items
+           (tax_table_id, code, name, value_type, value, calc_group)
+         values ($1, 'PROV_13', '13º Salário', 'PERCENTUAL', 8.33, 'PROVISOES_13_FERIAS')`,
+        [provisionTableId],
+      );
+      await legacy.db.query(
+        `insert into public.workforce_tax_table_assignments
+           (client_id, location_id, tax_table_id, valid_from)
+         values
+           ($1, $2, $3, current_date - 5),
+           ($1, $4, $3, current_date - 5)`,
+        [clientId, locationOne, provisionTableId, locationTwo],
+      );
+      const { rows: benefitRows } = await legacy.db.query<{ id: string }>(
+        `insert into public.workforce_benefit_tables
+           (code, name, abono_final_ano)
+         values ('ABONO-A', 'Benefícios Abono A', 100),
+                ('ABONO-B', 'Benefícios Abono B', 200)
+         returning id`,
+      );
+      await legacy.db.query(
+        `insert into public.workforce_benefit_table_assignments
+           (client_id, location_id, benefit_table_id, valid_from)
+         values
+           ($1, $2, $3, current_date - 5),
+           ($1, $4, $5, current_date - 5)`,
+        [clientId, locationOne, benefitRows[0]?.id, locationTwo, benefitRows[1]?.id],
+      );
+
+      const migration = readFileSync(
+        path.join(process.cwd(), "supabase", "migrations", "139_move_year_end_bonus_to_provisions.sql"),
+        "utf8",
+      );
+      await legacy.db.exec(migration);
+
+      const { rows: movedValues } = await legacy.db.query<{
+        location_id: string;
+        value: string;
+        value_type: string;
+      }>(
+        `select assignment.location_id, item.value, item.value_type
+           from public.workforce_tax_table_assignments assignment
+           join public.workforce_tax_table_items item
+             on item.tax_table_id = assignment.tax_table_id
+          where assignment.location_id = any(array[$1, $2]::uuid[])
+            and item.code = 'ABONO_FINAL_ANO'
+          order by assignment.location_id`,
+        [locationOne, locationTwo],
+      );
+      expect(movedValues).toHaveLength(2);
+      expect(movedValues.map((row) => row.value).sort()).toEqual(["100.0000", "200.0000"]);
+      expect(movedValues.every((row) => row.value_type === "FIXO")).toBe(true);
+
+      const { rows: assignedTables } = await legacy.db.query<{ table_id: string }>(
+        `select tax_table_id as table_id
+           from public.workforce_tax_table_assignments
+          where location_id = any(array[$1, $2]::uuid[])`,
+        [locationOne, locationTwo],
+      );
+      expect(new Set(assignedTables.map((row) => row.table_id)).size).toBe(2);
+
+      const { rows: benefitColumn } = await legacy.db.query<{ count: number }>(
+        `select count(*)::int as count
+           from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'workforce_benefit_tables'
+            and column_name = 'abono_final_ano'`,
+      );
+      expect(benefitColumn[0]?.count).toBe(0);
+    } finally {
+      await legacy.close();
+    }
   });
 });

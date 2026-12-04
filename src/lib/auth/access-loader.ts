@@ -2,6 +2,8 @@ import "server-only";
 
 import {
   ALL_PERMISSION_KEYS,
+  EXTERNAL_PERMISSION_KEYS,
+  expandLegacyAccessPermissions,
   isPermissionKey,
   permissionAllowedForAccountType,
   roleDefaultPermissions,
@@ -63,7 +65,20 @@ export async function loadAccessContext(
   for (const raw of payload.permissions ?? []) {
     if (!isPermissionKey(raw)) continue;
     if (!permissionAllowedForAccountType(raw, accountType)) continue;
+    if (accountType === "EXTERNAL" && !EXTERNAL_PERMISSION_KEYS.includes(raw)) continue;
     permissions.add(raw);
+  }
+
+  // Expande as permissões amplas já efetivas para o novo catálogo por tela.
+  // `menu.rh` não é expandido para Funcionários: a tela exige sua própria
+  // permissão `rh.employees.view`.
+  for (const key of expandLegacyAccessPermissions([...permissions])) {
+    if (permissionAllowedForAccountType(key, accountType)) permissions.add(key);
+  }
+  if (accountType === "EXTERNAL") {
+    for (const key of permissions) {
+      if (!EXTERNAL_PERMISSION_KEYS.includes(key)) permissions.delete(key);
+    }
   }
 
   // ADMIN continua com acesso total, independentemente de overrides.

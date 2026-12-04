@@ -78,7 +78,9 @@ describe("access control (migrations 101+)", () => {
     );
     await db.query(
       `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
-       values ($1, 'rh.employees.create', true)`,
+       values
+         ($1, 'rh.employees.view', true),
+         ($1, 'rh.employees.create', true)`,
       [internalId],
     );
 
@@ -97,7 +99,7 @@ describe("access control (migrations 101+)", () => {
     );
     expect(accessChecks[0]).toEqual({
       can_create: true,
-      can_view: false,
+      can_view: true,
       company_allowed: true,
       is_external: false,
     });
@@ -272,17 +274,20 @@ describe("access control (migrations 101+)", () => {
 
     const { rows: permissionChecks } = await db.query<{
       create_location: boolean;
+      view_allocations: boolean;
       access_client: boolean;
       external: boolean;
     }>(
       `select
          public.current_profile_has_permission('rh.allocations.create_location') as create_location,
+         public.current_profile_has_permission('rh.allocations.view') as view_allocations,
          public.current_profile_can_access_node($1::uuid) as access_client,
          public.current_profile_is_external() as external`,
       [clientA],
     );
     expect(permissionChecks[0]).toEqual({
       create_location: true,
+      view_allocations: true,
       access_client: true,
       external: true,
     });

@@ -23,6 +23,8 @@ export type RhPermissionKey =
   | "rh.employees.create"
   | "rh.employees.edit"
   | "rh.employees.import"
+  | "rh.employees.remuneration.view"
+  | "rh.employees.remuneration.import"
   | "rh.allocations.view"
   | "rh.allocations.create_client"
   | "rh.allocations.create_location"
@@ -33,11 +35,30 @@ export type RhPermissionKey =
   | "rh.allocations.deactivate"
   | "rh.allocations.delete"
   | "rh.allocations.assign"
+  // 134: cada item de menu tem permissões próprias. As chaves amplas antigas
+  // ficam apenas para compatibilidade dos gates legados no banco.
+  | "rh.obras.view"
+  | "rh.obras.manage"
+  | "rh.subobras.view"
+  | "rh.subobras.manage"
+  | "rh.cargos.view"
+  | "rh.cargos.manage"
+  | "rh.encargos.view"
+  | "rh.encargos.manage"
+  | "rh.provisoes.view"
+  | "rh.provisoes.manage"
+  | "rh.tributos.view"
+  | "rh.tributos.manage"
+  | "rh.beneficios.view"
+  | "rh.beneficios.manage"
+  | "rh.despesas.view"
+  | "rh.despesas.manage"
   | "rh.clients.view"
   | "rh.clients.manage"
   | "rh.costs.view"
   | "rh.costs.manage"
-  | "gerencial.dre.view";
+  | "gerencial.dre.view"
+  | "gerencial.dre_costs.view";
 
 export type PermissionKey = Capability | RhPermissionKey;
 
@@ -100,6 +121,8 @@ const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
   { key: "rh.employees.create", label: "Funcionários — cadastrar", accountTypes: INTERNAL_ONLY },
   { key: "rh.employees.edit", label: "Funcionários — editar", accountTypes: INTERNAL_ONLY },
   { key: "rh.employees.import", label: "Funcionários — importar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.employees.remuneration.view", label: "Remuneração — visualizar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.employees.remuneration.import", label: "Remuneração — importar", accountTypes: INTERNAL_ONLY },
   // RH — alocações
   { key: "rh.allocations.view", label: "Alocações — visualizar", accountTypes: EVERYONE },
   { key: "rh.allocations.create_client", label: "Alocações — criar obra", accountTypes: INTERNAL_ONLY },
@@ -114,13 +137,31 @@ const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
   // RH — recrutamento
   { key: "rh.recruitment.view", label: "Vagas — visualizar", accountTypes: EVERYONE },
   { key: "rh.recruitment.manage", label: "Vagas — gerenciar", accountTypes: INTERNAL_ONLY },
-  // RH — cadastros e custos (migração 119)
-  { key: "rh.clients.view", label: "Obras/sub-obras — visualizar", accountTypes: EVERYONE },
-  { key: "rh.clients.manage", label: "Obras/sub-obras — gerenciar", accountTypes: INTERNAL_ONLY },
-  { key: "rh.costs.view", label: "Custos — visualizar", accountTypes: EVERYONE },
-  { key: "rh.costs.manage", label: "Custos — gerenciar", accountTypes: INTERNAL_ONLY },
+  // RH — cadastros por item de menu (migração 134)
+  { key: "rh.obras.view", label: "Obras — visualizar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.obras.manage", label: "Obras — gerenciar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.subobras.view", label: "Sub-obras — visualizar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.subobras.manage", label: "Sub-obras — gerenciar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.cargos.view", label: "Cargos e salários — visualizar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.cargos.manage", label: "Cargos e salários — gerenciar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.encargos.view", label: "Encargos — visualizar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.encargos.manage", label: "Encargos — gerenciar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.provisoes.view", label: "Provisões — visualizar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.provisoes.manage", label: "Provisões — gerenciar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.tributos.view", label: "Tributos e encargos — visualizar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.tributos.manage", label: "Tributos e encargos — gerenciar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.beneficios.view", label: "Benefícios — visualizar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.beneficios.manage", label: "Benefícios — gerenciar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.despesas.view", label: "Outras despesas — visualizar", accountTypes: INTERNAL_ONLY },
+  { key: "rh.despesas.manage", label: "Outras despesas — gerenciar", accountTypes: INTERNAL_ONLY },
+  // RH — chaves amplas legadas de dados (não exibidas no editor).
+  { key: "rh.clients.view", label: "Obras/sub-obras — legado", accountTypes: EVERYONE },
+  { key: "rh.clients.manage", label: "Obras/sub-obras — gestão legada", accountTypes: INTERNAL_ONLY },
+  { key: "rh.costs.view", label: "Custos — legado", accountTypes: EVERYONE },
+  { key: "rh.costs.manage", label: "Custos — gestão legada", accountTypes: INTERNAL_ONLY },
   // Gerencial
   { key: "gerencial.dre.view", label: "DRE gerencial — visualizar", accountTypes: INTERNAL_ONLY },
+  { key: "gerencial.dre_costs.view", label: "Projeção DRE — visualizar", accountTypes: INTERNAL_ONLY },
   // RH — legado (mantido para compatibilidade das telas antigas)
   { key: "menu.rh", label: "Menu: RH", accountTypes: INTERNAL_ONLY },
   { key: "rh.view", label: "RH (legado) — visualizar", accountTypes: INTERNAL_ONLY },
@@ -174,7 +215,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     menu: "Dashboard",
     label: "Dashboard",
     description: "Indicadores gerais da fábrica.",
-    view: ["menu.dashboard", "dashboard.view"],
+    view: ["dashboard.view"],
     operations: [],
   },
   {
@@ -182,7 +223,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     menu: "Gestão de Fábrica",
     label: "Gestão de OF",
     description: "Pedidos, itens, prazos e entregas.",
-    view: ["menu.gestao", "production.view", "orders.view"],
+    view: ["production.view"],
     operations: [
       { key: "orders.create", label: "Criar pedidos" },
       { key: "orders.edit", label: "Editar pedidos" },
@@ -208,7 +249,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     menu: "Gestão de Fábrica",
     label: "Fábrica 2",
     description: "Réplica da gestão fabril na Fábrica 2.",
-    view: ["menu.fabrica2", "fabrica2.view"],
+    view: ["fabrica2.view"],
     operations: [{ key: "production.update_status", label: "Atualizar status" }],
   },
   {
@@ -216,7 +257,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     menu: "Gestão de Fábrica",
     label: "Romaneio",
     description: "Expedição e conferência de carga.",
-    view: ["menu.romaneio", "romaneio.view"],
+    view: ["romaneio.view"],
     operations: [{ key: "romaneio.edit", label: "Criar/editar romaneio" }],
   },
   {
@@ -240,7 +281,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     menu: "Cadastros",
     label: "Processos",
     description: "Catálogo de processos fabris.",
-    view: ["menu.processes", "processes.view"],
+    view: ["processes.view"],
     operations: [{ key: "processes.manage", label: "Cadastrar/editar processos" }],
   },
   {
@@ -264,19 +305,42 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     menu: "RH",
     label: "Funcionários",
     description: "Lista e cadastro de funcionários.",
-    view: ["menu.rh", "rh.employees.view"],
+    view: ["rh.employees.view"],
     operations: [
       { key: "rh.employees.create", label: "Cadastrar funcionário" },
       { key: "rh.employees.edit", label: "Editar funcionário" },
-      { key: "rh.employees.import", label: "Importar funcionários" },
     ],
+  },
+  {
+    id: "employee-import",
+    menu: "RH",
+    label: "Importar funcionários",
+    description: "Importação do cadastro de funcionários.",
+    view: ["rh.employees.import"],
+    operations: [],
+  },
+  {
+    id: "employee-remuneration-view",
+    menu: "RH",
+    label: "Remuneração",
+    description: "Visualizar a remuneração importada da folha.",
+    view: ["rh.employees.remuneration.view"],
+    operations: [],
+  },
+  {
+    id: "employee-remuneration-import",
+    menu: "RH",
+    label: "Importar remuneração",
+    description: "Importar remunerações da folha sem conceder leitura da coluna salarial.",
+    view: ["rh.employees.remuneration.import"],
+    operations: [],
   },
   {
     id: "allocations",
     menu: "RH",
     label: "Alocações",
     description: "Árvore obra → sub-obra → turno → área → posição.",
-    view: ["menu.rh", "rh.allocations.view"],
+    view: ["rh.allocations.view"],
     operations: [
       { key: "rh.allocations.create_client", label: "Criar obra" },
       { key: "rh.allocations.create_location", label: "Criar sub-obra" },
@@ -294,24 +358,64 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     menu: "RH",
     label: "Vagas",
     description: "Vagas e candidatos do recrutamento.",
-    view: ["menu.rh", "rh.recruitment.view"],
+    view: ["rh.recruitment.view"],
     operations: [{ key: "rh.recruitment.manage", label: "Gerenciar vagas" }],
   },
   {
     id: "clients",
     menu: "RH",
-    label: "Obras e sub-obras",
-    description: "Obras raiz e suas sub-obras na árvore de alocação.",
-    view: ["menu.rh", "rh.clients.view"],
-    operations: [{ key: "rh.clients.manage", label: "Gerenciar obras e sub-obras" }],
+    label: "Obras",
+    description: "Cadastro das obras principais.",
+    view: ["rh.obras.view"],
+    operations: [{ key: "rh.obras.manage", label: "Gerenciar obras" }],
   },
   {
-    id: "costs",
+    id: "locations",
     menu: "RH",
-    label: "Custos de mão de obra",
-    description: "Tributos, benefícios e outras despesas por obra/cargo.",
-    view: ["menu.rh", "rh.costs.view"],
-    operations: [{ key: "rh.costs.manage", label: "Gerenciar custos" }],
+    label: "Sub-Obras",
+    description: "Cadastro das sub-obras.",
+    view: ["rh.subobras.view"],
+    operations: [{ key: "rh.subobras.manage", label: "Gerenciar sub-obras" }],
+  },
+  {
+    id: "workforce-roles",
+    menu: "RH",
+    label: "Cargos e salários",
+    description: "Cargos, funções, níveis e parâmetros associados.",
+    view: ["rh.cargos.view"],
+    operations: [{ key: "rh.cargos.manage", label: "Gerenciar cargos e salários" }],
+  },
+  {
+    id: "charges",
+    menu: "RH",
+    label: "Encargos",
+    description: "Tabelas de encargos patronais e seus componentes.",
+    view: ["rh.encargos.view"],
+    operations: [{ key: "rh.encargos.manage", label: "Gerenciar encargos" }],
+  },
+  {
+    id: "provisions",
+    menu: "RH",
+    label: "Provisões",
+    description: "Tabelas de provisões trabalhistas e seus componentes.",
+    view: ["rh.provisoes.view"],
+    operations: [{ key: "rh.provisoes.manage", label: "Gerenciar provisões" }],
+  },
+  {
+    id: "benefits",
+    menu: "RH",
+    label: "Benefícios",
+    description: "Tabelas de benefícios e suas vinculações.",
+    view: ["rh.beneficios.view"],
+    operations: [{ key: "rh.beneficios.manage", label: "Gerenciar benefícios" }],
+  },
+  {
+    id: "other-expenses",
+    menu: "RH",
+    label: "Outras despesas",
+    description: "Componentes de custo classificados como outras despesas.",
+    view: ["rh.despesas.view"],
+    operations: [{ key: "rh.despesas.manage", label: "Gerenciar outras despesas" }],
   },
   {
     id: "dre",
@@ -319,6 +423,14 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     label: "DRE de mão de obra",
     description: "Custo mensal dos funcionários alocados por obra/sub-obra.",
     view: ["gerencial.dre.view"],
+    operations: [],
+  },
+  {
+    id: "dre-costs",
+    menu: "Gerencial",
+    label: "Projeção DRE",
+    description: "Folha importada, encargos, provisões e benefícios por obra/sub-obra.",
+    view: ["gerencial.dre_costs.view"],
     operations: [],
   },
   {
@@ -413,6 +525,121 @@ export function hasPermission(
   return access?.permissions.includes(key) ?? false;
 }
 
+const LEGACY_GROUPED_PERMISSION_KEYS: readonly PermissionKey[] = [
+  "menu.rh",
+  "rh.clients.view",
+  "rh.clients.manage",
+  "rh.costs.view",
+  "rh.costs.manage",
+  "rh.tributos.view",
+  "rh.tributos.manage",
+];
+
+const RH_OPERATION_VIEW_REQUIREMENTS: Partial<Record<PermissionKey, PermissionKey>> = {
+  "rh.employees.create": "rh.employees.view",
+  "rh.employees.edit": "rh.employees.view",
+  "rh.allocations.create_client": "rh.allocations.view",
+  "rh.allocations.create_location": "rh.allocations.view",
+  "rh.allocations.create_shift": "rh.allocations.view",
+  "rh.allocations.create_area": "rh.allocations.view",
+  "rh.allocations.create_position": "rh.allocations.view",
+  "rh.allocations.edit": "rh.allocations.view",
+  "rh.allocations.deactivate": "rh.allocations.view",
+  "rh.allocations.delete": "rh.allocations.view",
+  "rh.allocations.assign": "rh.allocations.view",
+  "rh.recruitment.manage": "rh.recruitment.view",
+  "rh.obras.manage": "rh.obras.view",
+  "rh.subobras.manage": "rh.subobras.view",
+  "rh.cargos.manage": "rh.cargos.view",
+  "rh.tributos.manage": "rh.tributos.view",
+  "rh.encargos.manage": "rh.encargos.view",
+  "rh.provisoes.manage": "rh.provisoes.view",
+  "rh.beneficios.manage": "rh.beneficios.view",
+  "rh.despesas.manage": "rh.despesas.view",
+};
+
+export function permissionPrerequisites(key: PermissionKey): PermissionKey[] {
+  const view = RH_OPERATION_VIEW_REQUIREMENTS[key];
+  return view ? [view] : [];
+}
+
+/** Expande permissões amplas já existentes em permissões específicas. */
+export function expandLegacyAccessPermissions(
+  input: readonly PermissionKey[],
+): PermissionKey[] {
+  const permissions = new Set<PermissionKey>(input);
+
+  if (permissions.has("rh.clients.view") || permissions.has("rh.clients.manage")) {
+    permissions.add("rh.obras.view");
+    permissions.add("rh.subobras.view");
+  }
+  if (permissions.has("rh.clients.manage")) {
+    permissions.add("rh.obras.manage");
+    permissions.add("rh.subobras.manage");
+  }
+  if (permissions.has("rh.costs.view") || permissions.has("rh.costs.manage")) {
+    for (const key of [
+      "rh.cargos.view",
+      "rh.encargos.view",
+      "rh.provisoes.view",
+      "rh.tributos.view",
+      "rh.beneficios.view",
+      "rh.despesas.view",
+    ] as const) {
+      permissions.add(key);
+    }
+  }
+  if (permissions.has("rh.tributos.view") || permissions.has("rh.tributos.manage")) {
+    permissions.add("rh.encargos.view");
+    permissions.add("rh.provisoes.view");
+  }
+  if (permissions.has("rh.tributos.manage")) {
+    permissions.add("rh.encargos.manage");
+    permissions.add("rh.provisoes.manage");
+  }
+  if (permissions.has("rh.costs.manage")) {
+    for (const key of [
+      "rh.cargos.manage",
+      "rh.encargos.manage",
+      "rh.provisoes.manage",
+      "rh.tributos.manage",
+      "rh.beneficios.manage",
+      "rh.despesas.manage",
+    ] as const) {
+      permissions.add(key);
+    }
+  }
+  return [...permissions];
+}
+
+/**
+ * Converte permissões antigas para a configuração por tela e remove os
+ * gates amplos/legados do estado editável. `menu.rh` não concede acesso a
+ * nenhuma tela específica.
+ */
+export function permissionsForAccessEditor(
+  input: readonly PermissionKey[],
+  accountType?: AccountType,
+): PermissionKey[] {
+  const permissions = new Set(
+    expandLegacyAccessPermissions(input).filter(
+    (key) =>
+      !LEGACY_GROUPED_PERMISSION_KEYS.includes(key) &&
+      key !== "rh.view" &&
+      key !== "rh.manage",
+    ),
+  );
+  for (const [operation, view] of Object.entries(RH_OPERATION_VIEW_REQUIREMENTS) as [
+    PermissionKey,
+    PermissionKey,
+  ][]) {
+    if (permissions.has(operation)) permissions.add(view);
+  }
+  return [...permissions].filter(
+    (key) => !accountType || permissionAllowedForAccountType(key, accountType),
+  );
+}
+
 export function isExternalAccess(
   access: Pick<AccessContext, "accountType"> | null | undefined,
 ): boolean {
@@ -456,7 +683,7 @@ export function roleDefaultPermissions(role: Role | null | undefined): Permissio
     permissions.add("rh.costs.manage");
     permissions.add("gerencial.dre.view");
   }
-  return [...permissions];
+  return expandLegacyAccessPermissions([...permissions]);
 }
 
 /** Configuração inicial de acesso derivada do papel (perfil-modelo). */
@@ -467,9 +694,7 @@ export function defaultAccessConfig(
   return {
     accountType,
     accessProfileId: null,
-    permissions: roleDefaultPermissions(role).filter((key) =>
-      permissionAllowedForAccountType(key, accountType),
-    ),
+    permissions: permissionsForAccessEditor(roleDefaultPermissions(role), accountType),
     clientIds: [],
     companyCodes: [],
   };
@@ -553,7 +778,9 @@ export function normalizeAccessConfig(input: {
     }
   }
 
-  if (accountType === "EXTERNAL" && permissions.length === 0) {
+  const normalizedPermissions = permissionsForAccessEditor(permissions, accountType);
+
+  if (accountType === "EXTERNAL" && normalizedPermissions.length === 0) {
     return { ok: false, message: "Conceda ao menos a visualização de funcionários ou alocações." };
   }
 
@@ -562,7 +789,7 @@ export function normalizeAccessConfig(input: {
     value: {
       accountType,
       accessProfileId: input.accessProfileId || null,
-      permissions,
+      permissions: normalizedPermissions,
       clientIds,
       companyCodes,
     },

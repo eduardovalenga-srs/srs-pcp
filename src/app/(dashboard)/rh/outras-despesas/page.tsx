@@ -15,7 +15,7 @@ export const metadata = { title: "Outras despesas" };
 export default async function WorkforceOtherExpensesPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  if (!hasPermission(user.access, "rh.costs.view") && !hasPermission(user.access, "rh.costs.manage")) {
+  if (!hasPermission(user.access, "rh.despesas.view")) {
     return (
       <>
         <Header title="Outras despesas" />
@@ -54,7 +54,7 @@ export default async function WorkforceOtherExpensesPage() {
       <WorkforceCostItemsManager
         category="OUTRA_DESPESA"
         data={data}
-        canManage={hasPermission(user.access, "rh.costs.manage")}
+        canManage={hasPermission(user.access, "rh.despesas.manage")}
       />
     </>
   );

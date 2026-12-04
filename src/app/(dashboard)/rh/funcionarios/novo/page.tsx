@@ -11,7 +11,10 @@ export const metadata = { title: "Novo funcionário" };
 export default async function NovoFuncionarioPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  if (!hasPermission(user.access, "rh.employees.create")) {
+  if (
+    !hasPermission(user.access, "rh.employees.view") ||
+    !hasPermission(user.access, "rh.employees.create")
+  ) {
     return <><Header title="Novo funcionário" /><AccessDenied /></>;
   }
   return (

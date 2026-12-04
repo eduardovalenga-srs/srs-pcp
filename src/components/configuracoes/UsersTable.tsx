@@ -11,7 +11,7 @@ import {
   setUserActiveAction,
   updateUserAccessAction,
 } from "@/lib/actions/users.actions";
-import { type AccessConfig } from "@/lib/auth/access";
+import { permissionsForAccessEditor, type AccessConfig } from "@/lib/auth/access";
 import { ROLES, ROLE_LABELS, type Role } from "@/lib/constants/orders";
 import type { ClientRootOption } from "@/lib/repositories/access.repository";
 import type { ManagedUser } from "@/lib/services/users.service";
@@ -63,7 +63,7 @@ export function UsersTable({ users, currentUser, canManageUsers, clientRoots }: 
     setAccessValue({
       accountType: user.access.accountType,
       accessProfileId: user.access.accessProfileId,
-      permissions: user.access.permissions,
+      permissions: permissionsForAccessEditor(user.access.permissions, user.access.accountType),
       clientIds: user.access.clientIds,
       companyCodes: user.access.companyCodes,
     });

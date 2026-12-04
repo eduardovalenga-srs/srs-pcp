@@ -30,7 +30,10 @@ export async function saveEmployeeAction(input: SaveEmployeeInput): Promise<Empl
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
 
     const required = parsed.data.id ? "rh.employees.edit" : "rh.employees.create";
-    if (!hasPermission(user.access, required)) {
+    if (
+      !hasPermission(user.access, "rh.employees.view") ||
+      !hasPermission(user.access, required)
+    ) {
       return { success: false, message: "Você não tem permissão para executar esta ação." };
     }
 

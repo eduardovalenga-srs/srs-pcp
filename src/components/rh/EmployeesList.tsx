@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, RotateCcw, Upload } from "lucide-react";
 
-import { EMPLOYEE_BILLING_MODEL_LABELS } from "@/lib/types/employee";
+import {
+  EMPLOYEE_BILLING_MODEL_LABELS,
+  type EmployeeRemunerationSummary,
+} from "@/lib/types/employee";
 import {
   DEFAULT_EMPLOYEE_FILTERS,
   filterEmployees,
@@ -26,6 +29,11 @@ import {
 
 const PAGE_SIZE = 25;
 
+const CURRENCY = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
 export { filterEmployees } from "@/lib/utils/employee-list";
 export type { EmployeeListFilters } from "@/lib/utils/employee-list";
 
@@ -45,6 +53,25 @@ function dateLabel(value: string | null): string {
   if (!value) return "—";
   const [year, month, day] = value.split("-");
   return `${day}/${month}/${year}`;
+}
+
+function RemunerationCell({
+  remuneration,
+}: {
+  remuneration?: EmployeeRemunerationSummary;
+}) {
+  if (!remuneration) return <TableCell>—</TableCell>;
+  const effective = remuneration.effective_date
+    ? ` · Vigência: ${dateLabel(remuneration.effective_date)}`
+    : "";
+  return (
+    <TableCell
+      className="whitespace-nowrap tabular-nums"
+      title={`Base: ${remuneration.basis}${effective}`}
+    >
+      {CURRENCY.format(remuneration.amount)}
+    </TableCell>
+  );
 }
 
 function hasActiveFilters(filters: EmployeeListFilters): boolean {
@@ -98,6 +125,8 @@ export function EmployeesList({
   canCreate = canManage,
   canEdit = canManage,
   canImport = canManage,
+  canViewRemuneration = false,
+  remunerations = {},
   restricted = false,
 }: {
   employees: EmployeeListRow[];
@@ -106,6 +135,9 @@ export function EmployeesList({
   canCreate?: boolean;
   canEdit?: boolean;
   canImport?: boolean;
+  /** Permissão dedicada para exibir o salário importado da folha. */
+  canViewRemuneration?: boolean;
+  remunerations?: Record<string, EmployeeRemunerationSummary>;
   /** Usuário externo: somente dados operacionais aprovados. */
   restricted?: boolean;
 }) {
@@ -120,7 +152,11 @@ export function EmployeesList({
   const companies = [...new Map(employees.map((employee) => [employee.company_code, employee.company_name])).entries()]
     .sort(([codeA], [codeB]) => codeA.localeCompare(codeB, "pt-BR"));
 
-  const columnCount = 7 + (restricted ? 2 : 8) + (canEdit ? 1 : 0);
+  const columnCount =
+    7 +
+    (restricted ? 2 : 8) +
+    (canEdit ? 1 : 0) +
+    (!restricted && canViewRemuneration ? 1 : 0);
 
   function apply(overrides: Partial<EmployeeListFilters>) {
     setFilters((current) => ({ ...current, ...overrides }));
@@ -266,6 +302,9 @@ export function EmployeesList({
                   {sortHeader("billing_model", "Cob.", "Modelo de cobrança")}
                 </TableHead>
               ) : null}
+              {!restricted && canViewRemuneration ? (
+                <TableHead className="text-right">Remuneração</TableHead>
+              ) : null}
               {!restricted ? (
                 <TableHead aria-sort={ariaSort(sort, "admission_date")}>
                   <HeaderLabel
@@ -361,6 +400,9 @@ export function EmployeesList({
                   <TableCell>
                     {employee.billing_model ? EMPLOYEE_BILLING_MODEL_LABELS[employee.billing_model] : "—"}
                   </TableCell>
+                ) : null}
+                {!restricted && canViewRemuneration ? (
+                  <RemunerationCell remuneration={remunerations[employee.id]} />
                 ) : null}
                 {!restricted ? <TableCell>{dateLabel(employee.admission_date)}</TableCell> : null}
                 {!restricted ? <TableCell>{dateLabel(employee.dismissal_date)}</TableCell> : null}

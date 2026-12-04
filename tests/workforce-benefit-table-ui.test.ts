@@ -15,7 +15,7 @@ vi.mock("@/lib/actions/workforce-cost.actions", () => ({
 import { WorkforceBenefitTablesManager } from "@/components/rh/WorkforceBenefitTablesManager";
 
 describe("WorkforceBenefitTablesManager", () => {
-  it("mostra as tabelas e os oito valores de benefícios em colunas", () => {
+  it("mostra as tabelas e os sete valores de benefícios em colunas", () => {
     const markup = renderToStaticMarkup(
       createElement(WorkforceBenefitTablesManager, {
         canManage: false,
@@ -49,7 +49,6 @@ describe("WorkforceBenefitTablesManager", () => {
             plano_saude: 800,
             seguro_vida: 50,
             bonificacao: 100,
-            abono_final_ano: 200,
             outros_beneficios: 75,
             active: true,
             assigned_location_ids: ["location-1"],
@@ -75,6 +74,7 @@ describe("WorkforceBenefitTablesManager", () => {
     );
 
     expect(markup).toContain("Tabelas de benefícios cadastradas");
+    expect(markup).toContain("Total de benefícios");
     expect(markup).toContain("AUTO-000042");
     expect(markup).toContain("Vale Alimentação");
     expect(markup).toContain("Vale Refeição (Custo Líq. Empresa)");
@@ -82,8 +82,10 @@ describe("WorkforceBenefitTablesManager", () => {
     expect(markup).toContain("Plano de Saúde (Cota Empresa)");
     expect(markup).toContain("Seguro de Vida");
     expect(markup).toContain("Bonificação Mensal");
-    expect(markup).toContain("Abono Final de Ano (Provisão)");
+    expect(markup).not.toContain("Abono Final de Ano (Provisão)");
     expect(markup).toContain("Outros Benefícios");
     expect(markup).toContain("R$\u00a0500,00");
+    // Abono foi transferido para Provisões; os sete benefícios somam 1.975.
+    expect(markup).toContain("R$\u00a01.975,00");
   });
 });

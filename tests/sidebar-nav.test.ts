@@ -197,7 +197,8 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
     expect(managerMarkup).toContain('href="/rh/cargos"');
     expect(managerMarkup).toContain('href="/rh/clientes"');
     expect(managerMarkup).toContain('href="/rh/obras"');
-    expect(managerMarkup).toContain('href="/rh/tributos"');
+    expect(managerMarkup).toContain('href="/rh/encargos"');
+    expect(managerMarkup).toContain('href="/rh/provisoes"');
     expect(managerMarkup).toContain('href="/rh/beneficios"');
     expect(managerMarkup).toContain('href="/rh/outras-despesas"');
     expect(managerMarkup).toContain('href="/gerencial/dre"');
@@ -241,6 +242,25 @@ describe("modo recolhido (trilha de ícones)", () => {
 });
 
 describe("helpers de navegação", () => {
+  it("filtra cada item de RH pela permissão específica da tela", () => {
+    const employeesOnly = visibleEntries("GESTOR", ["rh.employees.view"]);
+    const rh = employeesOnly.find((entry) => entry.type === "group" && entry.id === "rh");
+
+    expect(rh?.type).toBe("group");
+    if (rh?.type !== "group") return;
+    expect(rh.items.map((item) => item.type === "item" && item.label)).toEqual([
+      "Funcionários",
+    ]);
+
+    const importOnly = visibleEntries("GESTOR", ["rh.employees.import"]);
+    const importRh = importOnly.find((entry) => entry.type === "group" && entry.id === "rh");
+    expect(
+      importRh?.type === "group"
+        ? importRh.items.map((item) => item.type === "item" && item.label)
+        : [],
+    ).toEqual(["Importar funcionários"]);
+  });
+
   it("isItemActive casa a rota exata e subrotas, sem falso positivo de prefixo", () => {
     expect(isItemActive("/fabrica-1", "/fabrica-1")).toBe(true);
     expect(isItemActive("/fabrica-1/editar", "/fabrica-1")).toBe(true);

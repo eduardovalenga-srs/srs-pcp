@@ -15,11 +15,7 @@ export const metadata = { title: "Cargos e salários" };
 export default async function WorkforceRolesPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  const canView =
-    hasPermission(user.access, "rh.costs.view") ||
-    hasPermission(user.access, "rh.costs.manage") ||
-    hasPermission(user.access, "rh.recruitment.view") ||
-    hasPermission(user.access, "rh.recruitment.manage");
+  const canView = hasPermission(user.access, "rh.cargos.view");
   if (!canView) {
     return (
       <>
@@ -58,7 +54,7 @@ export default async function WorkforceRolesPage() {
       />
       <WorkforceFunctionsManager
         data={data}
-    canManage={hasPermission(user.access, "rh.costs.manage")}
+        canManage={hasPermission(user.access, "rh.cargos.manage")}
       />
     </>
   );

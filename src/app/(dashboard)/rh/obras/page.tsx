@@ -15,7 +15,7 @@ export const metadata = { title: "Sub-Obras" };
 export default async function WorkforceLocationsPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  if (!hasPermission(user.access, "rh.clients.view") && !hasPermission(user.access, "rh.clients.manage")) {
+  if (!hasPermission(user.access, "rh.subobras.view")) {
     return (
       <>
         <Header title="Sub-Obras" />
@@ -53,8 +53,12 @@ export default async function WorkforceLocationsPage() {
       />
       <WorkforceLocationsManager
         data={data}
-        canManage={hasPermission(user.access, "rh.clients.manage")}
-        canManageCosts={hasPermission(user.access, "rh.costs.manage")}
+        canManage={hasPermission(user.access, "rh.subobras.manage")}
+        canManageCosts={
+          hasPermission(user.access, "rh.encargos.manage") &&
+          hasPermission(user.access, "rh.provisoes.manage") &&
+          hasPermission(user.access, "rh.beneficios.manage")
+        }
       />
     </>
   );

@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 
+import { hasPermission, permissionPrerequisites } from "@/lib/auth/access";
 import { requirePermission } from "@/lib/auth/guards";
+import { requireSessionUser } from "@/lib/auth/session";
 import {
   createRecruitmentApprovedRole,
   setRecruitmentApprovedRoleActive,
@@ -10,6 +12,7 @@ import {
 } from "@/lib/repositories/recruitment.repository";
 import {
   createCostClient,
+  deleteWorkforceTaxTable,
   deleteWorkforceTaxTableItem,
   saveWorkforceBenefitTable,
   saveWorkforceBenefitTableLocations,
@@ -62,6 +65,7 @@ import {
   saveLocationCostTablesSchema,
   createWorkforceFunctionWithLevelsSchema,
   setBenefitTableActiveSchema,
+  deleteTaxTableSchema,
   deleteTaxTableItemSchema,
   saveTaxTableLocationsSchema,
   saveTaxTableItemSchema,
@@ -82,6 +86,7 @@ import {
   type UpdateCostClientInput,
   type UpdateWorkLocationInput,
   type DeleteTaxTableItemInput,
+  type DeleteTaxTableInput,
   type SaveTaxTableLocationsInput,
   type SaveTaxTableItemInput,
   type SaveTaxTableInput,
@@ -106,11 +111,87 @@ import {
 
 export type WorkforceCostActionResult = { success: boolean; message: string; id?: string };
 
+const COST_ITEM_MANAGE_PERMISSION = {
+  TRIBUTO: "rh.tributos.manage",
+  BENEFICIO: "rh.beneficios.manage",
+  OUTRA_DESPESA: "rh.despesas.manage",
+} as const;
+
+function canManageTaxTableKind(
+  user: Awaited<ReturnType<typeof requireSessionUser>>,
+  tableKind: "ENCARGOS" | "PROVISOES",
+) {
+  const permissions = tableKind === "ENCARGOS"
+    ? ["rh.encargos.manage", "rh.tributos.manage"] as const
+    : ["rh.provisoes.manage", "rh.tributos.manage"] as const;
+  return permissions.some(
+    (permission) =>
+      hasPermission(user.access, permission) &&
+      permissionPrerequisites(permission).every((key) => hasPermission(user.access, key)),
+  );
+}
+
+async function requireTaxTableManagePermission(tableId: string) {
+  const user = await requireSessionUser();
+  const client = await createClient();
+  const { data, error } = await client
+    .from("workforce_tax_tables")
+    .select("table_kind")
+    .eq("id", tableId)
+    .maybeSingle();
+  if (error || !data) throw new Error("Tabela não encontrada ou sem acesso.");
+  if (!canManageTaxTableKind(user, data.table_kind)) {
+    throw new Error("Você não tem permissão para executar esta ação.");
+  }
+  return { user, client, tableKind: data.table_kind };
+}
+
+async function requireTaxTableItemManagePermission(itemId: string) {
+  const user = await requireSessionUser();
+  const client = await createClient();
+  const { data, error } = await client
+    .from("workforce_tax_table_items")
+    .select("tax_table_id, workforce_tax_tables!inner(table_kind)")
+    .eq("id", itemId)
+    .maybeSingle();
+  if (error || !data) throw new Error("Componente não encontrado ou sem acesso.");
+  const tableKind = data.workforce_tax_tables.table_kind;
+  if (!canManageTaxTableKind(user, tableKind)) {
+    throw new Error("Você não tem permissão para executar esta ação.");
+  }
+  return { user, client };
+}
+
+async function requireCostItemManagePermission(id: string) {
+  const user = await requireSessionUser();
+  const client = await createClient();
+  const { data, error } = await client
+    .from("cost_items")
+    .select("category")
+    .eq("id", id)
+    .maybeSingle();
+  if (error || !data) {
+    throw new Error("Componente não encontrado ou sem acesso.");
+  }
+
+  const permission =
+    COST_ITEM_MANAGE_PERMISSION[data.category as keyof typeof COST_ITEM_MANAGE_PERMISSION];
+  if (
+    !permission ||
+    !hasPermission(user.access, permission) ||
+    permissionPrerequisites(permission).some((key) => !hasPermission(user.access, key))
+  ) {
+    throw new Error("Você não tem permissão para executar esta ação.");
+  }
+
+  return { user, client };
+}
+
 export async function createWorkforceRoleAction(
   input: CreateRecruitmentApprovedRoleInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.cargos.manage");
     const parsed = createRecruitmentApprovedRoleSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -127,7 +208,7 @@ export async function updateWorkforceRoleAction(
   input: UpdateRecruitmentApprovedRoleInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.cargos.manage");
     const parsed = updateRecruitmentApprovedRoleSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -147,7 +228,7 @@ export async function setWorkforceRoleActiveAction(input: {
   active: boolean;
 }): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.cargos.manage");
     const parsed = setRecruitmentApprovedRoleActiveSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -167,6 +248,8 @@ export async function setWorkforceRoleActiveAction(input: {
 function revalidateCostViews() {
   revalidatePath("/rh/cargos");
   revalidatePath("/rh/tributos");
+  revalidatePath("/rh/encargos");
+  revalidatePath("/rh/provisoes");
   revalidatePath("/rh/beneficios");
   revalidatePath("/rh/outras-despesas");
   revalidatePath("/rh/clientes");
@@ -181,7 +264,7 @@ export async function createWorkforceFunctionAction(
   input: CreateRecruitmentFunctionInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.cargos.manage");
     const parsed = createRecruitmentFunctionSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -197,7 +280,7 @@ export async function createWorkforceFunctionWithLevelsAction(
   input: CreateWorkforceFunctionWithLevelsInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    await requirePermission("rh.costs.manage");
+    await requirePermission("rh.cargos.manage");
     const parsed = createWorkforceFunctionWithLevelsSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -213,7 +296,7 @@ export async function updateWorkforceFunctionAction(
   input: UpdateRecruitmentFunctionInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.cargos.manage");
     const parsed = updateRecruitmentFunctionSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -229,7 +312,7 @@ export async function createWorkforceFunctionLevelAction(
   input: CreateRecruitmentFunctionLevelInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.cargos.manage");
     const parsed = createRecruitmentFunctionLevelSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -245,7 +328,7 @@ export async function updateWorkforceFunctionLevelAction(
   input: UpdateRecruitmentFunctionLevelInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.cargos.manage");
     const parsed = updateRecruitmentFunctionLevelSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -262,7 +345,7 @@ export async function setWorkforceFunctionLevelActiveAction(input: {
   active: boolean;
 }): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.cargos.manage");
     const parsed = setRecruitmentApprovedRoleActiveSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -281,7 +364,7 @@ export async function saveCostItemAction(
   input: SaveCostItemInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.despesas.manage");
     const parsed = saveCostItemSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     if (parsed.data.category === "TRIBUTO") {
@@ -309,9 +392,12 @@ export async function saveWorkforceTaxTableAction(
   input: SaveTaxTableInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    await requirePermission("rh.costs.manage");
     const parsed = saveTaxTableSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+    const user = await requireSessionUser();
+    if (!canManageTaxTableKind(user, parsed.data.tableKind)) {
+      throw new Error("Você não tem permissão para gerenciar esta tabela.");
+    }
     const client = await createClient();
     const id = await saveWorkforceTaxTable(client, parsed.data);
     revalidateCostViews();
@@ -325,10 +411,9 @@ export async function setWorkforceTaxTableActiveAction(
   input: SetTaxTableActiveInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
     const parsed = setTaxTableActiveSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
+    const { user, client } = await requireTaxTableManagePermission(parsed.data.id);
     await setWorkforceTaxTableActive(client, parsed.data, user.id);
     revalidateCostViews();
     return {
@@ -340,14 +425,32 @@ export async function setWorkforceTaxTableActiveAction(
   }
 }
 
+export async function deleteWorkforceTaxTableAction(
+  input: DeleteTaxTableInput,
+): Promise<WorkforceCostActionResult> {
+  try {
+    const parsed = deleteTaxTableSchema.safeParse(input);
+    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+    const user = await requireSessionUser();
+    if (!canManageTaxTableKind(user, parsed.data.tableKind)) {
+      throw new Error("Você não tem permissão para excluir esta tabela.");
+    }
+    const client = await createClient();
+    await deleteWorkforceTaxTable(client, parsed.data);
+    revalidateCostViews();
+    return { success: true, message: "Tabela tributária excluída." };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
+  }
+}
+
 export async function saveWorkforceTaxTableItemAction(
   input: SaveTaxTableItemInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
     const parsed = saveTaxTableItemSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
+    const { user, client } = await requireTaxTableManagePermission(parsed.data.taxTableId);
     const id = await saveWorkforceTaxTableItem(client, parsed.data, user.id);
     revalidateCostViews();
     return { success: true, message: "Encargo tributário salvo.", id };
@@ -360,10 +463,9 @@ export async function setWorkforceTaxTableItemActiveAction(
   input: SetTaxTableItemActiveInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
     const parsed = setTaxTableItemActiveSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
+    const { user, client } = await requireTaxTableItemManagePermission(parsed.data.id);
     await setWorkforceTaxTableItemActive(client, parsed.data, user.id);
     revalidateCostViews();
     return {
@@ -379,10 +481,9 @@ export async function deleteWorkforceTaxTableItemAction(
   input: DeleteTaxTableItemInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    await requirePermission("rh.costs.manage");
     const parsed = deleteTaxTableItemSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
+    const { client } = await requireTaxTableItemManagePermission(parsed.data.id);
     await deleteWorkforceTaxTableItem(client, parsed.data);
     revalidateCostViews();
     return { success: true, message: "Encargo excluído da tabela." };
@@ -395,10 +496,9 @@ export async function saveWorkforceTaxTableLocationsAction(
   input: SaveTaxTableLocationsInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    await requirePermission("rh.costs.manage");
     const parsed = saveTaxTableLocationsSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
+    const { client } = await requireTaxTableManagePermission(parsed.data.taxTableId);
     await saveWorkforceTaxTableLocations(client, parsed.data);
     revalidateCostViews();
     return { success: true, message: "Sub-obras vinculadas à tabela atualizadas." };
@@ -411,7 +511,7 @@ export async function saveWorkforceBenefitTableAction(
   input: SaveBenefitTableInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    await requirePermission("rh.costs.manage");
+    await requirePermission("rh.beneficios.manage");
     const parsed = saveBenefitTableSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -427,7 +527,7 @@ export async function setWorkforceBenefitTableActiveAction(
   input: SetBenefitTableActiveInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.beneficios.manage");
     const parsed = setBenefitTableActiveSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -446,7 +546,7 @@ export async function saveWorkforceBenefitTableLocationsAction(
   input: SaveBenefitTableLocationsInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    await requirePermission("rh.costs.manage");
+    await requirePermission("rh.beneficios.manage");
     const parsed = saveBenefitTableLocationsSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -462,10 +562,9 @@ export async function setCostItemActiveAction(
   input: SetCostItemActiveInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
     const parsed = setCostItemActiveSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
+    const { user, client } = await requireCostItemManagePermission(parsed.data.id);
     await setCostItemActive(client, parsed.data.id, parsed.data.active, user.id);
     revalidateCostViews();
     return {
@@ -481,10 +580,9 @@ export async function deleteCostItemAction(
   input: DeleteCostItemInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    await requirePermission("rh.costs.manage");
     const parsed = deleteCostItemSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
+    const { client } = await requireCostItemManagePermission(parsed.data.id);
     await deleteCostItem(client, parsed.data.id);
     revalidateCostViews();
     return { success: true, message: "Componente excluído." };
@@ -497,7 +595,7 @@ export async function saveWorkforceCostSettingsAction(
   input: SaveWorkforceCostSettingsInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.cargos.manage");
     const parsed = saveWorkforceCostSettingsSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -513,7 +611,9 @@ export async function seedReferenceCostItemsAction(
   input: SeedReferenceCostItemsInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    await requirePermission("rh.costs.manage");
+    await requirePermission("rh.encargos.manage");
+    await requirePermission("rh.provisoes.manage");
+    await requirePermission("rh.beneficios.manage");
     const parsed = seedReferenceCostItemsSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -535,8 +635,10 @@ export async function createCostClientAction(
   input: CreateCostClientInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.clients.manage");
-    await requirePermission("rh.costs.manage");
+    const user = await requirePermission("rh.obras.manage");
+    await requirePermission("rh.encargos.manage");
+    await requirePermission("rh.provisoes.manage");
+    await requirePermission("rh.beneficios.manage");
     const parsed = createCostClientSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -552,14 +654,16 @@ export async function saveWorkforceLocationCostTablesAction(
   input: SaveLocationCostTablesInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    await requirePermission("rh.clients.manage");
-    await requirePermission("rh.costs.manage");
+    await requirePermission("rh.subobras.manage");
+    await requirePermission("rh.encargos.manage");
+    await requirePermission("rh.provisoes.manage");
+    await requirePermission("rh.beneficios.manage");
     const parsed = saveLocationCostTablesSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
     await saveWorkforceLocationCostTables(client, parsed.data);
     revalidateCostViews();
-    return { success: true, message: "Tabelas de tributos e benefícios atualizadas para a sub-obra." };
+    return { success: true, message: "Tabelas de encargos, provisões e benefícios atualizadas para a sub-obra." };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }
@@ -569,7 +673,7 @@ export async function updateCostClientAction(
   input: UpdateCostClientInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.clients.manage");
+    const user = await requirePermission("rh.obras.manage");
     const parsed = updateCostClientSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -585,7 +689,7 @@ export async function setCostClientActiveAction(
   input: SetCostClientActiveInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.clients.manage");
+    const user = await requirePermission("rh.obras.manage");
     const parsed = setCostClientActiveSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -601,7 +705,7 @@ export async function createWorkLocationAction(
   input: CreateWorkLocationInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.clients.manage");
+    const user = await requirePermission("rh.subobras.manage");
     const parsed = createWorkLocationSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -617,7 +721,7 @@ export async function updateWorkLocationAction(
   input: UpdateWorkLocationInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.clients.manage");
+    const user = await requirePermission("rh.subobras.manage");
     const parsed = updateWorkLocationSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
@@ -633,7 +737,7 @@ export async function setWorkLocationActiveAction(
   input: SetWorkLocationActiveInput,
 ): Promise<WorkforceCostActionResult> {
   try {
-    const user = await requirePermission("rh.clients.manage");
+    const user = await requirePermission("rh.subobras.manage");
     const parsed = setWorkLocationActiveSchema.safeParse(input);
     if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
     const client = await createClient();
