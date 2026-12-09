@@ -1,8 +1,8 @@
 # Imperatriz — Sistema de Gestão Corporativa
 
-Aplicação web para controle de produção industrial (serralheria): substitui a planilha
-de Excel por um sistema com pedidos, itens, processos configuráveis, importação de
-planilha com prévia e histórico completo de alterações.
+Aplicação web de gestão corporativa para uma operação industrial de serralheria. Reúne
+gestão da produção e expedição, recebimento de matéria-prima, importação de OFs,
+recrutamento, gestão de funcionários e alocações, além de custos e relatórios gerenciais.
 
 O sistema se chama **Imperatriz** (menu superior e aba do navegador, com o brasão
 `/logo_imperatriz.png` ao lado do nome).
@@ -29,76 +29,26 @@ npm install
 
 # 2. variáveis de ambiente
 cp .env.example .env.local
-# preencha NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY
-# (Supabase > Project Settings > API)
+# preencha NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY
+# preencha também SUPABASE_SERVICE_ROLE_KEY para operações administrativas de usuários
+# (Supabase > Project Settings > API; a service role é privada e só pode ser usada no servidor)
 
-# 3. banco de dados (Supabase CLI ou SQL Editor)
-#    rode as migrations em ordem:
-#    supabase/migrations/001_initial_schema.sql
-#    supabase/migrations/002_rls.sql
-#    supabase/migrations/003_indexes.sql
-#    supabase/migrations/004_seed_processes.sql
-#    supabase/migrations/005_import_tables.sql
-#    supabase/migrations/006_functions.sql
-#    supabase/migrations/007_column_filters.sql
-#    supabase/migrations/008_process_planning.sql
-#    supabase/migrations/009_process_reorder.sql
-#    supabase/migrations/010_process_backfill.sql
-#    supabase/migrations/011_order_item_materials.sql
-#    supabase/migrations/012_profiles_active.sql
-#    supabase/migrations/013_order_item_op.sql
-#    supabase/migrations/014_delivery_period.sql
-#    supabase/migrations/015_import_kg_total_metaleira.sql
-#    supabase/migrations/016_of_structure_import.sql
-#    supabase/migrations/017_weight_total.sql
-#    supabase/migrations/018_qty_total.sql
-#    supabase/migrations/019_overdue_totals.sql
-#    supabase/migrations/020_expedition_stats.sql
-#    supabase/migrations/021_mp_process.sql
-#    supabase/migrations/022_order_process_defaults.sql
-#    supabase/migrations/023_weight_total_derived.sql
-#    supabase/migrations/024_totals_and_performance.sql
-#    supabase/migrations/025_production_rows_by_order.sql
-#    supabase/migrations/026_profile_write_grants.sql
-#    supabase/migrations/027_apply_of_import_process_defaults.sql
-#    supabase/migrations/028_import_process_material_rules.sql
-#    supabase/migrations/029_process_status_simplification.sql
-#    supabase/migrations/030_ch_prefix_marks_laser.sql
-#    supabase/migrations/031_process_completed_at.sql
-#    supabase/migrations/032_import_process_final_chain.sql
-#    supabase/migrations/033_get_child_item_groups.sql
-#    supabase/migrations/034_import_material_prefix_serra.sql
-#    supabase/migrations/035_card_family_totals.sql
-#    supabase/migrations/036_order_item_seq.sql
-#    supabase/migrations/037_family_totals_by_card.sql
-#    supabase/migrations/038_column_filters_and_seq.sql
-#    supabase/migrations/039_kit_aggregation.sql
-#    supabase/migrations/040_import_material_prefix_serra_laser.sql
-#    supabase/migrations/041_filtered_overdue_expedition_totals.sql
-#    supabase/migrations/042_romaneio.sql
-#    supabase/migrations/043_column_sorting.sql
-#    supabase/migrations/044_romaneio_customers.sql
-#    supabase/migrations/045_romaneio_flow.sql
-#    supabase/migrations/046_romaneio_open_status.sql
-#    supabase/migrations/047_romaneio_column_filters.sql
-#    supabase/migrations/048_romaneio_conference_form.sql
-#    supabase/migrations/049_romaneio_process_columns.sql
-#    supabase/migrations/050_romaneio_weight_from_materials.sql
-#    supabase/migrations/051_backfill_material_unit_kg.sql
-#    supabase/migrations/052_romaneio_conference_upsert.sql
-#    supabase/migrations/053_nf_industrializacao_messages.sql
-#    supabase/migrations/054_pending_shipped_totals.sql
-#    supabase/migrations/055_role_fabrica_split.sql
-#    supabase/migrations/056_mp_receipt.sql
-#    supabase/migrations/057_mp_receipt_child_items.sql
-#    supabase/migrations/058_mp_receipt_legacy_recovery.sql
-#    supabase/migrations/059_mp_entry_notes.sql
-#    supabase/migrations/060_mp_receipt_free_items.sql
-#    supabase/migrations/061_romaneio_exp_gate_in_load.sql
+# 3. banco de dados
+#    as migrations ficam em supabase/migrations/ (atualmente até a 148).
+#    aplique somente as migrations pendentes, preservando a ordem e o histórico
+#    do banco. O repositório não inclui supabase/config.toml: para usar a CLI,
+#    inicialize/configure a pasta Supabase e vincule o projeto antes do push:
+#    supabase init
+#    supabase link --project-ref <project-ref>
+#    supabase migration list
+#    supabase db push
 #
-#    via CLI:  supabase db push   (após `supabase link`)
+#    ATENÇÃO: há prefixos repetidos (084, 087 e 110) nos nomes dos arquivos.
+#    Valide/reconcilie essas versões e o histórico do projeto antes de usar `db push`,
+#    especialmente em uma instalação nova. Não use a lista antiga 001–061 como completa.
 
 # 4. (opcional) dados de demonstração
+#    SUPABASE_DB_URL deve apontar para o banco correto (variável separada da aplicação).
 psql "$SUPABASE_DB_URL" -f supabase/seed_demo.sql
 
 # 4b. (opcional) limpar TODO o movimento para reimportar/testar
@@ -126,9 +76,11 @@ npm run dev
 | --- | --- |
 | `npm run dev` | servidor de desenvolvimento |
 | `npm run build` | build de produção |
+| `npm run start` | inicia o servidor de produção após o build |
 | `npm run lint` | ESLint |
-| `npm run typecheck` | `tsc --noEmit` |
+| `npm run typecheck` | gera os tipos do Next.js e executa `tsc --noEmit` |
 | `npm run test` | testes (Vitest + PGlite) |
+| `npm run test:watch` | testes em modo watch |
 | `npm run validate` | typecheck + lint + testes |
 
 ## Estrutura
@@ -139,28 +91,31 @@ src/
     (auth)/login            tela de autenticação (com "Esqueci minha senha")
     (auth)/redefinir-senha/ destino do link de recuperação de senha
     (dashboard)/            casca autenticada (menu superior)
-      gestao-entregas/        tabela por OF × processo (consolidada, 025; rota /gestao-entregas; /producao redireciona)
-      fabrica-1/            lista de itens filhos com matérias-primas (rota /fabrica-1)
-      fabrica-2/            réplica da gestão com código próprio (rota /fabrica-2; ADMIN/GESTOR)
-      pedidos/              CRUD de pedidos
-        [id]/               detalhes da OF (itens pai + filhos aninhados, processos e MP)
-        [id]/editar/        formulário de edição
-      romaneio/             romaneio de expedição (ABERTO → CONFERIDO → CONFIRMADO → CANCELADO)
-        novo/               seletor em cascata cliente → OFs + data de saída + itens da remessa (um rascunho por OF)
-        [id]/conferencia/   folha de conferência imprimível da carga
-        [id]/               detalhe: itens da carga e devolução de MP (totalizadores + preview ao vivo)
-      dashboard/            KPIs, janelas de entrega, carga por processo
-      importacao/           assistente de importação (Excel, listas de peças ou PDF da A1)
-      processos/            catálogo de processos (fluxo fabril)
-      configuracoes/        usuários e permissões
-    api/importacao/         análise / prévia / execução + modelo .xlsx (aceita .pdf)
-    api/export/             .xlsx da lista filtrada INTEIRA (5 rotas GET: gestão, F2, F1, pedidos, romaneio — a de romaneio aceita ?id= para o documento único)
-  components/               ui (shadcn) + producao/fabrica1/fabrica2/pedidos/romaneio/dashboard/…
+      gestao-entregas/      gestão consolidada da produção por OF (/producao redireciona)
+      fabrica-1/            produção agrupada por item e matéria-prima
+      fabrica-2/            produção por item, com acesso por permissão
+      pedidos/              cadastro, edição e detalhe de OFs
+      romaneio/             expedição, conferência e documentos de carga
+      recebimento-mp/       notas de entrada e recebimento de matéria-prima
+      sequenciamento/       fila e programação de processos
+      grupos-produtos/      cadastro de grupos, itens e capacidades
+      rh/                   vagas, funcionários, alocações e cadastros de RH
+      gerencial/            DRE de mão de obra e projeção de custos
+      dashboard/            indicadores e análises de produção
+      importacao/           assistente de importação de OFs
+      processos/            catálogo e configuração do fluxo fabril
+      configuracoes/        usuários e controle de acesso
+    api/importacao/         análise, prévia, execução e modelo de importação
+    api/export/             exportações de Gestão, Fábricas 1/2, Pedidos,
+                            Romaneio, Dashboard e Funcionários (7 rotas)
+    api/rh/                 importação de funcionários e remunerações
+  components/               componentes de interface e módulos de fábrica, RH, etc.
   lib/
     actions/                Server Actions (única porta de escrita)
     services/               regras de negócio (server-only)
     repositories/           acesso a dados (Supabase)
     validators/             schemas zod
+    auth/                   sessão, papéis, permissões e acessos personalizados
     import/                 parser/estrutura/diferenças/plano da importação
                             excel-parser (SheetJS; layout OF, lista de peças e lista do projeto),
                             of-structure/of-structure-parts/of-structure-project + of-pdf/pdf-text
@@ -168,11 +123,22 @@ src/
     utils/                  datas, formatação, filtros, regras de produção
     supabase/               clientes: server (anon + RLS), client (browser), admin (service role)
 supabase/
-  migrations/               001..060 (ordem obrigatória)
+  migrations/               migrations de schema (atualmente até a 148; ver nota acima)
   seed_demo.sql             OF 001..OF 008 (opcional)
   clear_data.sql            limpa todo o movimento para reimportar/testar (manual)
-tests/                      testes de migrations, RLS, RPC, importação, regras, usuários
+tests/                      testes de migrations, RLS, RPC, produção, RH e importação
 ```
+
+## Módulos da aplicação
+
+- **Fábrica:** Gestão de OF, Fábricas 1 e 2, pedidos, processos, sequenciamento,
+  grupos de produtos, recebimento de matéria-prima, romaneio de expedição e dashboard.
+- **RH:** vagas e candidatos, cadastro/importação de funcionários e remunerações,
+  alocações de equipes, EPIs e cadastros de custos (cargos, tributos/encargos,
+  provisões, benefícios e outras despesas).
+- **Gerencial:** DRE de mão de obra e projeção de custos por obra/sub-obra.
+- **Acesso externo:** contas de cliente podem receber permissões limitadas e escopo
+  de dados próprio; os acessos disponíveis dependem do perfil e das permissões atribuídas.
 
 ## Regras de negócio centrais
 
@@ -872,25 +838,22 @@ tests/                      testes de migrations, RLS, RPC, importação, regras
 
 ## Gestão de usuários
 
-- **Perfis** (5, desde a 055): `ADMIN`, `GESTOR`, `OPERADOR_F1`, `OPERADOR_F2`,
-  `VISUALIZADOR` — o que cada um vê/edita está em `lib/auth/permissions.ts`;
-  `users.manage` (criar, ativar/desativar, trocar perfil, gerar link) é exclusivo de
-  `ADMIN`. **Menus por perfil** (capacidades `menu.*`): ADMIN vê tudo; GESTOR vê tudo
-  **menos Configurações**; VISUALIZADOR vê **Gestão de OF, Fábrica 1 e Romaneio**;
-  OPERADOR_F1 vê **apenas a Fábrica 1** (`menu.gestao` fica com ADMIN/GESTOR/VISUALIZADOR
-  — o operador não vê o menu **nem entra por URL** na gestão, que segue guardada por
-  `production.view`; a atualização de status dele acontece pela folha do processo em
-  `/pedidos/[id]`, alcançável pelo link da OF na Fábrica 1); OPERADOR_F2 vê **apenas a
-  Fábrica 2** (mesmo corte por URL, sem dashboard/RH/romaneio). **Fábrica 2**
-  (`/fabrica-2`) fica com **ADMIN, GESTOR e OPERADOR_F2** — item de menu
-  (`menu.fabrica2`) e página (`fabrica2.view`) negados aos demais. Dashboard, Processos e
-  Configurações negam acesso direto por URL aos demais perfis; a **Importação não é mais
-  item de menu** — o acesso ao assistente `/importacao` é pelo botão "Importar Excel" do
-  cabeçalho da gestão de OF (guardado por `import.access`). O menu do usuário (nome
-  na barra) reúne perfil, alterar senha, configurações (só ADMIN) e sair.
-  **Romaneio** (`/romaneio`, capacidades `romaneio.view`/`romaneio.edit`/`menu.romaneio`):
-  ADMIN e GESTOR criam, conferem e confirmam; VISUALIZADOR entra pelo menu em modo leitura;
-  OPERADOR_F1 só consulta pela URL (sem item de menu); OPERADOR_F2 não acessa.
+- **Papéis-base** (5): `ADMIN`, `GESTOR`, `OPERADOR_F1`, `OPERADOR_F2` e
+  `VISUALIZADOR`. Eles fornecem permissões padrão, mas não determinam sozinhos o acesso
+  efetivo de cada pessoa.
+- **Acesso personalizado** (migração 101): a autorização efetiva combina o perfil de
+  acesso, as permissões individuais e o tipo de conta (`INTERNAL` ou `EXTERNAL`).
+  Permissões são configuráveis por tela e operação — por exemplo, visualizar uma tela
+  sem poder cadastrar ou editar. Contas externas só podem receber permissões e escopos
+  compatíveis com o acesso de cliente. O catálogo está em `src/lib/auth/access.ts`;
+  os papéis e capacidades padrão, em `src/lib/auth/permissions.ts`.
+- **Proteção de rotas e dados:** menus são montados a partir das permissões efetivas;
+  as páginas e ações também verificam autorização no servidor, e o banco aplica RLS e
+  escopo de empresa/cliente. Portanto, a visibilidade do menu não é a única barreira
+  de acesso.
+- **Gestão de usuários:** acesso administrativo a usuários e configurações é restrito
+  a ADMIN interno. O assistente `/importacao` não é um item independente do menu:
+  usuários autorizados chegam a ele pelos fluxos de importação da aplicação.
 - **Criação com senha temporária** (Configurações > Novo usuário): a conta nasce
   confirmada no Auth com senha temporária de 12 caracteres (sem ambíguos, gerada por
   CSPRNG), exibida **uma única vez** com botão de copiar — o ADMIN entrega fora do app.
@@ -919,7 +882,7 @@ tests/                      testes de migrations, RLS, RPC, importação, regras
   e gerar link de recuperação — sempre atrás de `requireCapability("users.manage")`, e
   nunca importada por componente React.
 - Toda escrita passa por **Server Actions → serviço → repositório**, com verificação de
-  capacidade (`ADMIN`, `GESTOR`, `OPERADOR_F1`, `OPERADOR_F2`, `VISUALIZADOR`) antes de tocar no banco.
+  permissão efetiva antes de tocar no banco; o banco mantém suas próprias políticas RLS.
 - Upload com validação de extensão/MIME/tamanho (20 MB), parsing apenas no servidor,
   sem execução de macros/fórmulas.
 
