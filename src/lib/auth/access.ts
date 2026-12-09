@@ -301,7 +301,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
   },
   {
     id: "processos",
-    menu: "Cadastros",
+    menu: "Gestão de Fábrica",
     label: "Processos",
     description: "Catálogo de processos fabris.",
     view: ["processes.view"],
@@ -309,7 +309,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
   },
   {
     id: "grupos",
-    menu: "Cadastros",
+    menu: "Gestão de Fábrica",
     label: "Grupos de produtos",
     description: "Grupos, itens e capacidades.",
     view: ["menu.product_groups"],

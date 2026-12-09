@@ -74,8 +74,9 @@ export function isNavGroup(entry: NavEntry): entry is NavGroup {
  * NOVOS MÓDULOS (RH, almoxarifado, …): acrescente um `NavGroup` aqui e, se
  * precisar, as capabilities em `permissions.ts`. Nenhum componente muda.
  *
- * Agrupamento de produto: "Gestão de Fábrica" concentra o dia a dia fabril.
- * Os cadastros vivem num submenu do Gerencial (junto de RH e obras);
+ * Agrupamento de produto: "Gestão de Fábrica" concentra o dia a dia fabril,
+ * incluindo os cadastros de processos e grupos de produtos. Os demais
+ * cadastros vivem num submenu do Gerencial (junto de RH e obras);
  * módulos que não são fabricação nascem em grupos próprios (RH).
  */
 export const NAV_ENTRIES: NavEntry[] = [
@@ -118,6 +119,20 @@ export const NAV_ENTRIES: NavEntry[] = [
         label: "Sequenciamento",
         icon: ListOrdered,
         capability: "menu.sequenciamento",
+      },
+      {
+        type: "item",
+        href: "/processos",
+        label: "Processos",
+        icon: Workflow,
+        permission: "processes.view",
+      },
+      {
+        type: "item",
+        href: "/grupos-produtos",
+        label: "Grupos de Produtos",
+        icon: Boxes,
+        capability: "menu.product_groups",
       },
     ],
   },
@@ -190,20 +205,6 @@ export const NAV_ENTRIES: NavEntry[] = [
         label: "Cadastros",
         icon: ClipboardList,
         items: [
-          {
-            type: "item",
-            href: "/processos",
-            label: "Processos",
-            icon: Workflow,
-            permission: "processes.view",
-          },
-          {
-            type: "item",
-            href: "/grupos-produtos",
-            label: "Grupos de produtos",
-            icon: Boxes,
-            capability: "menu.product_groups",
-          },
           {
             type: "item",
             href: "/rh/clientes",

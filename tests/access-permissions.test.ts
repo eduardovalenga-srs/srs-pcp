@@ -157,8 +157,6 @@ describe("per-screen access", () => {
     );
     expect(cadastrosIds).toEqual(
       expect.arrayContaining([
-        "processos",
-        "grupos",
         "clients",
         "locations",
         "charges",
@@ -169,6 +167,12 @@ describe("per-screen access", () => {
         "employee-remuneration-import",
       ]),
     );
+    expect(cadastrosIds).not.toEqual(expect.arrayContaining(["processos", "grupos"]));
+
+    const fabricaIds = ACCESS_SCREENS.filter((screen) => screen.menu === "Gestão de Fábrica").map(
+      (screen) => screen.id,
+    );
+    expect(fabricaIds).toEqual(expect.arrayContaining(["processos", "grupos"]));
 
     const viewKeys = ACCESS_SCREENS.map((screen) => screen.view[0]);
     expect(new Set(viewKeys).size).toBe(viewKeys.length);

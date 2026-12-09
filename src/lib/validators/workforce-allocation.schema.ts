@@ -10,9 +10,13 @@ const reason = z.string().trim().max(240, "Máximo de 240 caracteres").optional(
 export const createWorkforceWorkSchema = z.object({ name });
 export const updateWorkforceWorkSchema = z.object({ id: z.string().uuid(), name });
 export const setWorkforceWorkActiveSchema = z.object({ id: z.string().uuid(), active: z.boolean() });
+export const deleteWorkforceWorkSchema = z.object({ id: z.string().uuid("Obra inválida") });
 export const createWorkforceSubworkSchema = z.object({ workId: z.string().uuid(), name });
 export const updateWorkforceSubworkSchema = z.object({ id: z.string().uuid(), name });
 export const setWorkforceSubworkActiveSchema = z.object({ id: z.string().uuid(), active: z.boolean() });
+export const deleteWorkforceSubworkSchema = z.object({
+  id: z.string().uuid("Sub-obra inválida"),
+});
 const roleLevelsSchema = z
   .object({
     I: optionalDecimalInput("Salário do nível I", { min: 0 }),
@@ -150,9 +154,11 @@ export type CreateWorkforceAreaInput = z.input<typeof createWorkforceAreaSchema>
 export type CreateWorkforceWorkInput = z.input<typeof createWorkforceWorkSchema>;
 export type UpdateWorkforceWorkInput = z.input<typeof updateWorkforceWorkSchema>;
 export type SetWorkforceWorkActiveInput = z.input<typeof setWorkforceWorkActiveSchema>;
+export type DeleteWorkforceWorkInput = z.input<typeof deleteWorkforceWorkSchema>;
 export type CreateWorkforceSubworkInput = z.input<typeof createWorkforceSubworkSchema>;
 export type UpdateWorkforceSubworkInput = z.input<typeof updateWorkforceSubworkSchema>;
 export type SetWorkforceSubworkActiveInput = z.input<typeof setWorkforceSubworkActiveSchema>;
+export type DeleteWorkforceSubworkInput = z.input<typeof deleteWorkforceSubworkSchema>;
 export type CreateWorkforceRoleInput = z.input<typeof createWorkforceRoleSchema>;
 export type UpdateWorkforceRoleGroupInput = z.input<typeof updateWorkforceRoleGroupSchema>;
 export type DeleteWorkforceRoleGroupInput = z.input<typeof deleteWorkforceRoleGroupSchema>;

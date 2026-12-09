@@ -15,7 +15,9 @@ import {
   createWorkforceAllocationWork,
   createWorkforceAllocationNode,
   deleteWorkforceAllocationRoleGroup,
+  deleteWorkforceAllocationSubwork,
   deleteWorkforceAllocationSubtree,
+  deleteWorkforceAllocationWork,
   endEmployeeWorkforceAllocation,
   getWorkforceAllocationNodeById,
   registerWorkforceAllocationException,
@@ -44,6 +46,7 @@ import {
   createWorkforceWorkSchema,
   updateWorkforceWorkSchema,
   setWorkforceWorkActiveSchema,
+  deleteWorkforceWorkSchema,
   createWorkforceSubworkSchema,
   createWorkforceRoleSchema,
   updateWorkforceRoleGroupSchema,
@@ -54,6 +57,7 @@ import {
   saveWorkforceAllocationCostSettingsSchema,
   updateWorkforceSubworkSchema,
   setWorkforceSubworkActiveSchema,
+  deleteWorkforceSubworkSchema,
   createWorkforcePositionSchema,
   createWorkforceShiftSchema,
   createWorkforceWorkCenterSchema,
@@ -67,6 +71,7 @@ import {
   type CreateWorkforceWorkInput,
   type UpdateWorkforceWorkInput,
   type SetWorkforceWorkActiveInput,
+  type DeleteWorkforceWorkInput,
   type CreateWorkforceSubworkInput,
   type CreateWorkforceRoleInput,
   type UpdateWorkforceRoleGroupInput,
@@ -77,6 +82,7 @@ import {
   type SaveWorkforceAllocationCostSettingsInput,
   type UpdateWorkforceSubworkInput,
   type SetWorkforceSubworkActiveInput,
+  type DeleteWorkforceSubworkInput,
   type CreateWorkforcePositionInput,
   type CreateWorkforceShiftInput,
   type CreateWorkforceWorkCenterInput,
@@ -236,6 +242,31 @@ export async function setWorkforceWorkActiveAction(
   }
 }
 
+export async function deleteWorkforceWorkAction(
+  input: DeleteWorkforceWorkInput,
+): Promise<WorkforceAllocationActionResult> {
+  const parsed = deleteWorkforceWorkSchema.safeParse(input);
+  if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+  try {
+    const user = await requirePermission("rh.obras.manage");
+    if (isExternalAccess(user.access)) {
+      return { success: false, message: "Usuários externos não podem excluir obras." };
+    }
+    const client = await createClient();
+    const { data: work, error } = await client
+      .from("workforce_allocation_works")
+      .select("id")
+      .eq("id", parsed.data.id)
+      .maybeSingle();
+    if (error || !work) return { success: false, message: "Obra não encontrada." };
+    await deleteWorkforceAllocationWork(client, work.id);
+    revalidateAllocationViews();
+    return { success: true, message: "Obra excluída da nova estrutura." };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
+  }
+}
+
 export async function createWorkforceSubworkAction(
   input: CreateWorkforceSubworkInput,
 ): Promise<WorkforceAllocationActionResult> {
@@ -315,6 +346,34 @@ export async function setWorkforceSubworkActiveAction(
     });
     revalidateAllocationViews();
     return { success: true, message: parsed.data.active ? "Sub-obra reativada." : "Sub-obra inativada." };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
+  }
+}
+
+export async function deleteWorkforceSubworkAction(
+  input: DeleteWorkforceSubworkInput,
+): Promise<WorkforceAllocationActionResult> {
+  const parsed = deleteWorkforceSubworkSchema.safeParse(input);
+  if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+  try {
+    const user = await requirePermission("rh.subobras.manage");
+    if (isExternalAccess(user.access)) {
+      return { success: false, message: "Usuários externos não podem excluir sub-obras." };
+    }
+    const client = await createClient();
+    const { data: subwork, error } = await client
+      .from("workforce_allocation_subworks")
+      .select("id, work_id")
+      .eq("id", parsed.data.id)
+      .maybeSingle();
+    if (error || !subwork) return { success: false, message: "Sub-obra não encontrada." };
+    if (!(await isWorkInScope(client, user.access, subwork.work_id))) {
+      return { success: false, message: "A sub-obra está fora do seu escopo de acesso." };
+    }
+    await deleteWorkforceAllocationSubwork(client, subwork.id);
+    revalidateAllocationViews();
+    return { success: true, message: "Sub-obra excluída da nova estrutura." };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }

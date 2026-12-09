@@ -207,7 +207,7 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
     expect(renderSidebar("OPERADOR_F1")).not.toContain('href="/rh/cargos-aprovados"');
   });
 
-  it("agrupa os cadastros dentro do Gerencial, fora da Gestão de Fábrica", () => {
+  it("mantém os cadastros gerais no Gerencial e processos/grupos na Gestão de Fábrica", () => {
     const entries = visibleEntries("ADMIN");
     const factory = entries.find((entry) => entry.type === "group" && entry.id === "fabrica");
     const gerencial = entries.find((entry) => entry.type === "group" && entry.id === "gerencial");
@@ -216,6 +216,21 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
       factory?.type === "group" &&
         factory.items.some((item) => item.type === "group" && item.id === "cadastros"),
     ).toBe(false);
+
+    expect(
+      factory?.type === "group"
+        ? factory.items.flatMap((item) => (item.type === "item" ? [item.href] : []))
+        : [],
+    ).toEqual([
+      "/gestao-entregas",
+      "/fabrica-2",
+      "/fabrica-1",
+      "/romaneio",
+      "/recebimento-mp",
+      "/sequenciamento",
+      "/processos",
+      "/grupos-produtos",
+    ]);
 
     const cadastros =
       gerencial?.type === "group"
@@ -227,8 +242,6 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
         ? cadastros.items.flatMap((item) => (item.type === "item" ? [item.href] : []))
         : [],
     ).toEqual([
-      "/processos",
-      "/grupos-produtos",
       "/rh/clientes",
       "/rh/obras",
       "/rh/encargos",
@@ -312,7 +325,7 @@ describe("helpers de navegação", () => {
     const entries = visibleEntries("ADMIN");
 
     expect(activeGroupIds("/gestao-entregas", entries)).toContain("fabrica");
-    expect(activeGroupIds("/processos", entries)).toEqual(["gerencial", "cadastros"]);
+    expect(activeGroupIds("/processos", entries)).toEqual(["fabrica"]);
     expect(activeGroupIds("/rh/obras", entries)).toEqual(["gerencial", "cadastros"]);
     expect(activeGroupIds("/rh/funcionarios", entries)).toEqual(["rh"]);
     expect(activeGroupIds("/fora-do-menu", entries)).toEqual([]);

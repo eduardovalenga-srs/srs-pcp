@@ -96,6 +96,23 @@ export async function updateWorkforceAllocationWork(
   assertOk(error, "Não foi possível atualizar a obra da nova estrutura");
 }
 
+export async function deleteWorkforceAllocationWork(
+  client: SupabaseServer,
+  id: string,
+): Promise<void> {
+  const { error } = await client
+    .from("workforce_allocation_works")
+    .delete()
+    .eq("id", id);
+  if (error?.code === "23503") {
+    throw new Error(
+      "A obra possui sub-obras, cargos ou histórico; inative-a para preservar os dados.",
+    );
+  }
+  if (error?.code === "P0001") throw new Error(error.message);
+  assertOk(error, "Não foi possível excluir a obra da nova estrutura");
+}
+
 export async function createWorkforceAllocationSubwork(
   client: SupabaseServer,
   input: { workId: string; name: string; userId: string },
@@ -123,6 +140,23 @@ export async function updateWorkforceAllocationSubwork(
     .single();
   if (error?.code === "23505") throw new Error("Já existe uma sub-obra com esse nome nesta obra.");
   assertOk(error, "Não foi possível atualizar a sub-obra da nova estrutura");
+}
+
+export async function deleteWorkforceAllocationSubwork(
+  client: SupabaseServer,
+  id: string,
+): Promise<void> {
+  const { error } = await client
+    .from("workforce_allocation_subworks")
+    .delete()
+    .eq("id", id);
+  if (error?.code === "23503") {
+    throw new Error(
+      "A sub-obra possui estrutura ou custos; inative-a para preservar os dados.",
+    );
+  }
+  if (error?.code === "P0001") throw new Error(error.message);
+  assertOk(error, "Não foi possível excluir a sub-obra da nova estrutura");
 }
 
 export async function getWorkforceAllocationRoles(

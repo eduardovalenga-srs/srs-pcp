@@ -26,6 +26,7 @@ import {
   updateEmployeeAllocationNodeAction,
 } from "@/lib/actions/employee-allocation.actions";
 import { Button } from "@/components/ui/button";
+import { Combobox, type ComboboxOption } from "@/components/shared/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -653,6 +654,9 @@ export function EmployeeAllocationTree({
         (employee.status === "ATIVO" || employee.id === selectedEmployeeId),
       )
     : [];
+  const assignableEmployeeOptions = dialog?.kind === "assign"
+    ? allocationEmployeeComboboxOptions(assignableEmployees, dialog.position.id)
+    : [];
   const dialogNodeType = dialog?.kind === "create-client"
     ? "CLIENT"
     : dialog?.kind === "create"
@@ -870,35 +874,25 @@ export function EmployeeAllocationTree({
               </DialogFooter>
             </form>
           ) : dialog?.kind === "assign" ? (
-            <form onSubmit={(event) => void submitAssignment(event)} className="space-y-4">
+            <form onSubmit={(event) => void submitAssignment(event)} className="min-w-0 space-y-4">
               <DialogHeader>
                 <DialogTitle>{employeeByPosition.has(dialog.position.id) ? "Transferir funcionário" : "Alocar funcionário"}</DialogTitle>
                 <DialogDescription>
                   Posição: {dialog.position.name}. São exibidos funcionários ativos de todas as empresas.
                 </DialogDescription>
               </DialogHeader>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="allocation-employee">Funcionário</Label>
-                <select
+                <Combobox
                   id="allocation-employee"
-                  value={selectedEmployeeId}
-                  onChange={(event) => setSelectedEmployeeId(event.target.value)}
+                  label="Funcionário"
+                  placeholder="Selecione um funcionário"
+                  options={assignableEmployeeOptions}
+                  value={selectedEmployeeId || null}
+                  onChange={setSelectedEmployeeId}
                   disabled={pending}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  required
-                >
-                  <option value="">Selecione um funcionário</option>
-                  {assignableEmployees
-                    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
-                    .map((employee) => (
-                      <option key={employee.id} value={employee.id}>
-                        {employee.name} — matrícula {employee.registration}
-                        {employee.allocation_position_id && employee.allocation_position_id !== dialog.position.id
-                          ? " (já alocado; será transferido)"
-                          : ""}
-                      </option>
-                    ))}
-                </select>
+                  emptyMessage="Nenhum funcionário encontrado."
+                />
               </div>
               {formError ? <p role="alert" className="text-sm text-destructive">{formError}</p> : null}
               <DialogFooter>
@@ -913,4 +907,26 @@ export function EmployeeAllocationTree({
       </Dialog>
     </section>
   );
+}
+
+/**
+ * Opções do seletor de funcionário da alocação. O nome fica no rótulo (o
+ * combobox trunca o texto exibido) e a marcação de transferência vira badge,
+ * para que nomes longos não alarguem o diálogo.
+ */
+export function allocationEmployeeComboboxOptions(
+  employees: readonly AllocationEmployee[],
+  positionId: string,
+): ComboboxOption[] {
+  return employees
+    .slice()
+    .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"))
+    .map((employee) => ({
+      value: employee.id,
+      label: `${employee.name} — matrícula ${employee.registration}`,
+      badge:
+        employee.allocation_position_id && employee.allocation_position_id !== positionId
+          ? "Em outra posição"
+          : undefined,
+    }));
 }

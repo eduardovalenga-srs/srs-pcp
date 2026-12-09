@@ -9,6 +9,15 @@ const DialogTrigger = DialogPrimitive.Trigger;
 const DialogPortal = DialogPrimitive.Portal;
 const DialogClose = DialogPrimitive.Close;
 
+/**
+ * Classes base do conteúdo do diálogo. `grid-cols-1` (minmax(0, 1fr)) trava a
+ * única coluna na largura do diálogo: sem isso, um texto longo (ex.: nome de
+ * funcionário) alarga a coluna implícita e empurra o rodapé para fora,
+ * escondendo botões e gerando rolagem horizontal.
+ */
+export const dialogContentClassName =
+  "fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg grid-cols-1 -translate-x-1/2 -translate-y-1/2 gap-4 border bg-card p-5 shadow-lg sm:rounded-lg";
+
 function DialogOverlay({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
@@ -27,10 +36,7 @@ function DialogContent({
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
-        className={cn(
-          "fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 border bg-card p-5 shadow-lg sm:rounded-lg",
-          className,
-        )}
+        className={cn(dialogContentClassName, className)}
         {...props}
       >
         {children}

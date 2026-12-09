@@ -19,6 +19,8 @@ vi.mock("@/lib/actions/workforce-allocation.actions", () => ({
   createWorkforceShiftAction: vi.fn(),
   createWorkforceWorkCenterAction: vi.fn(),
   deleteWorkforceNodeAction: vi.fn(),
+  deleteWorkforceSubworkAction: vi.fn(),
+  deleteWorkforceWorkAction: vi.fn(),
   endWorkforceAllocationAction: vi.fn(),
   registerWorkforceExceptionAction: vi.fn(),
   setWorkforceNodeActiveAction: vi.fn(),
@@ -84,7 +86,7 @@ const area: WorkforceAllocationNode = {
   updated_by: null,
 };
 
-function renderBoard() {
+function renderBoard(overrides: Partial<Parameters<typeof WorkforceAllocationBoard>[0]> = {}) {
   return renderToStaticMarkup(
     createElement(WorkforceAllocationBoard, {
       legacyNodes: [],
@@ -103,6 +105,7 @@ function renderBoard() {
       canDelete: false,
       canAssign: false,
       canManageExceptions: false,
+      ...overrides,
     }),
   );
 }
@@ -126,6 +129,20 @@ describe("WorkforceAllocationBoard — nova estrutura recolhida", () => {
     expect(html).not.toContain("Nenhuma sub-obra cadastrada.");
     expect(html).not.toContain("Nenhuma área cadastrada nesta sub-obra.");
     expect(html).not.toContain("Adicionar área");
+  });
+});
+
+describe("exclusão de obra na nova estrutura", () => {
+  it("mostra o botão de excluir quando o usuário gerencia obras", () => {
+    const html = renderBoard({ canManageWorks: true });
+
+    expect(html).toContain('aria-label="Excluir obra Obra Alpha"');
+  });
+
+  it("oculta o botão de excluir sem permissão de gerenciar obras", () => {
+    const html = renderBoard();
+
+    expect(html).not.toContain('aria-label="Excluir obra Obra Alpha"');
   });
 });
 

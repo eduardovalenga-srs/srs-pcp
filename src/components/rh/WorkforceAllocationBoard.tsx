@@ -28,6 +28,8 @@ import {
   createWorkforceShiftAction,
   createWorkforceWorkCenterAction,
   deleteWorkforceNodeAction,
+  deleteWorkforceSubworkAction,
+  deleteWorkforceWorkAction,
   endWorkforceAllocationAction,
   registerWorkforceExceptionAction,
   setWorkforceNodeActiveAction,
@@ -493,6 +495,66 @@ export function WorkforceAllocationBoard({
       }
       toast.success(result.message);
       router.refresh();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function deleteWork(work: WorkforceAllocationWork) {
+    if (pending) return;
+    const subworkCount = subworks.filter((subwork) => subwork.work_id === work.id).length;
+    const impact = subworkCount > 0
+      ? ` A obra possui ${subworkCount} sub-obra(s); remova-as antes de excluí-la.`
+      : "";
+    if (
+      !window.confirm(
+        `Excluir a obra "${work.name}" permanentemente? Obras com sub-obras, cargos ou histórico não podem ser excluídas — nesse caso, inative-a.${impact}`,
+      )
+    ) {
+      return;
+    }
+
+    setPending(true);
+    try {
+      const result = await deleteWorkforceWorkAction({ id: work.id });
+      if (!result.success) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.message);
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível excluir a obra.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function deleteSubwork(subwork: WorkforceAllocationSubwork) {
+    if (pending) return;
+    const areaCount = (areasBySubwork.get(subwork.id) ?? []).length;
+    const impact = areaCount > 0
+      ? ` A sub-obra possui ${areaCount} área(s) e estrutura abaixo; remova-as antes de excluí-la.`
+      : "";
+    if (
+      !window.confirm(
+        `Excluir a sub-obra "${subwork.name}" permanentemente? Sub-obras com estrutura ou custos não podem ser excluídas — nesse caso, inative-a.${impact}`,
+      )
+    ) {
+      return;
+    }
+
+    setPending(true);
+    try {
+      const result = await deleteWorkforceSubworkAction({ id: subwork.id });
+      if (!result.success) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.message);
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível excluir a sub-obra.");
     } finally {
       setPending(false);
     }
@@ -1109,6 +1171,18 @@ export function WorkforceAllocationBoard({
                       >
                         {work.active ? "Inativar" : "Reativar"}
                       </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 text-destructive hover:text-destructive"
+                        onClick={() => void deleteWork(work)}
+                        disabled={pending}
+                        aria-label={`Excluir obra ${work.name}`}
+                        title="Excluir obra sem sub-obras, cargos ou histórico"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden />
+                      </Button>
                     </>
                   ) : null}
                   {canCreateSubworks && work.active ? (
@@ -1189,6 +1263,18 @@ export function WorkforceAllocationBoard({
                                     disabled={pending}
                                   >
                                     {subwork.active ? "Inativar" : "Reativar"}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-8 w-8 text-destructive hover:text-destructive"
+                                    onClick={() => void deleteSubwork(subwork)}
+                                    disabled={pending}
+                                    aria-label={`Excluir sub-obra ${subwork.name}`}
+                                    title="Excluir sub-obra sem estrutura ou custos"
+                                  >
+                                    <Trash2 className="h-4 w-4" aria-hidden />
                                   </Button>
                                 </>
                               ) : null}
