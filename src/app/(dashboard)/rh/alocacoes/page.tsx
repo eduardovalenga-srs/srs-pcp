@@ -6,7 +6,7 @@ import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { Header } from "@/components/layout/Header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getEmployees } from "@/lib/repositories/employees.repository";
+import { getAllocationEmployees } from "@/lib/repositories/employees.repository";
 import { getEmployeeAllocationNodes } from "@/lib/repositories/employee-allocation.repository";
 import {
   getActiveWorkforceAllocationLinks,
@@ -24,7 +24,6 @@ import { hasPermission, isExternalAccess } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import type {
-  EmployeeRow,
   EmployeeAllocationNodeRow,
   WorkforceAllocationExceptionRow,
   WorkforceAllocationLinkRow,
@@ -34,6 +33,7 @@ import type {
   WorkforceAllocationWorkRow,
 } from "@/lib/types/database";
 import type { EmployeeAllocationKind } from "@/lib/types/employee-allocation";
+import type { EmployeeAllocationRow } from "@/lib/types/employee";
 import type {
   WorkforceAllocationNodeType,
   WorkforceBoardEmployee,
@@ -67,7 +67,7 @@ export default async function EmployeeAllocationsPage() {
   }
 
   let nodes: EmployeeAllocationNodeRow[] = [];
-  let employeeRows: EmployeeRow[] = [];
+  let employeeRows: EmployeeAllocationRow[] = [];
   let workforceNodes: WorkforceAllocationNodeRow[] = [];
   let workforceLinks: WorkforceAllocationLinkRow[] = [];
   let workforceExceptions: WorkforceAllocationExceptionRow[] = [];
@@ -108,7 +108,7 @@ export default async function EmployeeAllocationsPage() {
       workforceSubworks,
     ] = await Promise.all([
       getEmployeeAllocationNodes(client),
-      getEmployees(client),
+      getAllocationEmployees(client),
       getWorkforceAllocationNodes(client),
       getActiveWorkforceAllocationLinks(client),
       getWorkforceAllocationExceptions(client),

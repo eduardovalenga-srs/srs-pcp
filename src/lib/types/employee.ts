@@ -16,6 +16,12 @@ export type EmployeeCompany = {
   name: string;
 };
 
+/** Campos de funcionário necessários às árvores e seletores de alocação. */
+export type EmployeeAllocationRow = Pick<
+  EmployeeRow,
+  "id" | "registration" | "name" | "dismissal_date" | "status" | "allocation_position_id"
+>;
+
 export const EMPLOYEE_COMPANIES: EmployeeCompany[] = [
   { code: "752", name: "SRS DESENVOLVIMENTO LTDA" },
   { code: "750", name: "SRS PROJETOS E DESENVOLVIMENTOS LTDA" },

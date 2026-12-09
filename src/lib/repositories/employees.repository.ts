@@ -2,13 +2,18 @@ import { randomUUID } from "node:crypto";
 
 import type { SupabaseServer } from "@/lib/supabase/types";
 import type { EmployeeDismissalPlanRow, EmployeeRow } from "@/lib/types/database";
-import type { EmployeeDismissalPlanSummary } from "@/lib/types/employee";
+import type {
+  EmployeeAllocationRow,
+  EmployeeDismissalPlanSummary,
+} from "@/lib/types/employee";
 import type { SaveEmployeeOutput } from "@/lib/validators/employee.schema";
 import { assertOk } from "@/lib/utils/supabase-result";
 import { generateEmployeeRegistration } from "@/lib/utils/employee-registration";
 
 const EMPLOYEE_COLUMNS =
   "id, company_code, company_name, registration, name, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, allocation_position_id, created_at, updated_at, created_by, updated_by";
+const ALLOCATION_EMPLOYEE_COLUMNS =
+  "id, registration, name, dismissal_date, status, allocation_position_id";
 
 const EMPLOYEE_PAGE_SIZE = 1000;
 const SAVE_EMPLOYEE_ERROR = "Não foi possível salvar o funcionário";
@@ -24,34 +29,63 @@ function isRegistrationCollision(error: { code?: string | null; message: string 
 }
 
 /**
- * Carrega todos os funcionários, percorrendo as páginas do PostgREST.
- * A folha atual tem mais de 1.000 registros; um `range(0, 999)` fixo
- * esconderia parte do cadastro na lista e na árvore de alocações.
+ * Lê todas as páginas sem COUNT exato: contar o conjunto completo em cada
+ * range torna o custo da consulta proporcional ao cadastro, mesmo para buscar
+ * apenas a primeira página. Continuar até uma página vazia também respeita
+ * projetos cujo limite PostgREST seja menor que EMPLOYEE_PAGE_SIZE.
  */
-export async function getEmployees(client: SupabaseServer): Promise<EmployeeRow[]> {
-  const employees: EmployeeRow[] = [];
+async function getAllEmployeePages<T>(
+  client: SupabaseServer,
+  columns: string,
+  context: string,
+): Promise<T[]> {
+  const employees: T[] = [];
   let from = 0;
-  let total = Number.POSITIVE_INFINITY;
 
-  while (from < total) {
-    const { data, error, count } = await client
+  while (true) {
+    const { data, error } = await client
       .from("employees")
-      .select(EMPLOYEE_COLUMNS, { count: "exact" })
+      .select(columns)
       .order("name", { ascending: true })
       // Desempate estável entre páginas quando há nomes repetidos.
       .order("id", { ascending: true })
       .range(from, from + EMPLOYEE_PAGE_SIZE - 1);
 
-    assertOk(error, "Não foi possível carregar os funcionários");
-    const page = (data ?? []) as unknown as EmployeeRow[];
+    assertOk(error, context);
+    const page = (data ?? []) as unknown as T[];
     employees.push(...page);
-    from += page.length;
 
-    if (typeof count === "number") total = count;
     if (page.length === 0) break;
+    from += page.length;
   }
 
   return employees;
+}
+
+/**
+ * Carrega todos os funcionários para a lista, exportações e árvore legada.
+ * A folha atual tem mais de 1.000 registros; um range fixo esconderia dados.
+ */
+export async function getEmployees(client: SupabaseServer): Promise<EmployeeRow[]> {
+  return getAllEmployeePages<EmployeeRow>(
+    client,
+    EMPLOYEE_COLUMNS,
+    "Não foi possível carregar os funcionários",
+  );
+}
+
+/**
+ * Projeção mínima usada na tela de alocações, que não precisa dos dados
+ * cadastrais completos para montar as duas árvores e os seletores.
+ */
+export async function getAllocationEmployees(
+  client: SupabaseServer,
+): Promise<EmployeeAllocationRow[]> {
+  return getAllEmployeePages<EmployeeAllocationRow>(
+    client,
+    ALLOCATION_EMPLOYEE_COLUMNS,
+    "Não foi possível carregar os funcionários para alocação",
+  );
 }
 
 export async function getEmployeeById(
