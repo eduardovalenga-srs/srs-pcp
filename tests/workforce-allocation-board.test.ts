@@ -1,0 +1,170 @@
+import { describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { filterComboboxOptions } from "@/components/shared/combobox";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("@/lib/actions/workforce-allocation.actions", () => ({
+  createWorkforceSubworkAction: vi.fn(),
+  createWorkforceWorkAction: vi.fn(),
+  createWorkforceAreaAction: vi.fn(),
+  createWorkforcePositionAction: vi.fn(),
+  createWorkforceShiftAction: vi.fn(),
+  createWorkforceWorkCenterAction: vi.fn(),
+  deleteWorkforceNodeAction: vi.fn(),
+  endWorkforceAllocationAction: vi.fn(),
+  registerWorkforceExceptionAction: vi.fn(),
+  setWorkforceNodeActiveAction: vi.fn(),
+  setWorkforceSubworkActiveAction: vi.fn(),
+  setWorkforceWorkActiveAction: vi.fn(),
+  transferEmployeeWorkforceAllocationAction: vi.fn(),
+  updateWorkforceSubworkAction: vi.fn(),
+  updateWorkforceWorkAction: vi.fn(),
+  updateWorkforceNodeAction: vi.fn(),
+}));
+
+import {
+  WorkforceAllocationBoard,
+  workforceEmployeeComboboxOptions,
+} from "@/components/rh/WorkforceAllocationBoard";
+import type { EmployeeAllocationNodeRow } from "@/lib/types/database";
+import type {
+  WorkforceAllocationNode,
+  WorkforceAllocationSubwork,
+  WorkforceAllocationWork,
+  WorkforceBoardEmployee,
+} from "@/lib/types/workforce-allocation";
+
+const timestamp = "2026-01-01T00:00:00Z";
+
+const work: WorkforceAllocationWork = {
+  id: "work-1",
+  name: "Obra Alpha",
+  active: true,
+  sort_order: 0,
+  created_at: timestamp,
+  updated_at: timestamp,
+  created_by: null,
+  updated_by: null,
+};
+
+const subwork: WorkforceAllocationSubwork = {
+  ...work,
+  id: "subwork-1",
+  work_id: work.id,
+  name: "Subobra Beta",
+};
+
+const area: WorkforceAllocationNode = {
+  id: "area-1",
+  node_type: "AREA",
+  parent_id: null,
+  work_id: work.id,
+  subwork_id: subwork.id,
+  client_id: null,
+  location_id: null,
+  name: "Área Gama",
+  leader: null,
+  supervisor: null,
+  role_id: null,
+  workforce_role_id: null,
+  active: true,
+  sort_order: 0,
+  created_at: timestamp,
+  updated_at: timestamp,
+  created_by: null,
+  updated_by: null,
+};
+
+function renderBoard() {
+  return renderToStaticMarkup(
+    createElement(WorkforceAllocationBoard, {
+      legacyNodes: [],
+      works: [work],
+      subworks: [subwork],
+      nodes: [area],
+      employees: [],
+      roleOptions: [],
+      exceptions: [],
+      canCreate: { AREA: false, SHIFT: false, WORK_CENTER: false, POSITION: false },
+      canManageWorks: false,
+      canCreateSubworks: false,
+      canManageSubworks: false,
+      canEdit: false,
+      canDeactivate: false,
+      canDelete: false,
+      canAssign: false,
+      canManageExceptions: false,
+    }),
+  );
+}
+
+describe("WorkforceAllocationBoard — nova estrutura recolhida", () => {
+  it("mostra somente as obras na abertura da aba", () => {
+    const html = renderBoard();
+
+    expect(html).toContain("Obra Alpha");
+    expect(html).toContain("1 sub-obra(s)");
+    expect(html).toContain('aria-label="Expandir obra Obra Alpha"');
+    expect(html).toContain("Expandir tudo");
+
+    expect(html).not.toContain("Subobra Beta");
+    expect(html).not.toContain("Área Gama");
+  });
+
+  it("não exibe os conteúdos internos nem mensagens de vazio enquanto fechada", () => {
+    const html = renderBoard();
+
+    expect(html).not.toContain("Nenhuma sub-obra cadastrada.");
+    expect(html).not.toContain("Nenhuma área cadastrada nesta sub-obra.");
+    expect(html).not.toContain("Adicionar área");
+  });
+});
+
+describe("busca de funcionário para alocação", () => {
+  it("filtra por nome sem diferenciar acentos, matrícula e alocação atual", () => {
+    const employees: WorkforceBoardEmployee[] = [
+      {
+        id: "employee-1",
+        name: "João da Silva",
+        registration: "002",
+        legacyPositionId: null,
+        workforcePositionId: null,
+        workforceStartedAt: null,
+      },
+      {
+        id: "employee-2",
+        name: "Ana Souza",
+        registration: "001",
+        legacyPositionId: null,
+        workforcePositionId: null,
+        workforceStartedAt: null,
+      },
+    ];
+    const options = workforceEmployeeComboboxOptions(
+      employees,
+      new Map<string, WorkforceAllocationNode>(),
+      new Map<string, EmployeeAllocationNodeRow>(),
+      new Set(),
+    );
+
+    expect(options.map((option) => option.value)).toEqual(["employee-2", "employee-1"]);
+    expect(filterComboboxOptions(options, "joao").map((option) => option.value)).toEqual([
+      "employee-1",
+    ]);
+    expect(filterComboboxOptions(options, "002").map((option) => option.value)).toEqual([
+      "employee-1",
+    ]);
+    expect(filterComboboxOptions(options, "sem alocação").map((option) => option.value)).toEqual([
+      "employee-2",
+      "employee-1",
+    ]);
+  });
+});

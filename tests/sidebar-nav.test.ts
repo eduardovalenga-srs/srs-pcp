@@ -207,6 +207,39 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
     expect(renderSidebar("OPERADOR_F1")).not.toContain('href="/rh/cargos-aprovados"');
   });
 
+  it("agrupa os cadastros dentro do Gerencial, fora da Gestão de Fábrica", () => {
+    const entries = visibleEntries("ADMIN");
+    const factory = entries.find((entry) => entry.type === "group" && entry.id === "fabrica");
+    const gerencial = entries.find((entry) => entry.type === "group" && entry.id === "gerencial");
+
+    expect(
+      factory?.type === "group" &&
+        factory.items.some((item) => item.type === "group" && item.id === "cadastros"),
+    ).toBe(false);
+
+    const cadastros =
+      gerencial?.type === "group"
+        ? gerencial.items.find((item) => item.type === "group" && item.id === "cadastros")
+        : undefined;
+    expect(cadastros?.type).toBe("group");
+    expect(
+      cadastros?.type === "group"
+        ? cadastros.items.flatMap((item) => (item.type === "item" ? [item.href] : []))
+        : [],
+    ).toEqual([
+      "/processos",
+      "/grupos-produtos",
+      "/rh/clientes",
+      "/rh/obras",
+      "/rh/encargos",
+      "/rh/provisoes",
+      "/rh/beneficios",
+      "/rh/outras-despesas",
+      "/rh/funcionarios/importacao",
+      "/rh/funcionarios/remuneracao/importacao",
+    ]);
+  });
+
   it("mantém Vagas dentro do grupo RH, não em Gestão de Fábrica", () => {
     const entries = visibleEntries("GESTOR");
     const factory = entries.find((entry) => entry.type === "group" && entry.id === "fabrica");
@@ -253,12 +286,19 @@ describe("helpers de navegação", () => {
     ]);
 
     const importOnly = visibleEntries("GESTOR", ["rh.employees.import"]);
-    const importRh = importOnly.find((entry) => entry.type === "group" && entry.id === "rh");
+    const gerencial = importOnly.find(
+      (entry) => entry.type === "group" && entry.id === "gerencial",
+    );
+    const cadastros =
+      gerencial?.type === "group"
+        ? gerencial.items.find((item) => item.type === "group" && item.id === "cadastros")
+        : undefined;
     expect(
-      importRh?.type === "group"
-        ? importRh.items.map((item) => item.type === "item" && item.label)
+      cadastros?.type === "group"
+        ? cadastros.items.map((item) => item.type === "item" && item.label)
         : [],
     ).toEqual(["Importar funcionários"]);
+    expect(importOnly.some((entry) => entry.type === "group" && entry.id === "rh")).toBe(false);
   });
 
   it("isItemActive casa a rota exata e subrotas, sem falso positivo de prefixo", () => {
@@ -272,7 +312,8 @@ describe("helpers de navegação", () => {
     const entries = visibleEntries("ADMIN");
 
     expect(activeGroupIds("/gestao-entregas", entries)).toContain("fabrica");
-    expect(activeGroupIds("/processos", entries)).toEqual(["fabrica", "cadastros"]);
+    expect(activeGroupIds("/processos", entries)).toEqual(["gerencial", "cadastros"]);
+    expect(activeGroupIds("/rh/obras", entries)).toEqual(["gerencial", "cadastros"]);
     expect(activeGroupIds("/rh/funcionarios", entries)).toEqual(["rh"]);
     expect(activeGroupIds("/fora-do-menu", entries)).toEqual([]);
   });

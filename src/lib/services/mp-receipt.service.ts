@@ -53,7 +53,14 @@ export async function getMpReceiptEntries(
     id: row.id,
     number: toNumber(row.number) ?? 0,
     entryNumber: row.entry_number ?? "",
+    series: row.series,
     entryDate: row.entry_date,
+    operationNature: row.operation_nature,
+    cfop: row.cfop,
+    ncm: row.ncm,
+    cst: row.cst,
+    cfopReturn: row.cfop_return,
+    cfopBilling: row.cfop_billing,
     userName: row.profiles?.name ?? null,
     orderCode: row.orders?.code ?? null,
     customerName: row.orders?.customer_name ?? null,
@@ -62,6 +69,7 @@ export async function getMpReceiptEntries(
       description: material.material_description,
       unit: material.material_unit,
       quantityKg: toNumber(material.quantity_kg) ?? 0,
+      lineValue: toNumber(material.line_value),
     })),
   }));
 }
@@ -87,7 +95,15 @@ function mapHistoryRow(row: MpReceiptHistoryRow): MpReceiptHistoryEntry {
     id: row.id,
     number: toNumber(row.number) ?? 0,
     entryNumber: row.entry_number ?? "",
+    series: row.series,
     entryDate: row.entry_date,
+    operationNature: row.operation_nature,
+    cfop: row.cfop,
+    ncm: row.ncm,
+    cst: row.cst,
+    cfopReturn: row.cfop_return,
+    cfopBilling: row.cfop_billing,
+    accessKey: row.access_key,
     notes: row.notes,
     createdAt: row.created_at,
     userName: row.profiles?.name ?? null,
@@ -96,11 +112,13 @@ function mapHistoryRow(row: MpReceiptHistoryRow): MpReceiptHistoryEntry {
       description: material.material_description,
       unit: material.material_unit,
       quantityKg: toNumber(material.quantity_kg) ?? 0,
+      lineValue: toNumber(material.line_value),
     })),
     freeItems: (row.mp_receipt_free_items ?? []).map((item) => ({
       description: item.description,
       unit: item.unit,
       quantity: toNumber(item.quantity) ?? 0,
+      lineValue: toNumber(item.line_value),
     })),
   };
 }
@@ -112,12 +130,21 @@ export async function saveMpReceipt(
     orderId: string;
     entryNumber: string;
     entryDate: string | null;
+    series: string | null;
+    operationNature: string | null;
+    cfop: string | null;
+    ncm: string | null;
+    cst: string | null;
+    cfopReturn: string | null;
+    cfopBilling: string | null;
+    accessKey: string | null;
     notes: string | null;
     materials: {
       materialKey: string;
       description: string;
       unit: string;
       quantityKg: number;
+      lineValue: number | null;
     }[];
     freeItems: MpReceiptFreeItem[];
   },
@@ -132,12 +159,21 @@ export async function updateMpReceipt(
   input: {
     entryNumber: string;
     entryDate: string | null;
+    series: string | null;
+    operationNature: string | null;
+    cfop: string | null;
+    ncm: string | null;
+    cst: string | null;
+    cfopReturn: string | null;
+    cfopBilling: string | null;
+    accessKey: string | null;
     notes: string | null;
     materials: {
       materialKey: string;
       description: string;
       unit: string;
       quantityKg: number;
+      lineValue: number | null;
     }[];
     freeItems: MpReceiptFreeItem[];
   },

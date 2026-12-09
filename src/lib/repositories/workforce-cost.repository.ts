@@ -10,10 +10,19 @@ import type {
   WorkforceTaxTableItemRow,
   WorkforceTaxTableRow,
   WorkforceCostSettingsRow,
+  WorkforceAllocationWorkRow,
+  WorkforceAllocationSubworkRow,
+  WorkforceAllocationRoleRow,
+  WorkforceAllocationCostItemRow,
+  WorkforceAllocationTaxAssignmentRow,
+  WorkforceAllocationBenefitAssignmentRow,
+  WorkforceEpiRow,
+  WorkforceRoleEpiRow,
 } from "@/lib/types/database";
 import type {
   WorkforceClientSummary,
   WorkforceCostManagementData,
+  WorkforceDreAssignment,
   WorkforceDreData,
   WorkforceFunctionSummary,
   WorkforceBenefitTableSummary,
@@ -28,6 +37,15 @@ import {
   setEmployeeAllocationNodeActive,
   updateEmployeeAllocationNode,
 } from "@/lib/repositories/employee-allocation.repository";
+import {
+  getActiveWorkforceAllocationAssignments,
+  getWorkforceAllocationCostAssignments,
+  getWorkforceAllocationCostItems,
+  getWorkforceAllocationCostSettings,
+  getWorkforceAllocationRoles,
+  getWorkforceAllocationSubworks,
+  getWorkforceAllocationWorks,
+} from "@/lib/repositories/workforce-allocation.repository";
 import type {
   CreateCostClientInput,
   CreateWorkLocationInput,
@@ -176,6 +194,154 @@ function toFunctionSummaries(
     );
 }
 
+function virtualAllocationNodes(
+  works: readonly WorkforceAllocationWorkRow[],
+  subworks: readonly WorkforceAllocationSubworkRow[],
+): EmployeeAllocationNodeRow[] {
+  const timestamp = new Date(0).toISOString();
+  return [
+    ...works.map((work) => ({
+      id: work.id,
+      company_code: "WORKFORCE",
+      company_name: "Nova estrutura",
+      parent_id: null,
+      node_type: "CLIENT" as const,
+      name: work.name,
+      location_leader: null,
+      location_supervisor: null,
+      role_id: null,
+      active: work.active,
+      sort_order: work.sort_order,
+      created_at: work.created_at || timestamp,
+      updated_at: work.updated_at || timestamp,
+      created_by: work.created_by,
+      updated_by: work.updated_by,
+    })),
+    ...subworks.map((subwork) => ({
+      id: subwork.id,
+      company_code: "WORKFORCE",
+      company_name: "Nova estrutura",
+      parent_id: subwork.work_id,
+      node_type: "LOCATION" as const,
+      name: subwork.name,
+      location_leader: null,
+      location_supervisor: null,
+      role_id: null,
+      active: subwork.active,
+      sort_order: subwork.sort_order,
+      created_at: subwork.created_at || timestamp,
+      updated_at: subwork.updated_at || timestamp,
+      created_by: subwork.created_by,
+      updated_by: subwork.updated_by,
+    })),
+  ];
+}
+
+function allocationRoleAsRecruitmentRole(role: WorkforceAllocationRoleRow): RecruitmentApprovedRoleRow {
+  return {
+    id: role.id,
+    function_id: role.id,
+    client_id: role.work_id,
+    name: role.name,
+    description: role.description,
+    level: role.level,
+    base_salary: role.base_salary,
+    allocation_location_id: role.subwork_id,
+    active: role.active,
+    created_at: role.created_at,
+    updated_at: role.updated_at,
+    created_by: role.created_by,
+    updated_by: role.updated_by,
+  };
+}
+
+function allocationCostItemAsLegacyItem(item: WorkforceAllocationCostItemRow): CostItemRow {
+  return {
+    id: item.id,
+    client_id: item.work_id,
+    location_id: item.subwork_id,
+    role_id: item.role_id,
+    category: item.category,
+    code: item.code,
+    name: item.name,
+    description: item.description,
+    value_type: item.value_type,
+    value: item.value,
+    base_groups: item.base_groups,
+    calc_group: item.calc_group,
+    valid_from: item.valid_from,
+    valid_to: item.valid_to,
+    active: item.active,
+    created_at: item.created_at,
+    updated_at: item.updated_at,
+    created_by: item.created_by,
+    updated_by: item.updated_by,
+  };
+}
+
+function allocationTaxAssignmentsAsLegacy(
+  assignments: readonly WorkforceAllocationTaxAssignmentRow[],
+): WorkforceTaxTableAssignmentRow[] {
+  return assignments.map((assignment) => ({
+    id: assignment.id,
+    client_id: assignment.work_id,
+    location_id: assignment.subwork_id,
+    tax_table_id: assignment.tax_table_id,
+    valid_from: assignment.valid_from,
+    valid_to: assignment.valid_to,
+    updated_at: assignment.updated_at,
+    updated_by: assignment.updated_by,
+  }));
+}
+
+function allocationBenefitAssignmentsAsLegacy(
+  assignments: readonly WorkforceAllocationBenefitAssignmentRow[],
+): WorkforceBenefitTableAssignmentRow[] {
+  return assignments.map((assignment) => ({
+    id: assignment.id,
+    client_id: assignment.work_id,
+    location_id: assignment.subwork_id,
+    benefit_table_id: assignment.benefit_table_id,
+    valid_from: assignment.valid_from,
+    valid_to: assignment.valid_to,
+    updated_at: assignment.updated_at,
+    updated_by: assignment.updated_by,
+  }));
+}
+
+async function loadIndependentWorkforceCostData(client: SupabaseServer) {
+  const [
+    works,
+    subworks,
+    roles,
+    costItems,
+    assignments,
+    settings,
+  ] = await Promise.all([
+    getWorkforceAllocationWorks(client),
+    getWorkforceAllocationSubworks(client),
+    getWorkforceAllocationRoles(client),
+    getWorkforceAllocationCostItems(client),
+    getWorkforceAllocationCostAssignments(client),
+    getWorkforceAllocationCostSettings(client),
+  ]);
+  const mappedSettings = settings.map((setting) => ({
+    client_id: setting.work_id,
+    hours_per_month: setting.hours_per_month,
+    created_at: setting.created_at,
+    updated_at: setting.updated_at,
+    updated_by: setting.updated_by,
+  })) as WorkforceCostSettingsRow[];
+  return {
+    nodes: virtualAllocationNodes(works, subworks),
+    roles: roles.map(allocationRoleAsRecruitmentRole),
+    items: costItems.map(allocationCostItemAsLegacyItem),
+    settings: mappedSettings,
+    taxAssignments: allocationTaxAssignmentsAsLegacy(assignments.taxAssignments),
+    benefitAssignments: allocationBenefitAssignmentsAsLegacy(assignments.benefitAssignments),
+  };
+}
+
 function summarizeTaxTables(
   taxTables: readonly WorkforceTaxTableRow[],
   assignments: readonly WorkforceTaxTableAssignmentRow[],
@@ -230,6 +396,13 @@ function hoursMap(settings: readonly WorkforceCostSettingsRow[]): Record<string,
     result[setting.client_id] = Number(setting.hours_per_month) || 160;
   }
   return result;
+}
+
+/** 140: vínculo ativo da nova estrutura indexado por funcionário. */
+function workforceAssignmentsByEmployee(
+  assignments: readonly (WorkforceDreAssignment & { employeeId: string })[],
+): Map<string, WorkforceDreAssignment> {
+  return new Map(assignments.map((assignment) => [assignment.employeeId, assignment]));
 }
 
 export async function getWorkforceCostManagementData(
@@ -309,6 +482,83 @@ export async function getWorkforceCostManagementData(
   };
 }
 
+export async function getIndependentWorkforceCostManagementData(
+  client: SupabaseServer,
+): Promise<WorkforceCostManagementData> {
+  const [
+    works,
+    subworks,
+    allocationRoles,
+    allocationItems,
+    allocationAssignments,
+    settingsResult,
+    taxTableResult,
+    taxTableItemResult,
+    benefitTableResult,
+  ] = await Promise.all([
+    getWorkforceAllocationWorks(client),
+    getWorkforceAllocationSubworks(client),
+    getWorkforceAllocationRoles(client),
+    getWorkforceAllocationCostItems(client),
+    getWorkforceAllocationCostAssignments(client),
+    client
+      .from("workforce_allocation_cost_settings")
+      .select("work_id, hours_per_month, created_at, updated_at, updated_by"),
+    client.from("workforce_tax_tables").select(TAX_TABLE_COLUMNS).order("name", { ascending: true }),
+    client.from("workforce_tax_table_items").select(TAX_TABLE_ITEM_COLUMNS).order("name", { ascending: true }),
+    client.from("workforce_benefit_tables").select(BENEFIT_TABLE_COLUMNS).order("name", { ascending: true }),
+  ]);
+  assertOk(settingsResult.error, "Não foi possível carregar os parâmetros da nova estrutura");
+  assertOk(taxTableResult.error, "Não foi possível carregar as tabelas tributárias");
+  assertOk(taxTableItemResult.error, "Não foi possível carregar os itens das tabelas tributárias");
+  assertOk(benefitTableResult.error, "Não foi possível carregar as tabelas de benefícios");
+
+  const nodes = virtualAllocationNodes(works, subworks);
+  const roleRows = allocationRoles.map(allocationRoleAsRecruitmentRole);
+  const taxTables = (taxTableResult.data ?? []) as unknown as WorkforceTaxTableRow[];
+  const taxItems = (taxTableItemResult.data ?? []) as unknown as WorkforceTaxTableItemRow[];
+  const benefitTables = (benefitTableResult.data ?? []) as unknown as WorkforceBenefitTableRow[];
+  const taxAssignments = allocationTaxAssignmentsAsLegacy(allocationAssignments.taxAssignments);
+  const benefitAssignments = allocationBenefitAssignmentsAsLegacy(
+    allocationAssignments.benefitAssignments,
+  );
+  const settings = (settingsResult.data ?? []).map((setting) => ({
+    client_id: setting.work_id,
+    hours_per_month: setting.hours_per_month,
+    created_at: setting.created_at,
+    updated_at: setting.updated_at,
+    updated_by: setting.updated_by,
+  })) as WorkforceCostSettingsRow[];
+  const referenceDate = new Date().toISOString().slice(0, 10);
+
+  return {
+    clients: toClientSummaries(nodes),
+    functions: [],
+    roles: toRoleSummaries(roleRows, nodes, []),
+    items: [
+      ...allocationItems.map(allocationCostItemAsLegacyItem),
+      ...resolveEffectiveTaxTableItems({
+        tables: taxTables,
+        items: taxItems,
+        assignments: taxAssignments,
+        referenceDate,
+      }),
+      ...resolveEffectiveBenefitTableItems({
+        tables: benefitTables,
+        assignments: benefitAssignments,
+        referenceDate,
+      }),
+    ],
+    taxTables: summarizeTaxTables(taxTables, taxAssignments, referenceDate),
+    taxTableItems: taxItems,
+    taxAssignments,
+    benefitTables: summarizeBenefitTables(benefitTables, benefitAssignments, referenceDate),
+    benefitAssignments,
+    settings,
+    hoursByClient: hoursMap(settings),
+  };
+}
+
 export async function getWorkforceDreData(client: SupabaseServer): Promise<WorkforceDreData> {
   const [
     nodes,
@@ -322,13 +572,14 @@ export async function getWorkforceDreData(client: SupabaseServer): Promise<Workf
     taxAssignmentResult,
     benefitTableResult,
     benefitAssignmentResult,
+    workforceAssignments,
+    independentCostData,
   ] = await Promise.all([
     getEmployeeAllocationNodes(client),
     client
       .from("employees")
       .select("id, name, allocation_position_id")
       .eq("status", "ATIVO")
-      .not("allocation_position_id", "is", null)
       .order("name", { ascending: true }),
     client.from("recruitment_functions").select(FUNCTION_COLUMNS).order("name", { ascending: true }),
     client.from("recruitment_approved_roles").select(ROLE_COLUMNS).order("name", { ascending: true }),
@@ -339,6 +590,8 @@ export async function getWorkforceDreData(client: SupabaseServer): Promise<Workf
     client.from("workforce_tax_table_assignments").select(TAX_ASSIGNMENT_COLUMNS),
     client.from("workforce_benefit_tables").select(BENEFIT_TABLE_COLUMNS),
     client.from("workforce_benefit_table_assignments").select(BENEFIT_ASSIGNMENT_COLUMNS),
+    getActiveWorkforceAllocationAssignments(client),
+    loadIndependentWorkforceCostData(client),
   ]);
   assertOk(employeeResult.error, "Não foi possível carregar os funcionários alocados");
   assertOk(functionResult.error, "Não foi possível carregar as funções");
@@ -351,24 +604,41 @@ export async function getWorkforceDreData(client: SupabaseServer): Promise<Workf
   assertOk(benefitTableResult.error, "Não foi possível carregar as tabelas de benefícios");
   assertOk(benefitAssignmentResult.error, "Não foi possível carregar os vínculos de benefícios das obras");
 
-  const settings = (settingResult.data ?? []) as unknown as WorkforceCostSettingsRow[];
+  const settings = [
+    ...((settingResult.data ?? []) as unknown as WorkforceCostSettingsRow[]),
+    ...independentCostData.settings,
+  ];
   const functions = (functionResult.data ?? []) as unknown as RecruitmentFunctionRow[];
   const taxTables = (taxTableResult.data ?? []) as unknown as WorkforceTaxTableRow[];
   const taxTableItems = (taxTableItemResult.data ?? []) as unknown as WorkforceTaxTableItemRow[];
-  const taxAssignments = (taxAssignmentResult.data ?? []) as unknown as WorkforceTaxTableAssignmentRow[];
+  const taxAssignments = [
+    ...((taxAssignmentResult.data ?? []) as unknown as WorkforceTaxTableAssignmentRow[]),
+    ...independentCostData.taxAssignments,
+  ];
   const benefitTables = (benefitTableResult.data ?? []) as unknown as WorkforceBenefitTableRow[];
-  const benefitAssignments = (benefitAssignmentResult.data ?? []) as unknown as WorkforceBenefitTableAssignmentRow[];
-  const legacyCostItems = (itemResult.data ?? []) as unknown as CostItemRow[];
+  const benefitAssignments = [
+    ...((benefitAssignmentResult.data ?? []) as unknown as WorkforceBenefitTableAssignmentRow[]),
+    ...independentCostData.benefitAssignments,
+  ];
+  const legacyCostItems = [
+    ...((itemResult.data ?? []) as unknown as CostItemRow[]),
+    ...independentCostData.items,
+  ];
+  const assignmentsByEmployee = workforceAssignmentsByEmployee(workforceAssignments);
   return {
-    nodes,
+    nodes: [...nodes, ...independentCostData.nodes],
     employees: (employeeResult.data ?? []).map((employee) => ({
       id: employee.id,
       name: employee.name,
       allocation_position_id: employee.allocation_position_id,
+      workforce_assignment: assignmentsByEmployee.get(employee.id) ?? null,
     })),
     roles: toRoleSummaries(
-      (roleResult.data ?? []) as unknown as RecruitmentApprovedRoleRow[],
-      nodes,
+      [
+        ...((roleResult.data ?? []) as unknown as RecruitmentApprovedRoleRow[]),
+        ...independentCostData.roles,
+      ],
+      [...nodes, ...independentCostData.nodes],
       functions,
     ),
     items: [
@@ -405,6 +675,10 @@ export async function getWorkforceCostDreData(
     taxAssignmentResult,
     benefitTableResult,
     benefitAssignmentResult,
+    workforceAssignments,
+    independentCostData,
+    epiResult,
+    roleEpiResult,
   ] = await Promise.all([
     getEmployeeAllocationNodes(client),
     client
@@ -418,6 +692,14 @@ export async function getWorkforceCostDreData(
     client.from("workforce_tax_table_assignments").select(TAX_ASSIGNMENT_COLUMNS),
     client.from("workforce_benefit_tables").select(BENEFIT_TABLE_COLUMNS),
     client.from("workforce_benefit_table_assignments").select(BENEFIT_ASSIGNMENT_COLUMNS),
+    getActiveWorkforceAllocationAssignments(client),
+    loadIndependentWorkforceCostData(client),
+    client
+      .from("workforce_epis")
+      .select("id, name, ca, estimated_value, active, created_at, updated_at, created_by, updated_by"),
+    client
+      .from("workforce_role_epis")
+      .select("id, role_id, epi_id, replacement_frequency, created_at, updated_at, created_by, updated_by"),
   ]);
 
   assertOk(employeeResult.error, "Não foi possível carregar os funcionários alocados");
@@ -426,19 +708,31 @@ export async function getWorkforceCostDreData(
   assertOk(taxAssignmentResult.error, "Não foi possível carregar os vínculos tributários");
   assertOk(benefitTableResult.error, "Não foi possível carregar as tabelas de benefícios");
   assertOk(benefitAssignmentResult.error, "Não foi possível carregar os vínculos de benefícios");
+  assertOk(epiResult.error, "Não foi possível carregar o catálogo de EPIs");
+  assertOk(roleEpiResult.error, "Não foi possível carregar os vínculos de EPIs dos cargos");
+  const assignmentsByEmployee = workforceAssignmentsByEmployee(workforceAssignments);
   return {
-    nodes,
+    nodes: [...nodes, ...independentCostData.nodes],
     employees: (employeeResult.data ?? []).map((employee) => ({
       id: employee.id,
       name: employee.name,
       allocation_position_id: employee.allocation_position_id,
+      workforce_assignment: assignmentsByEmployee.get(employee.id) ?? null,
     })),
     remunerations,
     taxTables: (taxTableResult.data ?? []) as unknown as WorkforceTaxTableRow[],
     taxTableItems: (taxTableItemResult.data ?? []) as unknown as WorkforceTaxTableItemRow[],
-    taxAssignments: (taxAssignmentResult.data ?? []) as unknown as WorkforceTaxTableAssignmentRow[],
+    taxAssignments: [
+      ...((taxAssignmentResult.data ?? []) as unknown as WorkforceTaxTableAssignmentRow[]),
+      ...independentCostData.taxAssignments,
+    ],
     benefitTables: (benefitTableResult.data ?? []) as unknown as WorkforceBenefitTableRow[],
-    benefitAssignments: (benefitAssignmentResult.data ?? []) as unknown as WorkforceBenefitTableAssignmentRow[],
+    benefitAssignments: [
+      ...((benefitAssignmentResult.data ?? []) as unknown as WorkforceBenefitTableAssignmentRow[]),
+      ...independentCostData.benefitAssignments,
+    ],
+    epis: (epiResult.data ?? []) as unknown as WorkforceEpiRow[],
+    roleEpis: (roleEpiResult.data ?? []) as unknown as WorkforceRoleEpiRow[],
   };
 }
 
@@ -665,6 +959,96 @@ export async function saveCostItem(
   assertOk(error, "Não foi possível cadastrar o componente de custo");
   if (!data) throw new Error("O componente de custo não foi retornado após o cadastro.");
   return data.id;
+}
+
+export async function saveWorkforceAllocationCostItem(
+  client: SupabaseServer,
+  input: SaveCostItemOutput,
+  userId: string,
+): Promise<string> {
+  const { data: subwork, error: subworkError } = await client
+    .from("workforce_allocation_subworks")
+    .select("id, work_id, active")
+    .eq("id", input.locationId)
+    .maybeSingle();
+  assertOk(subworkError, "Não foi possível validar a sub-obra da nova estrutura");
+  if (!subwork || !subwork.active) throw new Error("Selecione uma sub-obra ativa da nova estrutura.");
+  if (input.roleId) {
+    const { data: role, error: roleError } = await client
+      .from("workforce_allocation_roles")
+      .select("id, work_id")
+      .eq("id", input.roleId)
+      .maybeSingle();
+    assertOk(roleError, "Não foi possível validar o cargo do custo");
+    if (!role || role.work_id !== subwork.work_id) {
+      throw new Error("O cargo do custo pertence a outra obra.");
+    }
+  }
+  const values = {
+    work_id: subwork.work_id,
+    subwork_id: input.locationId,
+    role_id: input.roleId ?? null,
+    category: input.category,
+    code: input.code.trim(),
+    name: input.name,
+    description: input.description || null,
+    value_type: input.valueType,
+    value: input.value,
+    base_groups: input.baseGroups ?? [],
+    calc_group: input.calcGroup ?? null,
+    valid_from: input.validFrom,
+    valid_to: input.validTo || null,
+    active: input.active ?? true,
+    updated_by: userId,
+  };
+  if (input.id) {
+    const { error } = await client
+      .from("workforce_allocation_cost_items")
+      .update(values)
+      .eq("id", input.id)
+      .select("id")
+      .single();
+    if (error?.code === "23505") throw new Error("Já existe um custo com esse código para a sub-obra/cargo.");
+    assertOk(error, "Não foi possível salvar o custo da nova estrutura");
+    return input.id;
+  }
+  const { data, error } = await client
+    .from("workforce_allocation_cost_items")
+    .insert({ ...values, created_by: userId })
+    .select("id")
+    .single();
+  if (error?.code === "23505") throw new Error("Já existe um custo com esse código para a sub-obra/cargo.");
+  assertOk(error, "Não foi possível cadastrar o custo da nova estrutura");
+  if (!data) throw new Error("O custo não foi retornado após o cadastro.");
+  return data.id;
+}
+
+export async function setWorkforceAllocationCostItemActive(
+  client: SupabaseServer,
+  id: string,
+  active: boolean,
+  userId: string,
+): Promise<void> {
+  const { error } = await client
+    .from("workforce_allocation_cost_items")
+    .update({ active, updated_by: userId })
+    .eq("id", id)
+    .select("id")
+    .single();
+  assertOk(error, "Não foi possível atualizar o custo da nova estrutura");
+}
+
+export async function deleteWorkforceAllocationCostItem(
+  client: SupabaseServer,
+  id: string,
+): Promise<void> {
+  const { error } = await client
+    .from("workforce_allocation_cost_items")
+    .delete()
+    .eq("id", id)
+    .select("id")
+    .single();
+  assertOk(error, "Não foi possível excluir o custo da nova estrutura");
 }
 
 export async function setCostItemActive(

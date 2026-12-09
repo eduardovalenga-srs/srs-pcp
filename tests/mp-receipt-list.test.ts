@@ -25,7 +25,14 @@ const entries: MpReceiptListEntry[] = [
     id: "receipt-1",
     number: 12,
     entryNumber: "NF-123",
+    series: "1",
     entryDate: "2026-11-12",
+    operationNature: "Retorno de industrialização",
+    cfop: "1902",
+    ncm: "73089010",
+    cst: "050",
+    cfopReturn: "5902",
+    cfopBilling: "5124",
     userName: "Maria",
     orderCode: "OF-100",
     customerName: "Cliente A",
@@ -35,12 +42,14 @@ const entries: MpReceiptListEntry[] = [
         description: "TUBO",
         unit: "KG",
         quantityKg: 12.5,
+        lineValue: 150,
       },
       {
         materialKey: "CHAPA::KG",
         description: "CHAPA",
         unit: "KG",
         quantityKg: 4,
+        lineValue: null,
       },
     ],
   },
@@ -48,7 +57,14 @@ const entries: MpReceiptListEntry[] = [
     id: "receipt-2",
     number: 11,
     entryNumber: "",
+    series: null,
     entryDate: null,
+    operationNature: null,
+    cfop: null,
+    ncm: null,
+    cst: null,
+    cfopReturn: null,
+    cfopBilling: null,
     userName: null,
     orderCode: null,
     customerName: null,
@@ -68,12 +84,18 @@ describe("lista geral de recebimentos de MP", () => {
     expect(markup).toContain("Data");
     expect(markup).toContain("Usuário");
     expect(markup).toContain("Matérias-primas (kg)");
+    expect(markup).toContain("Série NF");
+    expect(markup).toContain("Natureza da Operação");
+    expect(markup).toContain("CFOP Retorno");
+    expect(markup).toContain("CFOP de Cobrança");
+    expect(markup).not.toContain("Chave de acesso da NFe");
     expect(markup).toContain("NF-123");
     expect(markup).toContain("OF-100");
     expect(markup).toContain("Cliente A");
     expect(markup).toContain("12/11/2026");
     expect(markup).toContain("Maria");
     expect(markup).toContain("TUBO: 12,5 kg");
+    expect(markup).toContain("R$ 150,00");
     expect(markup).toContain("CHAPA: 4 kg");
     // Sem número de nota informado, usa o número interno do recebimento.
     expect(markup).toContain(">11</td>");

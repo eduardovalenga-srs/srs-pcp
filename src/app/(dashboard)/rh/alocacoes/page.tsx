@@ -1,11 +1,21 @@
 import { redirect } from "next/navigation";
 
 import { EmployeeAllocationTree } from "@/components/rh/EmployeeAllocationTree";
+import { WorkforceAllocationBoard } from "@/components/rh/WorkforceAllocationBoard";
 import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { Header } from "@/components/layout/Header";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getEmployees } from "@/lib/repositories/employees.repository";
 import { getEmployeeAllocationNodes } from "@/lib/repositories/employee-allocation.repository";
+import {
+  getActiveWorkforceAllocationLinks,
+  getWorkforceAllocationExceptions,
+  getWorkforceAllocationNodes,
+  getWorkforceAllocationRoleOptions,
+  getWorkforceAllocationSubworks,
+  getWorkforceAllocationWorks,
+} from "@/lib/repositories/workforce-allocation.repository";
 import {
   getOpenVacancyCountsByPosition,
   getWorkforceCostManagementData,
@@ -13,8 +23,21 @@ import {
 import { hasPermission, isExternalAccess } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import type { EmployeeRow, EmployeeAllocationNodeRow } from "@/lib/types/database";
+import type {
+  EmployeeRow,
+  EmployeeAllocationNodeRow,
+  WorkforceAllocationExceptionRow,
+  WorkforceAllocationLinkRow,
+  WorkforceAllocationNodeRow,
+  WorkforceAllocationRoleOptionRow,
+  WorkforceAllocationSubworkRow,
+  WorkforceAllocationWorkRow,
+} from "@/lib/types/database";
 import type { EmployeeAllocationKind } from "@/lib/types/employee-allocation";
+import type {
+  WorkforceAllocationNodeType,
+  WorkforceBoardEmployee,
+} from "@/lib/types/workforce-allocation";
 import {
   buildAllocationCostSummaries,
   buildRoleCostMap,
@@ -22,6 +45,14 @@ import {
 } from "@/lib/workforce-costs";
 
 export const metadata = { title: "Alocações de funcionários" };
+
+const ACTIVE_VACANCY_STATUSES = [
+  "VAGAS_ABERTAS",
+  "TRIAGEM",
+  "ENTREVISTA",
+  "AGENDAMENTO_ASO",
+  "INTEGRACAO",
+] as const;
 
 export default async function EmployeeAllocationsPage() {
   const user = await getSessionUser();
@@ -37,6 +68,12 @@ export default async function EmployeeAllocationsPage() {
 
   let nodes: EmployeeAllocationNodeRow[] = [];
   let employeeRows: EmployeeRow[] = [];
+  let workforceNodes: WorkforceAllocationNodeRow[] = [];
+  let workforceLinks: WorkforceAllocationLinkRow[] = [];
+  let workforceExceptions: WorkforceAllocationExceptionRow[] = [];
+  let workforceRoles: WorkforceAllocationRoleOptionRow[] = [];
+  let workforceWorks: WorkforceAllocationWorkRow[] = [];
+  let workforceSubworks: WorkforceAllocationSubworkRow[] = [];
   let costByNode: Record<string, AllocationCostSummary> = {};
   let roles: {
     id: string;
@@ -60,9 +97,24 @@ export default async function EmployeeAllocationsPage() {
 
   try {
     const client = await createClient();
-    [nodes, employeeRows] = await Promise.all([
+    [
+      nodes,
+      employeeRows,
+      workforceNodes,
+      workforceLinks,
+      workforceExceptions,
+      workforceRoles,
+      workforceWorks,
+      workforceSubworks,
+    ] = await Promise.all([
       getEmployeeAllocationNodes(client),
       getEmployees(client),
+      getWorkforceAllocationNodes(client),
+      getActiveWorkforceAllocationLinks(client),
+      getWorkforceAllocationExceptions(client),
+      getWorkforceAllocationRoleOptions(client),
+      getWorkforceAllocationWorks(client),
+      getWorkforceAllocationSubworks(client),
     ]);
 
     if (canViewCosts) {
@@ -73,13 +125,7 @@ export default async function EmployeeAllocationsPage() {
           .from("recruitment_vacancies")
           .select("id, allocation_position_id, status, opening_date")
           .not("allocation_position_id", "is", null)
-          .in("status", [
-            "VAGAS_ABERTAS",
-            "TRIAGEM",
-            "ENTREVISTA",
-            "AGENDAMENTO_ASO",
-            "INTEGRACAO",
-          ])
+          .in("status", [...ACTIVE_VACANCY_STATUSES])
           .order("opening_date", { ascending: true }),
       ]);
 
@@ -151,7 +197,7 @@ export default async function EmployeeAllocationsPage() {
       <>
         <Header
           title="Alocações de funcionários"
-          description="Configure obras, sub-obras, turnos, áreas e posições."
+          description="Configure obras, sub-obras, áreas, turnos, centros de trabalho e posições."
         />
         <ErrorState
           title="Não foi possível carregar as alocações"
@@ -169,6 +215,25 @@ export default async function EmployeeAllocationsPage() {
     allocation_position_id: employee.allocation_position_id,
   }));
 
+  const linkByEmployee = new Map(
+    workforceLinks.map((link) => [link.employee_id, link]),
+  );
+  const activeEmployees = employeeRows.filter(
+    (employee) => employee.status === "ATIVO" && employee.dismissal_date === null,
+  );
+
+  const boardEmployees: WorkforceBoardEmployee[] = activeEmployees.map((employee) => {
+    const link = linkByEmployee.get(employee.id);
+    return {
+      id: employee.id,
+      registration: employee.registration,
+      name: employee.name,
+      legacyPositionId: employee.allocation_position_id,
+      workforcePositionId: link?.position_id ?? null,
+      workforceStartedAt: link?.started_at ?? null,
+    };
+  });
+
   const external = isExternalAccess(access);
   const canCreate: Record<EmployeeAllocationKind, boolean> = {
     CLIENT: hasPermission(access, "rh.allocations.create_client"),
@@ -178,30 +243,72 @@ export default async function EmployeeAllocationsPage() {
     POSITION: hasPermission(access, "rh.allocations.create_position"),
   };
 
+  const canCreateWorkforce: Record<WorkforceAllocationNodeType, boolean> = {
+    AREA: hasPermission(access, "rh.allocations.create_area"),
+    SHIFT: hasPermission(access, "rh.allocations.create_shift"),
+    WORK_CENTER: hasPermission(access, "rh.allocations.create_work_center"),
+    POSITION: hasPermission(access, "rh.allocations.create_position"),
+  };
+
   return (
     <>
       <Header
         title="Alocações de funcionários"
         description={
           external
-            ? "Estrutura da operação da sua obra: sub-obras, turnos, áreas e posições."
-            : "Configure obras, sub-obras, turnos, áreas e posições; cada posição comporta um funcionário."
+            ? "Estrutura da operação da sua obra: sub-obras, áreas, turnos, centros de trabalho e posições."
+            : "Monte a nova estrutura e transfira os funcionários; a estrutura anterior segue preservada até o fim da migração."
         }
       />
-      <EmployeeAllocationTree
-        nodes={nodes}
-        employees={employees}
-        canCreateClient={canCreate.CLIENT}
-        canCreate={canCreate}
-        canEdit={hasPermission(access, "rh.allocations.edit")}
-        canDelete={hasPermission(access, "rh.allocations.delete")}
-        canAssign={hasPermission(access, "rh.allocations.assign")}
-        canViewCosts={canViewCosts}
-        canOpenVacancy={hasPermission(access, "rh.recruitment.manage")}
-        costByNode={costByNode}
-        roles={roles}
-        openVacancyIdByPosition={openVacancyIdByPosition}
-      />
+      <Tabs defaultValue="nova" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="nova">Nova estrutura</TabsTrigger>
+          <TabsTrigger value="anterior">Estrutura anterior</TabsTrigger>
+        </TabsList>
+        <TabsContent value="nova">
+          <WorkforceAllocationBoard
+            legacyNodes={nodes}
+            works={workforceWorks}
+            subworks={workforceSubworks}
+            nodes={workforceNodes}
+            employees={boardEmployees}
+            roleOptions={workforceRoles}
+            exceptions={workforceExceptions}
+            canCreate={canCreateWorkforce}
+            canManageWorks={hasPermission(access, "rh.obras.manage")}
+            canCreateSubworks={
+              hasPermission(access, "rh.subobras.manage") ||
+              hasPermission(access, "rh.allocations.create_location")
+            }
+            canManageSubworks={hasPermission(access, "rh.subobras.manage")}
+            canEdit={hasPermission(access, "rh.allocations.edit")}
+            canDeactivate={hasPermission(access, "rh.allocations.deactivate")}
+            canDelete={hasPermission(access, "rh.allocations.delete")}
+            canAssign={
+              hasPermission(access, "rh.allocations.assign") && !external
+            }
+            canManageExceptions={
+              hasPermission(access, "rh.allocations.manage_exceptions") && !external
+            }
+          />
+        </TabsContent>
+        <TabsContent value="anterior">
+          <EmployeeAllocationTree
+            nodes={nodes}
+            employees={employees}
+            canCreateClient={canCreate.CLIENT}
+            canCreate={canCreate}
+            canEdit={hasPermission(access, "rh.allocations.edit")}
+            canDelete={hasPermission(access, "rh.allocations.delete")}
+            canAssign={hasPermission(access, "rh.allocations.assign")}
+            canViewCosts={canViewCosts}
+            canOpenVacancy={hasPermission(access, "rh.recruitment.manage")}
+            costByNode={costByNode}
+            roles={roles}
+            openVacancyIdByPosition={openVacancyIdByPosition}
+          />
+        </TabsContent>
+      </Tabs>
     </>
   );
 }

@@ -135,13 +135,32 @@ async function save(
   orderId: string,
   entryNumber: string,
   entryDate: string,
-  materials: { materialKey: string; description: string; unit: string; quantityKg: number }[],
-  freeItems: { description: string; unit: string; quantity: number }[] = [],
+  materials: {
+    materialKey: string;
+    description: string;
+    unit: string;
+    quantityKg: number;
+    lineValue?: number | null;
+  }[],
+  freeItems: {
+    description: string;
+    unit: string;
+    quantity: number;
+    lineValue?: number | null;
+  }[] = [],
+  header: Record<string, string | null> = {},
 ): Promise<{ id: string; number: number }> {
   const { rows } = await db.query<{ id: string; number: string }>(
     `select (r ->> 'id')::text as id, (r ->> 'number')::bigint as number
-       from (select public.save_mp_receipt($1, $2, $3::date, null, $4::jsonb, $5::jsonb) as r) s`,
-    [orderId, entryNumber, entryDate, JSON.stringify(materials), JSON.stringify(freeItems)],
+       from (select public.save_mp_receipt($1, $2, $3::date, null, $4::jsonb, $5::jsonb, $6::jsonb) as r) s`,
+    [
+      orderId,
+      entryNumber,
+      entryDate,
+      JSON.stringify(materials),
+      JSON.stringify(freeItems),
+      JSON.stringify(header),
+    ],
   );
   return { id: rows[0]?.id as string, number: Number(rows[0]?.number ?? 0) };
 }
@@ -150,12 +169,31 @@ async function update(
   receiptId: string,
   entryNumber: string,
   entryDate: string,
-  materials: { materialKey: string; description: string; unit: string; quantityKg: number }[],
-  freeItems: { description: string; unit: string; quantity: number }[] = [],
+  materials: {
+    materialKey: string;
+    description: string;
+    unit: string;
+    quantityKg: number;
+    lineValue?: number | null;
+  }[],
+  freeItems: {
+    description: string;
+    unit: string;
+    quantity: number;
+    lineValue?: number | null;
+  }[] = [],
+  header: Record<string, string | null> = {},
 ): Promise<void> {
   await db.query(
-    `select public.update_mp_receipt($1, $2, $3::date, null, $4::jsonb, $5::jsonb)`,
-    [receiptId, entryNumber, entryDate, JSON.stringify(materials), JSON.stringify(freeItems)],
+    `select public.update_mp_receipt($1, $2, $3::date, null, $4::jsonb, $5::jsonb, $6::jsonb)`,
+    [
+      receiptId,
+      entryNumber,
+      entryDate,
+      JSON.stringify(materials),
+      JSON.stringify(freeItems),
+      JSON.stringify(header),
+    ],
   );
 }
 
@@ -237,10 +275,43 @@ describe("recebimento de MP por matéria-prima (059)", () => {
         description: "TB33.40X3.38",
         unit: "KG",
         quantityKg: 15,
+        lineValue: 225.5,
       },
-    ]);
+    ], [], {
+      series: "2",
+      operationNature: "Retorno de industrialização",
+      cfop: "1902",
+      ncm: "73089010",
+      cst: "050",
+      cfopReturn: "5902",
+      cfopBilling: "5124",
+      accessKey: "1".repeat(44),
+    });
     receipt1Id = receipt.id;
     expect(receipt.number).toBeGreaterThan(0);
+    const savedMetadata = await db.query<{
+      series: string;
+      operation_nature: string;
+      cfop: string;
+      access_key: string;
+    }>(
+      `select series, operation_nature, cfop, access_key
+         from public.mp_receipts where id = $1`,
+      [receipt.id],
+    );
+    expect(savedMetadata.rows[0]).toMatchObject({
+      series: "2",
+      operation_nature: "Retorno de industrialização",
+      cfop: "1902",
+      access_key: "1".repeat(44),
+    });
+    const savedLine = await db.query<{ line_value: string }>(
+      `select line_value::text as line_value
+         from public.mp_receipt_materials
+        where mp_receipt_id = $1 and material_key = $2`,
+      [receipt.id, MATERIAL_TB33],
+    );
+    expect(savedLine.rows[0]?.line_value).toBe("225.50");
     await asSuperUser(db);
 
     // 15 kg de TB33: cobrem o CH-1 inteiro (10) e 5 kg do CH-2.
@@ -289,9 +360,11 @@ describe("recebimento de MP por matéria-prima (059)", () => {
           description: "CHAPA EDITÁVEL",
           unit: "KG",
           quantityKg: 5,
+          lineValue: 50,
         },
       ],
-      [{ description: "Perfil livre", unit: "UN", quantity: 2 }],
+      [{ description: "Perfil livre", unit: "UN", quantity: 2, lineValue: 8 }],
+      { series: "A", cfop: "1902" },
     );
     await update(
       receipt.id,
@@ -303,9 +376,16 @@ describe("recebimento de MP por matéria-prima (059)", () => {
           description: "CHAPA EDITÁVEL",
           unit: "KG",
           quantityKg: 12,
+          lineValue: 120.5,
         },
       ],
-      [{ description: "Barra livre", unit: "M", quantity: 3 }],
+      [{ description: "Barra livre", unit: "M", quantity: 3, lineValue: 15.75 }],
+      {
+        series: "B",
+        operationNature: "Retorno",
+        cfopReturn: "5902",
+        accessKey: "2".repeat(44),
+      },
     );
     await asSuperUser(db);
 
@@ -313,8 +393,13 @@ describe("recebimento de MP por matéria-prima (059)", () => {
       number: number;
       entry_number: string;
       entry_date: string;
+      series: string;
+      operation_nature: string;
+      cfop_return: string;
+      access_key: string;
     }>(
-      `select number, entry_number, entry_date::text
+      `select number, entry_number, entry_date::text, series, operation_nature,
+              cfop_return, access_key
          from public.mp_receipts where id = $1`,
       [receipt.id],
     );
@@ -322,6 +407,10 @@ describe("recebimento de MP por matéria-prima (059)", () => {
       number: receipt.number,
       entry_number: "NE-EDIT-2",
       entry_date: "2026-11-02",
+      series: "B",
+      operation_nature: "Retorno",
+      cfop_return: "5902",
+      access_key: "2".repeat(44),
     });
     expect(
       (await orderMaterials(orderId)).find((material) => material.materialKey === "CHAPA EDITÁVEL::KG"),
@@ -333,6 +422,17 @@ describe("recebimento de MP por matéria-prima (059)", () => {
       [receipt.id],
     );
     expect(freeItems).toEqual([{ description: "Barra livre", quantity: "3" }]);
+    const savedValues = await db.query<{ material_value: string; free_value: string }>(
+      `select rm.line_value::text as material_value, fi.line_value::text as free_value
+         from public.mp_receipt_materials rm
+         join public.mp_receipt_free_items fi on fi.mp_receipt_id = rm.mp_receipt_id
+        where rm.mp_receipt_id = $1`,
+      [receipt.id],
+    );
+    expect(savedValues.rows[0]).toMatchObject({
+      material_value: "120.50",
+      free_value: "15.75",
+    });
 
     // Mantém este teste independente dos cenários seguintes do arquivo.
     await asUser(db, "authenticated", gestorId);
@@ -626,7 +726,7 @@ describe("material FORA DA OF na nota de entrada (060)", () => {
   it("nota só com item fora da OF é aceita e NÃO mexe no saldo nem no espelho", async () => {
     await asUser(db, "authenticated", gestorId);
     const receipt = await save(orderC, "NE-C1", "2026-11-10", [], [
-      { description: "Chapa 3mm", unit: "KG", quantity: 2.5 },
+      { description: "Chapa 3mm", unit: "KG", quantity: 2.5, lineValue: 35.5 },
     ]);
     receiptOnlyFreeId = receipt.id;
     await asSuperUser(db);
@@ -641,6 +741,12 @@ describe("material FORA DA OF na nota de entrada (060)", () => {
         materialKey: "CHAPA 3MM::KG",
       },
     ]);
+    const freeValue = await db.query<{ line_value: string }>(
+      `select line_value::text as line_value
+         from public.mp_receipt_free_items where mp_receipt_id = $1`,
+      [receipt.id],
+    );
+    expect(freeValue.rows[0]?.line_value).toBe("35.50");
     const { rows } = await db.query<{ total: number }>(
       `select count(*)::int as total from public.mp_receipt_materials where mp_receipt_id = $1`,
       [receipt.id],

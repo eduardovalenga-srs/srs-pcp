@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 import { MATERIAL_UNITS } from "@/lib/constants/materials";
-import { decimalInput, nullableDate, nullableText } from "@/lib/validators/common";
+import {
+  decimalInput,
+  nullableDate,
+  nullableText,
+  optionalDecimalInput,
+} from "@/lib/validators/common";
 import { roundWeight, WEIGHT_DECIMALS } from "@/lib/utils/formatting";
 
 /**
@@ -15,6 +20,8 @@ export const mpReceiptMaterialSchema = z.object({
   unit: z.string().trim().min(1, "Unidade inválida"),
   /** Kg recebidos NESTA nota (> 0 — o total é a soma das notas). */
   quantityKg: decimalInput("Quantidade", { min: 0.01, decimals: WEIGHT_DECIMALS }),
+  /** Valor total desta linha, em reais. */
+  lineValue: optionalDecimalInput("Valor", { min: 0, decimals: 2 }),
 });
 
 /**
@@ -30,6 +37,7 @@ export const mpReceiptFreeItemSchema = z
       .max(200, "Máximo de 200 caracteres"),
     unit: z.enum(MATERIAL_UNITS, { message: "Unidade de medida inválida" }),
     quantity: decimalInput("Quantidade", { min: 0.001 }),
+    lineValue: optionalDecimalInput("Valor", { min: 0, decimals: 2 }),
   })
   .transform((item) =>
     item.unit === "KG" ? { ...item, quantity: roundWeight(item.quantity) } : item,
@@ -58,6 +66,14 @@ export const mpReceiptSchema = z
     entryNumber: z.string().trim().min(1, "Informe o número da nota de entrada"),
     /** Data da nota de entrada (AAAA-MM-DD). */
     entryDate: nullableDate,
+    series: nullableText(20),
+    operationNature: nullableText(100),
+    cfop: nullableText(4),
+    ncm: nullableText(8),
+    cst: nullableText(3),
+    cfopReturn: nullableText(4),
+    cfopBilling: nullableText(4),
+    accessKey: nullableText(44),
     notes: nullableText(1000),
     materials: z
       .array(mpReceiptMaterialSchema)
@@ -75,6 +91,14 @@ export const mpReceiptSchema = z
         code: "custom",
         path: ["materials"],
         message: "Informe ao menos uma matéria-prima (da OF ou fora dela)",
+      });
+    }
+
+    if (receipt.accessKey && !/^\d{44}$/.test(receipt.accessKey)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["accessKey"],
+        message: "A chave de acesso da NFe deve conter 44 dígitos",
       });
     }
 

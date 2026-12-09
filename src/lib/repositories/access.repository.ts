@@ -34,11 +34,18 @@ export interface ClientRootOption {
   name: string;
 }
 
+export interface WorkforceWorkOption {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
 export interface UserAccessSummary {
   accountType: AccountType;
   accessProfileId: string | null;
   permissions: PermissionKey[];
   clientIds: string[];
+  workforceWorkIds: string[];
   companyCodes: string[];
 }
 
@@ -103,6 +110,15 @@ export async function listClientRoots(client: SupabaseServer): Promise<ClientRoo
   return (data ?? []).map((node) => ({ id: node.id, name: node.name }));
 }
 
+export async function listWorkforceWorks(client: SupabaseServer): Promise<WorkforceWorkOption[]> {
+  const { data, error } = await client
+    .from("workforce_allocation_works")
+    .select("id, name, active")
+    .order("name", { ascending: true });
+  assertOk(error, "Não foi possível carregar as obras da nova estrutura");
+  return (data ?? []).map((work) => ({ id: work.id, name: work.name, active: work.active }));
+}
+
 export async function listRecentAccessAudit(
   client: SupabaseServer,
   limit = 25,
@@ -130,12 +146,20 @@ export async function listRecentAccessAudit(
 export async function listUserAccessSummaries(
   client: SupabaseServer,
 ): Promise<Map<string, UserAccessSummary>> {
-  const [profilesResult, profilePermissionsResult, overridesResult, clientsResult, companiesResult] =
+  const [
+    profilesResult,
+    profilePermissionsResult,
+    overridesResult,
+    clientsResult,
+    workforceWorksResult,
+    companiesResult,
+  ] =
     await Promise.all([
       client.from("profiles").select("id, role, account_type, access_profile_id"),
       client.from("access_profile_permissions").select("access_profile_id, permission_key"),
       client.from("user_permission_overrides").select("profile_id, permission_key, allowed"),
       client.from("profile_client_access").select("profile_id, client_node_id"),
+      client.from("profile_workforce_allocation_work_access").select("profile_id, work_id"),
       client.from("profile_company_access").select("profile_id, company_code"),
     ]);
 
@@ -143,6 +167,7 @@ export async function listUserAccessSummaries(
   assertOk(profilePermissionsResult.error, "Não foi possível carregar as permissões");
   assertOk(overridesResult.error, "Não foi possível carregar os ajustes de permissão");
   assertOk(clientsResult.error, "Não foi possível carregar os clientes vinculados");
+  assertOk(workforceWorksResult.error, "Não foi possível carregar as obras da nova estrutura vinculadas");
   assertOk(companiesResult.error, "Não foi possível carregar as empresas vinculadas");
 
   const defaultsByProfile = new Map<string, string[]>();
@@ -164,6 +189,13 @@ export async function listUserAccessSummaries(
     const list = clientsByUser.get(row.profile_id) ?? [];
     list.push(row.client_node_id);
     clientsByUser.set(row.profile_id, list);
+  }
+
+  const workforceWorksByUser = new Map<string, string[]>();
+  for (const row of workforceWorksResult.data ?? []) {
+    const list = workforceWorksByUser.get(row.profile_id) ?? [];
+    list.push(row.work_id);
+    workforceWorksByUser.set(row.profile_id, list);
   }
 
   const companiesByUser = new Map<string, string[]>();
@@ -195,6 +227,7 @@ export async function listUserAccessSummaries(
       accessProfileId: profile.access_profile_id,
       permissions: toPermissionList(effective, accountType),
       clientIds: clientsByUser.get(profile.id) ?? [],
+      workforceWorkIds: workforceWorksByUser.get(profile.id) ?? [],
       companyCodes: companiesByUser.get(profile.id) ?? [],
     });
   }
@@ -245,6 +278,19 @@ export async function saveUserAccessConfig(
     assertOk(clientsError, "Não foi possível validar os clientes selecionados");
     if ((clientNodes ?? []).length !== config.clientIds.length) {
       throw new Error("Selecione somente clientes válidos da raiz da árvore.");
+    }
+  }
+  if (config.workforceWorkIds.length > 0) {
+    const { data: works, error: worksError } = await admin
+      .from("workforce_allocation_works")
+      .select("id")
+      .in("id", config.workforceWorkIds);
+    assertOk(worksError, "Não foi possível validar as obras da nova estrutura");
+    if ((works ?? []).length !== config.workforceWorkIds.length) {
+      throw new Error("Selecione somente obras válidas da nova estrutura.");
+    }
+    if (config.accountType !== "EXTERNAL") {
+      throw new Error("Somente usuários externos recebem escopo de obras da nova estrutura.");
     }
   }
 
@@ -309,6 +355,19 @@ export async function saveUserAccessConfig(
     assertOk(insertClientsError, "Não foi possível salvar os clientes vinculados");
   }
 
+  const { error: clearWorkforceWorksError } = await admin
+    .from("profile_workforce_allocation_work_access")
+    .delete()
+    .eq("profile_id", profileId);
+  assertOk(clearWorkforceWorksError, "Não foi possível limpar as obras vinculadas à nova estrutura");
+
+  if (config.accountType === "EXTERNAL" && config.workforceWorkIds.length > 0) {
+    const { error: insertWorkforceWorksError } = await admin
+      .from("profile_workforce_allocation_work_access")
+      .insert(config.workforceWorkIds.map((workId) => ({ profile_id: profileId, work_id: workId })));
+    assertOk(insertWorkforceWorksError, "Não foi possível salvar as obras vinculadas à nova estrutura");
+  }
+
   const { error: clearCompaniesError } = await admin
     .from("profile_company_access")
     .delete()
@@ -329,6 +388,7 @@ export async function saveUserAccessConfig(
       accountType: config.accountType,
       permissions: config.permissions,
       clientIds: config.clientIds,
+      workforceWorkIds: config.workforceWorkIds,
       companyCodes: config.companyCodes,
   });
 }

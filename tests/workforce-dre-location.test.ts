@@ -162,4 +162,50 @@ describe("DRE por sub-obra", () => {
     expect(dre.totals.employeesWithoutRole).toBe(1);
     expect(dre.totals.monthlyCost).toBe(2400);
   });
+
+  it("lê o vínculo da nova estrutura sem duplicar quem ainda tem posição antiga", () => {
+    const roleCostByRoleId = roleCostMap(30);
+    const dre = buildDre({
+      nodes,
+      employees: [
+        {
+          id: "emp-novo",
+          name: "Funcionário novo",
+          allocation_position_id: null,
+          workforce_assignment: {
+            clientId: "client-1",
+            locationId: "loc-2",
+            areaId: "area-nova",
+            areaName: "Área nova",
+            shiftName: "Turno novo",
+            roleId: "role-a",
+          },
+        },
+        {
+          id: "emp-transitorio",
+          name: "Funcionário em transição",
+          allocation_position_id: "pos-1",
+          workforce_assignment: {
+            clientId: "client-1",
+            locationId: "loc-2",
+            areaId: "area-nova",
+            areaName: "Área nova",
+            shiftName: "Turno novo",
+            roleId: "role-a",
+          },
+        },
+      ],
+      roleCostByRoleId,
+    });
+
+    expect(dre.rows).toHaveLength(1);
+    expect(dre.rows[0]).toMatchObject({
+      locationId: "loc-2",
+      areaName: "Área nova",
+      shiftName: "Turno novo",
+      employees: 2,
+      monthlyCost: 2600,
+    });
+    expect(dre.totals.employees).toBe(2);
+  });
 });

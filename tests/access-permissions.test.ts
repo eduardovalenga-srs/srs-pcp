@@ -127,39 +127,55 @@ describe("per-screen access", () => {
     expect(normalized.value.permissions).toContain("rh.beneficios.view");
   });
 
-  it("separa cada item RH no editor em vez de agrupar os custos", () => {
+  it("separa cada tela no editor e agrupa os cadastros junto ao Gerencial", () => {
     const rhScreens = ACCESS_SCREENS.filter((screen) => screen.menu === "RH");
     const ids = rhScreens.map((screen) => screen.id);
     expect(ids).toEqual(
       expect.arrayContaining([
         "employees",
-        "employee-import",
         "employee-remuneration-view",
-        "employee-remuneration-import",
         "allocations",
         "vacancies",
+        "workforce-roles",
+        "epis",
+      ]),
+    );
+
+    const cadastrosIds = ACCESS_SCREENS.filter((screen) => screen.menu === "Cadastros").map(
+      (screen) => screen.id,
+    );
+    expect(cadastrosIds).toEqual(
+      expect.arrayContaining([
+        "processos",
+        "grupos",
         "clients",
         "locations",
-        "workforce-roles",
         "charges",
         "provisions",
         "benefits",
         "other-expenses",
+        "employee-import",
+        "employee-remuneration-import",
       ]),
     );
 
-    const viewKeys = rhScreens.map((screen) => screen.view[0]);
+    const viewKeys = ACCESS_SCREENS.map((screen) => screen.view[0]);
     expect(new Set(viewKeys).size).toBe(viewKeys.length);
 
-    const rhGroup = NAV_ENTRIES.find((entry) => entry.type === "group" && entry.id === "rh");
-    const navPermissions =
-      rhGroup?.type === "group"
-        ? rhGroup.items.flatMap((item) =>
-            item.type === "item" && item.permission ? [item.permission] : [],
-          )
-        : [];
-    const editorKeys = new Set(
-      rhScreens.flatMap((screen) => [
+    const navPermissions: string[] = [];
+    const visit = (entries: typeof NAV_ENTRIES) => {
+      for (const entry of entries) {
+        if (entry.type === "item") {
+          if (entry.permission) navPermissions.push(entry.permission);
+        } else {
+          visit(entry.items);
+        }
+      }
+    };
+    visit(NAV_ENTRIES);
+
+    const editorKeys = new Set<string>(
+      ACCESS_SCREENS.flatMap((screen) => [
         ...screen.view,
         ...screen.operations.map((operation) => operation.key),
       ]),
@@ -260,5 +276,34 @@ describe("per-screen access", () => {
         clientIds: [],
       }),
     ).toMatchObject({ ok: false });
+
+    expect(
+      normalizeAccessConfig({
+        accountType: "EXTERNAL",
+        permissions: ["rh.allocations.create_work_center"],
+        clientIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      normalizeAccessConfig({
+        accountType: "EXTERNAL",
+        permissions: ["rh.allocations.manage_exceptions"],
+        clientIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+      }),
+    ).toMatchObject({ ok: false });
+
+    expect(
+      normalizeAccessConfig({
+        accountType: "EXTERNAL",
+        permissions: ["rh.allocations.view"],
+        clientIds: [],
+        workforceWorkIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        workforceWorkIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+      },
+    });
   });
 });

@@ -47,6 +47,13 @@ export function formatNumber(value: number | string | null | undefined, digits =
   return numeric.toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: digits });
 }
 
+/** Formata um valor monetário em reais; valores ausentes aparecem como travessão. */
+export function formatCurrency(value: number | string | null | undefined): string {
+  const numeric = toNumber(value);
+  if (numeric === null) return "—";
+  return numeric.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
 /** Converte valor de planilha/Banco em número aceitável (aceita vírgula decimal). */
 export function toNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;

@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { deleteMpReceiptAction } from "@/lib/actions/mp-receipt.actions";
 import type { MpReceiptListEntry } from "@/lib/types/mp-receipt";
 import { formatBusinessDate } from "@/lib/utils/dates";
-import { formatWeight } from "@/lib/utils/formatting";
+import { formatCurrency, formatWeight } from "@/lib/utils/formatting";
 import { errorMessage } from "@/lib/utils/supabase-result";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { DeliveryPeriodPopover, TextColumnFilter } from "@/components/shared/column-filters";
@@ -270,6 +270,13 @@ export function RecebimentoMpList({ entries, canEdit }: RecebimentoMpListProps) 
                     {textFilter("materials", "Matéria-prima ou kg", "matérias-primas")}
                   </div>
                 </th>
+                <th scope="col" className="px-3 py-2 font-medium">Série NF</th>
+                <th scope="col" className="px-3 py-2 font-medium">Natureza da Operação</th>
+                <th scope="col" className="px-3 py-2 font-medium">CFOP</th>
+                <th scope="col" className="px-3 py-2 font-medium">NCM</th>
+                <th scope="col" className="px-3 py-2 font-medium">CST</th>
+                <th scope="col" className="px-3 py-2 font-medium">CFOP Retorno</th>
+                <th scope="col" className="px-3 py-2 font-medium">CFOP de Cobrança</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">
                   Ações
                 </th>
@@ -294,12 +301,20 @@ export function RecebimentoMpList({ entries, canEdit }: RecebimentoMpListProps) 
                       <ul className="space-y-0.5">
                         {entry.materials.map((material, index) => (
                           <li key={`${entry.id}-${index}`} className="tabular-nums">
-                            {material.description}: {formatWeight(material.quantityKg)} kg
+                            {material.description}: {formatWeight(material.quantityKg)} kg ·{" "}
+                            {formatCurrency(material.lineValue)}
                           </li>
                         ))}
                       </ul>
                     )}
                   </td>
+                  <td className="px-3 py-2 tabular-nums">{entry.series || "—"}</td>
+                  <td className="px-3 py-2">{entry.operationNature || "—"}</td>
+                  <td className="px-3 py-2 tabular-nums">{entry.cfop || "—"}</td>
+                  <td className="px-3 py-2 tabular-nums">{entry.ncm || "—"}</td>
+                  <td className="px-3 py-2 tabular-nums">{entry.cst || "—"}</td>
+                  <td className="px-3 py-2 tabular-nums">{entry.cfopReturn || "—"}</td>
+                  <td className="px-3 py-2 tabular-nums">{entry.cfopBilling || "—"}</td>
                   <td className="px-3 py-2">
                     <ReceiptActions entry={entry} canEdit={canEdit} />
                   </td>
@@ -307,7 +322,7 @@ export function RecebimentoMpList({ entries, canEdit }: RecebimentoMpListProps) 
               ))}
               {filteredEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground">
+                  <td colSpan={14} className="px-3 py-6 text-center text-muted-foreground">
                     Nenhum recebimento corresponde aos filtros.
                   </td>
                 </tr>

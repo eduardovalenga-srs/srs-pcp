@@ -82,7 +82,15 @@ export interface MpReceiptHistoryRow {
   id: string;
   number: number | string;
   entry_number: string | null;
+  series: string | null;
   entry_date: string | null;
+  operation_nature: string | null;
+  cfop: string | null;
+  ncm: string | null;
+  cst: string | null;
+  cfop_return: string | null;
+  cfop_billing: string | null;
+  access_key: string | null;
   notes: string | null;
   created_at: string;
   profiles: { name: string | null } | null;
@@ -92,6 +100,7 @@ export interface MpReceiptHistoryRow {
         material_description: string;
         material_unit: string;
         quantity_kg: number | string;
+        line_value: number | string | null;
       }[]
     | null;
   /** Itens recebidos fora da OF nesta nota (060). */
@@ -100,6 +109,7 @@ export interface MpReceiptHistoryRow {
         description: string;
         unit: string;
         quantity: number | string;
+        line_value: number | string | null;
       }[]
     | null;
 }
@@ -109,7 +119,14 @@ export interface MpReceiptListRow {
   id: string;
   number: number | string;
   entry_number: string | null;
+  series: string | null;
   entry_date: string | null;
+  operation_nature: string | null;
+  cfop: string | null;
+  ncm: string | null;
+  cst: string | null;
+  cfop_return: string | null;
+  cfop_billing: string | null;
   profiles: { name: string | null } | null;
   orders: { code: string; customer_name: string | null } | null;
   mp_receipt_materials:
@@ -118,6 +135,7 @@ export interface MpReceiptListRow {
         material_description: string;
         material_unit: string;
         quantity_kg: number | string;
+        line_value: number | string | null;
       }[]
     | null;
 }
@@ -141,10 +159,11 @@ export async function listMpReceiptEntries(
     const { data, error, count } = await client
       .from("mp_receipts")
       .select(
-        `id, number, entry_number, entry_date,
+        `id, number, entry_number, series, entry_date,
+         operation_nature, cfop, ncm, cst, cfop_return, cfop_billing,
          profiles ( name ),
          orders ( code, customer_name ),
-         mp_receipt_materials ( material_key, material_description, material_unit, quantity_kg )`,
+         mp_receipt_materials ( material_key, material_description, material_unit, quantity_kg, line_value )`,
         { count: "exact" },
       )
       .order("number", { ascending: false })
@@ -166,11 +185,13 @@ export async function getMpReceiptEntryById(
   const { data, error } = await client
     .from("mp_receipts")
     .select(
-      `id, number, order_id, entry_number, entry_date, notes, created_at,
-       profiles ( name ),
-       orders ( code, customer_name ),
-       mp_receipt_materials ( material_key, material_description, material_unit, quantity_kg ),
-       mp_receipt_free_items ( description, unit, quantity )`,
+        `id, number, order_id, entry_number, series, entry_date,
+         operation_nature, cfop, ncm, cst, cfop_return, cfop_billing, access_key,
+         notes, created_at,
+         profiles ( name ),
+         orders ( code, customer_name ),
+        mp_receipt_materials ( material_key, material_description, material_unit, quantity_kg, line_value ),
+        mp_receipt_free_items ( description, unit, quantity, line_value )`,
     )
     .eq("id", receiptId)
     .maybeSingle();
@@ -186,18 +207,28 @@ export async function saveMpReceiptRpc(
     orderId: string;
     entryNumber: string;
     entryDate: string | null;
+    series: string | null;
+    operationNature: string | null;
+    cfop: string | null;
+    ncm: string | null;
+    cst: string | null;
+    cfopReturn: string | null;
+    cfopBilling: string | null;
+    accessKey: string | null;
     notes: string | null;
     materials: {
       materialKey: string;
       description: string;
       unit: string;
       quantityKg: number;
+      lineValue: number | null;
     }[];
     /** Materiais fora da OF (só registro — 060). */
     freeItems: {
       description: string;
       unit: string;
       quantity: number;
+      lineValue: number | null;
     }[];
   },
 ): Promise<{ id: string; number: number }> {
@@ -208,6 +239,16 @@ export async function saveMpReceiptRpc(
     p_notes: input.notes,
     p_materials: input.materials as unknown as Json,
     p_free_items: input.freeItems as unknown as Json,
+    p_header: {
+      series: input.series,
+      operationNature: input.operationNature,
+      cfop: input.cfop,
+      ncm: input.ncm,
+      cst: input.cst,
+      cfopReturn: input.cfopReturn,
+      cfopBilling: input.cfopBilling,
+      accessKey: input.accessKey,
+    } as unknown as Json,
   });
   assertOk(error, "Não foi possível registrar a nota de entrada");
   const payload = data as { id?: string; number?: number } | null;
@@ -222,17 +263,27 @@ export async function updateMpReceiptRpc(
   input: {
     entryNumber: string;
     entryDate: string | null;
+    series: string | null;
+    operationNature: string | null;
+    cfop: string | null;
+    ncm: string | null;
+    cst: string | null;
+    cfopReturn: string | null;
+    cfopBilling: string | null;
+    accessKey: string | null;
     notes: string | null;
     materials: {
       materialKey: string;
       description: string;
       unit: string;
       quantityKg: number;
+      lineValue: number | null;
     }[];
     freeItems: {
       description: string;
       unit: string;
       quantity: number;
+      lineValue: number | null;
     }[];
   },
 ): Promise<void> {
@@ -243,6 +294,16 @@ export async function updateMpReceiptRpc(
     p_notes: input.notes,
     p_materials: input.materials as unknown as Json,
     p_free_items: input.freeItems as unknown as Json,
+    p_header: {
+      series: input.series,
+      operationNature: input.operationNature,
+      cfop: input.cfop,
+      ncm: input.ncm,
+      cst: input.cst,
+      cfopReturn: input.cfopReturn,
+      cfopBilling: input.cfopBilling,
+      accessKey: input.accessKey,
+    } as unknown as Json,
   });
   assertOk(error, "Não foi possível atualizar a nota de entrada");
 }

@@ -70,7 +70,7 @@ export default async function WorkforceCostDrePage() {
       />
 
       <section className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <SummaryCard label="Funcionários alocados" value={String(result.totals.employeeCount)} />
           <SummaryCard
             label="R$ folha"
@@ -91,6 +91,11 @@ export default async function WorkforceCostDrePage() {
             label="Benefícios"
             value={formatCurrency(result.totals.benefits)}
             warning={result.totals.benefitsIncomplete}
+          />
+          <SummaryCard
+            label="EPIs"
+            value={formatCurrency(result.totals.epi)}
+            warning={result.totals.epiIncomplete}
           />
         </div>
 
@@ -114,11 +119,13 @@ export default async function WorkforceCostDrePage() {
             vigentes; encargos, provisões e benefícios não são apurados sem uma sub-obra.
           </Notice>
         ) : null}
-        <Notice>
-          EPI, aluguel, serviços e rateio administrativo permanecem como “—”: ainda não há uma
-          fonte de lançamentos mensais integrada. No cálculo do Total de Despesas com Mão de Obra,
-          o EPI é considerado R$ 0, conforme definido.
-        </Notice>
+        {result.totals.epiIncomplete ? (
+          <Notice>
+            Há EPIs vinculados a cargos sem valor estimado. Eles foram excluídos do total até que o
+            preço seja preenchido no cadastro. A estimativa mensal usa o valor por troca e a
+            frequência configurada para cada cargo.
+          </Notice>
+        ) : null}
 
         <div className="overflow-x-auto rounded-lg border bg-card">
           <table className="w-full min-w-[1650px] text-sm">
@@ -188,7 +195,8 @@ export default async function WorkforceCostDrePage() {
             provisões = folha × percentual efetivo da tabela de provisões + valores fixos por
             funcionário; benefícios = valor mensal somado da tabela da sub-obra × funcionários
             alocados. O Total de Despesas com Mão de Obra soma folha, encargos, provisões,
-            benefícios e EPI (considerado R$ 0).
+            benefícios e EPI. O custo de EPI é o valor por troca convertido para mês:
+            diária = 30 trocas/mês; semanal = 52/12; mensal = 1; trimestral = 1/3; semestral = 1/6.
           </p>
           <p className="mt-1">
             A base de pagamento importada (por exemplo, “MENSAL” ou “SALARIO HORA”) é preservada
@@ -277,7 +285,9 @@ function DreCostRow({ row }: { row: WorkforceCostDreRow }) {
           </span>
         ) : null}
       </td>
-      <td className="px-3 py-2 text-right align-top">—</td>
+      <td className="px-3 py-2 text-right align-top">
+        {formatPartialMoney(row.epi, row.epiIncomplete)}
+      </td>
       <td className="px-3 py-2 text-right align-top">
         {formatPartialMoney(row.total, row.totalIncomplete)}
       </td>
@@ -315,7 +325,9 @@ function SubtotalRow({
       <td className="px-3 py-2 text-right">
         {formatPartialMoney(totals.benefits, totals.benefitsIncomplete)}
       </td>
-      <td className="px-3 py-2 text-right">—</td>
+      <td className="px-3 py-2 text-right">
+        {formatPartialMoney(totals.epi, totals.epiIncomplete)}
+      </td>
       <td className="px-3 py-2 text-right">
         {formatPartialMoney(totals.total, totals.totalIncomplete)}
       </td>
@@ -375,7 +387,8 @@ function summarizeRows(rows: readonly WorkforceCostDreRow[]): WorkforceCostDreTo
     benefitsIncomplete: rows.some((row) => row.employeeCount > 0 && row.benefits === null),
     total: rows.reduce((sum, row) => sum + row.total, 0),
     totalIncomplete: rows.some((row) => row.totalIncomplete),
-    epi: null,
+    epi: rows.reduce((sum, row) => sum + row.epi, 0),
+    epiIncomplete: rows.some((row) => row.employeeCount > 0 && row.epiIncomplete),
     rent: null,
     services: null,
     administrativeAllocation: null,

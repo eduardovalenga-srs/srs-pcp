@@ -8,6 +8,7 @@ import {
   FileUp,
   Factory,
   Gift,
+  HardHat,
   LayoutDashboard,
   ListOrdered,
   MapPin,
@@ -74,8 +75,8 @@ export function isNavGroup(entry: NavEntry): entry is NavGroup {
  * precisar, as capabilities em `permissions.ts`. Nenhum componente muda.
  *
  * Agrupamento de produto: "Gestão de Fábrica" concentra o dia a dia fabril.
- * Os cadastros ficam agrupados num submenu próprio; módulos que não são
- * fabricação nascem em grupos próprios (RH).
+ * Os cadastros vivem num submenu do Gerencial (junto de RH e obras);
+ * módulos que não são fabricação nascem em grupos próprios (RH).
  */
 export const NAV_ENTRIES: NavEntry[] = [
   {
@@ -118,28 +119,6 @@ export const NAV_ENTRIES: NavEntry[] = [
         icon: ListOrdered,
         capability: "menu.sequenciamento",
       },
-      {
-        type: "group",
-        id: "cadastros",
-        label: "Cadastros",
-        icon: ClipboardList,
-        items: [
-          {
-            type: "item",
-            href: "/processos",
-            label: "Processos",
-            icon: Workflow,
-            permission: "processes.view",
-          },
-          {
-            type: "item",
-            href: "/grupos-produtos",
-            label: "Grupos de produtos",
-            icon: Boxes,
-            capability: "menu.product_groups",
-          },
-        ],
-      },
     ],
   },
   {
@@ -164,45 +143,10 @@ export const NAV_ENTRIES: NavEntry[] = [
       },
       {
         type: "item",
-        href: "/rh/clientes",
-        label: "Obras",
-        icon: Building2,
-        permission: "rh.obras.view",
-      },
-      {
-        type: "item",
-        href: "/rh/obras",
-        label: "Sub-Obras",
-        icon: MapPin,
-        permission: "rh.subobras.view",
-      },
-      {
-        type: "item",
-        href: "/rh/encargos",
-        label: "Encargos",
-        icon: Receipt,
-        permission: "rh.encargos.view",
-      },
-      {
-        type: "item",
-        href: "/rh/provisoes",
-        label: "Provisões",
-        icon: Receipt,
-        permission: "rh.provisoes.view",
-      },
-      {
-        type: "item",
-        href: "/rh/beneficios",
-        label: "Benefícios",
-        icon: Gift,
-        permission: "rh.beneficios.view",
-      },
-      {
-        type: "item",
-        href: "/rh/outras-despesas",
-        label: "Outras despesas",
-        icon: CircleDollarSign,
-        permission: "rh.despesas.view",
+        href: "/rh/epis",
+        label: "EPIs",
+        icon: HardHat,
+        permission: "rh.epis.view",
       },
       {
         type: "item",
@@ -210,20 +154,6 @@ export const NAV_ENTRIES: NavEntry[] = [
         label: "Funcionários",
         icon: UserRound,
         permission: "rh.employees.view",
-      },
-      {
-        type: "item",
-        href: "/rh/funcionarios/importacao",
-        label: "Importar funcionários",
-        icon: FileUp,
-        permission: "rh.employees.import",
-      },
-      {
-        type: "item",
-        href: "/rh/funcionarios/remuneracao/importacao",
-        label: "Importar remuneração",
-        icon: CircleDollarSign,
-        permission: "rh.employees.remuneration.import",
       },
       {
         type: "item",
@@ -253,6 +183,84 @@ export const NAV_ENTRIES: NavEntry[] = [
         label: "Projeção DRE",
         icon: ChartColumn,
         permission: "gerencial.dre_costs.view",
+      },
+      {
+        type: "group",
+        id: "cadastros",
+        label: "Cadastros",
+        icon: ClipboardList,
+        items: [
+          {
+            type: "item",
+            href: "/processos",
+            label: "Processos",
+            icon: Workflow,
+            permission: "processes.view",
+          },
+          {
+            type: "item",
+            href: "/grupos-produtos",
+            label: "Grupos de produtos",
+            icon: Boxes,
+            capability: "menu.product_groups",
+          },
+          {
+            type: "item",
+            href: "/rh/clientes",
+            label: "Obras",
+            icon: Building2,
+            permission: "rh.obras.view",
+          },
+          {
+            type: "item",
+            href: "/rh/obras",
+            label: "Sub-Obras",
+            icon: MapPin,
+            permission: "rh.subobras.view",
+          },
+          {
+            type: "item",
+            href: "/rh/encargos",
+            label: "Encargos",
+            icon: Receipt,
+            permission: "rh.encargos.view",
+          },
+          {
+            type: "item",
+            href: "/rh/provisoes",
+            label: "Provisões",
+            icon: Receipt,
+            permission: "rh.provisoes.view",
+          },
+          {
+            type: "item",
+            href: "/rh/beneficios",
+            label: "Benefícios",
+            icon: Gift,
+            permission: "rh.beneficios.view",
+          },
+          {
+            type: "item",
+            href: "/rh/outras-despesas",
+            label: "Outras despesas",
+            icon: CircleDollarSign,
+            permission: "rh.despesas.view",
+          },
+          {
+            type: "item",
+            href: "/rh/funcionarios/importacao",
+            label: "Importar funcionários",
+            icon: FileUp,
+            permission: "rh.employees.import",
+          },
+          {
+            type: "item",
+            href: "/rh/funcionarios/remuneracao/importacao",
+            label: "Importar remuneração",
+            icon: CircleDollarSign,
+            permission: "rh.employees.remuneration.import",
+          },
+        ],
       },
     ],
   },

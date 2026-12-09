@@ -52,6 +52,7 @@ const EXPECTED_TITLES: Record<string, string> = {
   "(dashboard)/rh/encargos": "Encargos",
   "(dashboard)/rh/provisoes": "Provisões",
   "(dashboard)/rh/beneficios": "Benefícios",
+  "(dashboard)/rh/epis": "EPIs",
   "(dashboard)/rh/outras-despesas": "Outras despesas",
   "(dashboard)/gerencial/dre": "DRE de mão de obra",
   "(dashboard)/gerencial/dre-custos": "Projeção DRE",

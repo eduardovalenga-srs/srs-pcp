@@ -28,6 +28,7 @@ export interface MpFreeItemDraft {
   description: string;
   unit: MaterialUnit;
   quantity: string;
+  lineValue: string;
 }
 
 let draftSeq = 0;
@@ -35,12 +36,22 @@ let draftSeq = 0;
 /** Nova linha vazia (unidade padrão kg). */
 export function newMpFreeItem(): MpFreeItemDraft {
   draftSeq += 1;
-  return { id: `mp-free-${draftSeq}`, description: "", unit: "KG", quantity: "" };
+  return {
+    id: `mp-free-${draftSeq}`,
+    description: "",
+    unit: "KG",
+    quantity: "",
+    lineValue: "",
+  };
 }
 
 /** Linha em que o clerk digitou algo (descrição ou quantidade). */
 export function isFilledMpFreeItem(item: MpFreeItemDraft): boolean {
-  return item.description.trim() !== "" || item.quantity.trim() !== "";
+  return (
+    item.description.trim() !== "" ||
+    item.quantity.trim() !== "" ||
+    item.lineValue.trim() !== ""
+  );
 }
 
 function freeItemQuantity(item: MpFreeItemDraft): number {
@@ -54,12 +65,18 @@ function freeItemQuantity(item: MpFreeItemDraft): number {
  */
 export function markedMpFreeItems(
   items: readonly MpFreeItemDraft[],
-): { description: string; unit: MaterialUnit; quantity: number }[] {
+): {
+  description: string;
+  unit: MaterialUnit;
+  quantity: number;
+  lineValue: number | null;
+}[] {
   return items.flatMap((item) => {
     const description = item.description.trim();
     const quantity = freeItemQuantity(item);
+    const lineValue = item.lineValue.trim() ? parseQuantity(item.lineValue) : null;
     return description !== "" && quantity > 0
-      ? [{ description, unit: item.unit, quantity }]
+      ? [{ description, unit: item.unit, quantity, lineValue }]
       : [];
   });
 }
@@ -83,6 +100,12 @@ export function invalidMpFreeItemMessage(
     }
     if (freeItemQuantity(item) <= 0) {
       return `Item ${index + 1} fora da OF: informe a quantidade.`;
+    }
+    if (
+      item.lineValue.trim() !== "" &&
+      (parseQuantity(item.lineValue) === null || (parseQuantity(item.lineValue) ?? -1) < 0)
+    ) {
+      return `Item ${index + 1} fora da OF: informe um valor válido.`;
     }
 
     const key = `${description.toUpperCase()}::${item.unit}`;
@@ -126,11 +149,12 @@ export function MpFreeItemsEditor({ value, onChange, disabled = false }: MpFreeI
   return (
     <div className="space-y-2">
       <div
-        className="hidden gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_8rem_7rem_2rem]"
+        className="hidden gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_8rem_8rem_7rem_2rem]"
         aria-hidden
       >
         <span className="text-xs font-medium text-muted-foreground">Matéria-prima</span>
         <span className="text-xs font-medium text-muted-foreground">Quantidade</span>
+        <span className="text-xs font-medium text-muted-foreground">Valor total (R$)</span>
         <span className="text-xs font-medium text-muted-foreground">UM</span>
         <span />
       </div>
@@ -144,7 +168,7 @@ export function MpFreeItemsEditor({ value, onChange, disabled = false }: MpFreeI
           {rows.map((row, index) => (
             <li
               key={row.id}
-              className="grid gap-2 rounded border bg-muted/30 p-2 sm:grid-cols-[minmax(0,1fr)_8rem_7rem_2rem] sm:items-center sm:border-0 sm:bg-transparent sm:p-0"
+              className="grid gap-2 rounded border bg-muted/30 p-2 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_7rem_2rem] sm:items-center sm:border-0 sm:bg-transparent sm:p-0"
             >
               <div className="space-y-1">
                 <Label className="sm:hidden" htmlFor={`mp-free-desc-${row.id}`}>
@@ -157,6 +181,22 @@ export function MpFreeItemsEditor({ value, onChange, disabled = false }: MpFreeI
                   placeholder="Ex.: Chapa xadrez 3 mm"
                   disabled={disabled}
                   maxLength={200}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="sm:hidden" htmlFor={`mp-free-valor-${row.id}`}>
+                  Valor total (R$)
+                </Label>
+                <Input
+                  id={`mp-free-valor-${row.id}`}
+                  inputMode="decimal"
+                  value={row.lineValue}
+                  onChange={(event) => update(index, { lineValue: event.target.value })}
+                  placeholder="0,00"
+                  disabled={disabled}
+                  className="tabular-nums"
+                  aria-label={`Valor total de ${row.description || `item ${index + 1}`}`}
                 />
               </div>
 

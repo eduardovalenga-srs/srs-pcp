@@ -6,6 +6,8 @@ import type {
   WorkforceTaxTableAssignmentRow,
   WorkforceTaxTableItemRow,
   WorkforceTaxTableRow,
+  WorkforceEpiRow,
+  WorkforceRoleEpiRow,
 } from "@/lib/types/database";
 import {
   calculateRoleCost,
@@ -14,11 +16,18 @@ import {
   sumBenefitTableValues,
   toNumber,
 } from "@/lib/workforce-costs";
+import { calculateRoleEpiMonthlyCosts } from "@/lib/workforce-epis";
 
 type DREEmployee = {
   id: string;
   name: string;
   allocation_position_id: string | null;
+  /** 140: vínculo ativo na nova estrutura. Prevalece sobre a árvore antiga. */
+  workforce_assignment?: {
+    clientId: string;
+    locationId: string;
+    roleId?: string | null;
+  } | null;
 };
 
 type Remuneration = Pick<
@@ -56,8 +65,9 @@ export type WorkforceCostDreRow = {
   benefits: number | null;
   total: number;
   totalIncomplete: boolean;
-  /** Sem origem de lançamentos operacionais, estes campos não são zero. */
-  epi: null;
+  /** Estimativa mensal por funcionário vinculado a um cargo com EPIs. */
+  epi: number;
+  epiIncomplete: boolean;
   rent: null;
   services: null;
   administrativeAllocation: null;
@@ -75,7 +85,8 @@ export type WorkforceCostDreTotals = {
   benefitsIncomplete: boolean;
   total: number;
   totalIncomplete: boolean;
-  epi: null;
+  epi: number;
+  epiIncomplete: boolean;
   rent: null;
   services: null;
   administrativeAllocation: null;
@@ -151,6 +162,20 @@ function locationAndClientForPosition(
   }
 
   return locationId && clientId ? { locationId, clientId } : null;
+}
+
+function resolveWorkforceAssignment(
+  assignment: { clientId: string; locationId: string },
+  nodesById: ReadonlyMap<string, EmployeeAllocationNodeRow>,
+  clientsById: ReadonlyMap<string, EmployeeAllocationNodeRow>,
+): { locationId: string; clientId: string } | null {
+  const client = clientsById.get(assignment.clientId);
+  const location = nodesById.get(assignment.locationId);
+  if (!client || !location || location.node_type !== "LOCATION" || !location.active) {
+    return null;
+  }
+  if (location.parent_id !== client.id) return null;
+  return { locationId: location.id, clientId: client.id };
 }
 
 function calculateLocationChargeAndProvisionRates(input: {
@@ -290,8 +315,14 @@ export function buildWorkforceCostDre(input: {
   taxAssignments: readonly WorkforceTaxTableAssignmentRow[];
   benefitTables: readonly WorkforceBenefitTableRow[];
   benefitAssignments: readonly WorkforceBenefitTableAssignmentRow[];
+  epis?: readonly WorkforceEpiRow[];
+  roleEpis?: readonly WorkforceRoleEpiRow[];
   referenceDate: string;
 }): WorkforceCostDreResult {
+  const epiCosts = calculateRoleEpiMonthlyCosts({
+    epis: input.epis ?? [],
+    roleEpis: input.roleEpis ?? [],
+  });
   const nodesById = new Map(input.nodes.map((node) => [node.id, node]));
   const clientsById = new Map(
     input.nodes
@@ -312,7 +343,15 @@ export function buildWorkforceCostDre(input: {
   let employeesWithoutActiveLocation = 0;
 
   for (const employee of input.employees) {
-    const assignment = locationAndClientForPosition(employee.allocation_position_id, nodesById);
+    // 140: o vínculo novo aponta diretamente para obra/sub-obra de
+    // referência; a posição antiga já foi liberada na transferência.
+    const assignment = employee.workforce_assignment
+      ? resolveWorkforceAssignment(
+          employee.workforce_assignment,
+          nodesById,
+          clientsById,
+        )
+      : locationAndClientForPosition(employee.allocation_position_id, nodesById);
     if (!assignment || !locations.some(({ location }) => location.id === assignment.locationId)) {
       employeesWithoutActiveLocation += 1;
       const remuneration = remunerationByEmployee.get(employee.id);
@@ -392,15 +431,28 @@ export function buildWorkforceCostDre(input: {
         benefitsConfig.perEmployee === null
           ? null
           : roundMoney(benefitsConfig.perEmployee * employeesWithSalary.length);
-      // EPI é considerado zero no total até existir uma fonte de lançamentos.
-      const total = roundMoney(payroll + (charges ?? 0) + (provisions ?? 0) + (benefits ?? 0));
+      const epi = roundMoney(
+        locationEmployees.reduce(
+          (sum, employee) =>
+            sum +
+            (epiCosts.costsByRole.get(employee.workforce_assignment?.roleId ?? "") ?? 0),
+          0,
+        ),
+      );
+      const epiIncomplete = locationEmployees.some((employee) =>
+        Boolean(epiCosts.unpricedByRole.get(employee.workforce_assignment?.roleId ?? "")),
+      );
+      const total = roundMoney(
+        payroll + (charges ?? 0) + (provisions ?? 0) + (benefits ?? 0) + epi,
+      );
       const totalIncomplete =
         employeesWithSalary.length > 0 &&
         (missingSalaryCount > 0 ||
           charges === null ||
           provisions === null ||
           provisionsIncomplete ||
-          benefits === null);
+          benefits === null ||
+          epiIncomplete);
 
       return {
         clientId: client.id,
@@ -424,7 +476,8 @@ export function buildWorkforceCostDre(input: {
         benefits,
         total,
         totalIncomplete,
-        epi: null,
+        epi,
+        epiIncomplete,
         rent: null,
         services: null,
         administrativeAllocation: null,
@@ -469,7 +522,8 @@ export function buildWorkforceCostDre(input: {
     benefitsIncomplete,
     total: roundMoney(rows.reduce((sum, row) => sum + row.total, 0)),
     totalIncomplete,
-    epi: null,
+    epi: roundMoney(rows.reduce((sum, row) => sum + row.epi, 0)),
+    epiIncomplete: rows.some((row) => row.employeeCount > 0 && row.epiIncomplete),
     rent: null,
     services: null,
     administrativeAllocation: null,

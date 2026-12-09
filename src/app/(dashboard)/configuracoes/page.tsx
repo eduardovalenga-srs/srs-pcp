@@ -48,6 +48,7 @@ export default async function ConfiguracoesPage() {
           currentUser={{ id: sessionUser.id, email: sessionUser.email }}
           canManageUsers={sessionUser.role === "ADMIN" && sessionUser.access.accountType === "INTERNAL"}
           clientRoots={data.clientRoots}
+          workforceWorks={data.workforceWorks}
         />
 
         <div className="grid gap-3 lg:grid-cols-2">

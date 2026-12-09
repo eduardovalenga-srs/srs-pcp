@@ -767,6 +767,15 @@ export type DreEmployeeInput = {
   id: string;
   name: string;
   allocation_position_id: string | null;
+  /** 140: vínculo ativo na nova estrutura. Prevalece sobre a árvore antiga. */
+  workforce_assignment?: {
+    clientId: string;
+    locationId: string;
+    areaId: string | null;
+    areaName: string;
+    shiftName: string | null;
+    roleId: string | null;
+  } | null;
 };
 
 export type DreRow = {
@@ -803,18 +812,72 @@ export function buildDre(input: {
   roleCostByRoleId: ReadonlyMap<string, RoleCost>;
 }): DreResult {
   const byId = new Map(input.nodes.map((node) => [node.id, node]));
-  const employeesByPosition = new Map<string, DreEmployeeInput[]>();
-  for (const employee of input.employees) {
-    if (!employee.allocation_position_id) continue;
-    const list = employeesByPosition.get(employee.allocation_position_id) ?? [];
-    list.push(employee);
-    employeesByPosition.set(employee.allocation_position_id, list);
-  }
-
   const buckets = new Map<string, DreRow>();
 
-  for (const [positionId, allocated] of employeesByPosition) {
-    const position = byId.get(positionId);
+  const accumulate = (entry: {
+    clientId: string;
+    clientName: string;
+    locationId: string;
+    locationName: string;
+    areaId: string | null;
+    areaName: string;
+    shiftName: string | null;
+    roleId: string | null;
+    employees: number;
+  }) => {
+    const roleCost = entry.roleId
+      ? input.roleCostByRoleId.get(roleCostMapKey(entry.roleId, entry.locationId))
+      : undefined;
+    const configured = roleCost?.configured ?? false;
+    const key = `${entry.clientId}|${entry.locationId}|${entry.areaId ?? ""}|${entry.shiftName ?? ""}`;
+    const bucket =
+      buckets.get(key) ??
+      ({
+        clientId: entry.clientId,
+        clientName: entry.clientName,
+        locationId: entry.locationId,
+        locationName: entry.locationName,
+        areaId: entry.areaId,
+        areaName: entry.areaName,
+        shiftName: entry.shiftName,
+        employees: 0,
+        employeesWithoutRole: 0,
+        monthlyCost: 0,
+        costPerEmployee: 0,
+      } satisfies DreRow);
+
+    bucket.employees += entry.employees;
+    bucket.employeesWithoutRole += configured ? 0 : entry.employees;
+    bucket.monthlyCost = roundMoney(
+      bucket.monthlyCost + (configured ? roleCost!.monthlyTotal * entry.employees : 0),
+    );
+    buckets.set(key, bucket);
+  };
+
+  for (const employee of input.employees) {
+    // 140: quem foi transferido para a nova estrutura é lido por ela; a
+    // posição antiga já foi liberada na mesma transação.
+    if (employee.workforce_assignment) {
+      const assignment = employee.workforce_assignment;
+      const client = byId.get(assignment.clientId);
+      const location = byId.get(assignment.locationId);
+      if (!client || !location) continue;
+      accumulate({
+        clientId: client.id,
+        clientName: client.name,
+        locationId: location.id,
+        locationName: location.name,
+        areaId: assignment.areaId,
+        areaName: assignment.areaName,
+        shiftName: assignment.shiftName,
+        roleId: assignment.roleId,
+        employees: 1,
+      });
+      continue;
+    }
+
+    if (!employee.allocation_position_id) continue;
+    const position = byId.get(employee.allocation_position_id);
     if (!position || position.node_type !== "POSITION") continue;
 
     let area: (AllocationCostNode & { name: string }) | undefined;
@@ -834,34 +897,17 @@ export function buildDre(input: {
     }
     if (!client || !location) continue;
 
-    const roleCost =
-      position.role_id
-        ? input.roleCostByRoleId.get(roleCostMapKey(position.role_id, location.id))
-        : undefined;
-    const configured = roleCost?.configured ?? false;
-    const key = `${client.id}|${location.id}|${area?.id ?? ""}|${shift?.id ?? ""}`;
-    const bucket =
-      buckets.get(key) ??
-      ({
-        clientId: client.id,
-        clientName: client.name,
-        locationId: location.id,
-        locationName: location.name,
-        areaId: area?.id ?? null,
-        areaName: area?.name ?? "Sem área",
-        shiftName: shift?.name ?? null,
-        employees: 0,
-        employeesWithoutRole: 0,
-        monthlyCost: 0,
-        costPerEmployee: 0,
-      } satisfies DreRow);
-
-    bucket.employees += allocated.length;
-    bucket.employeesWithoutRole += configured ? 0 : allocated.length;
-    bucket.monthlyCost = roundMoney(
-      bucket.monthlyCost + (configured ? roleCost!.monthlyTotal * allocated.length : 0),
-    );
-    buckets.set(key, bucket);
+    accumulate({
+      clientId: client.id,
+      clientName: client.name,
+      locationId: location.id,
+      locationName: location.name,
+      areaId: area?.id ?? null,
+      areaName: area?.name ?? "Sem área",
+      shiftName: shift?.name ?? null,
+      roleId: position.role_id ?? null,
+      employees: 1,
+    });
   }
 
   const rows = [...buckets.values()]

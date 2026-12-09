@@ -10,6 +10,12 @@ import type {
   WorkforceTaxTableItemRow,
   WorkforceTaxTableRow,
   WorkforceCostSettingsRow,
+  WorkforceEpiRow,
+  WorkforceRoleEpiRow,
+  WorkforceAllocationWorkRow,
+  WorkforceAllocationSubworkRow,
+  WorkforceAllocationTaxAssignmentRow,
+  WorkforceAllocationBenefitAssignmentRow,
 } from "@/lib/types/database";
 
 /** Resumo de cliente com as obras (locais) da árvore de alocação. */
@@ -63,23 +69,59 @@ export type WorkforceCostManagementData = {
   hoursByClient: Record<string, number>;
 };
 
+/** Obras e vínculos próprios usados pelos seletores da nova estrutura. */
+export type WorkforceAllocationCostLinks = {
+  works: WorkforceAllocationWorkRow[];
+  subworks: WorkforceAllocationSubworkRow[];
+  taxAssignments: WorkforceAllocationTaxAssignmentRow[];
+  benefitAssignments: WorkforceAllocationBenefitAssignmentRow[];
+};
+
 /** Dados da DRE: árvore, funcionários alocados, cargos e parâmetros. */
 export type WorkforceDreData = {
   nodes: EmployeeAllocationNodeRow[];
-  employees: { id: string; name: string; allocation_position_id: string | null }[];
+  employees: {
+    id: string;
+    name: string;
+    allocation_position_id: string | null;
+    /** 140: vínculo ativo na nova estrutura, quando houver. */
+    workforce_assignment?: WorkforceDreAssignment | null;
+  }[];
   roles: WorkforceRoleSummary[];
   items: CostItemRow[];
   hoursByClient: Record<string, number>;
 };
 
+/**
+ * 140: visão resumida do vínculo na nova estrutura para os consumidores de
+ * custo/DRE. A obra e a sub-obra continuam sendo nós da árvore anterior,
+ * apenas referenciados (somente leitura).
+ */
+export type WorkforceDreAssignment = {
+  clientId: string;
+  locationId: string;
+  areaId: string | null;
+  areaName: string;
+  shiftName: string | null;
+  roleId: string | null;
+};
+
 /** Dados autorizados e usados na nova DRE baseada na remuneração importada. */
 export type WorkforceCostDreData = {
   nodes: EmployeeAllocationNodeRow[];
-  employees: { id: string; name: string; allocation_position_id: string | null }[];
+  employees: {
+    id: string;
+    name: string;
+    allocation_position_id: string | null;
+    /** 140: vínculo ativo na nova estrutura, quando houver. */
+    workforce_assignment?: WorkforceDreAssignment | null;
+  }[];
   remunerations: Pick<EmployeeRemunerationRow, "employee_id" | "amount" | "basis" | "effective_date">[];
   taxTables: WorkforceTaxTableRow[];
   taxTableItems: WorkforceTaxTableItemRow[];
   taxAssignments: WorkforceTaxTableAssignmentRow[];
   benefitTables: WorkforceBenefitTableRow[];
   benefitAssignments: WorkforceBenefitTableAssignmentRow[];
+  epis: WorkforceEpiRow[];
+  roleEpis: WorkforceRoleEpiRow[];
 };

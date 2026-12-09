@@ -16,6 +16,10 @@ vi.mock("@/lib/actions/workforce-cost.actions", () => ({
   setWorkforceTaxTableItemActiveAction: vi.fn(),
 }));
 
+vi.mock("@/lib/actions/workforce-allocation.actions", () => ({
+  saveWorkforceAllocationTableAssignmentsAction: vi.fn(),
+}));
+
 import { WorkforceTaxTablesManager } from "@/components/rh/WorkforceTaxTablesManager";
 
 describe("WorkforceTaxTablesManager", () => {

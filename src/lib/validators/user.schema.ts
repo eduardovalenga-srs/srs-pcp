@@ -12,6 +12,7 @@ export const accessConfigSchema = z.object({
   accountType: z.enum(ACCOUNT_TYPES, { message: "Selecione o tipo de conta" }),
   permissions: z.array(z.string().trim().min(1)).default([]),
   clientIds: z.array(z.string().uuid("Cliente inválido")).default([]),
+  workforceWorkIds: z.array(z.string().uuid("Obra da nova estrutura inválida")).default([]),
   companyCodes: z.array(z.string().trim().min(1)).default([]),
 });
 

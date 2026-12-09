@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { hasAdmin } from "@/lib/repositories/profiles.repository";
 import {
   listClientRoots,
+  listWorkforceWorks,
   listRecentAccessAudit,
 } from "@/lib/repositories/access.repository";
 import { listManagedUsers } from "@/lib/services/users.service";
@@ -50,6 +51,7 @@ export interface ConfigData {
   hasAdminUser: boolean;
   /** Raízes CLIENT para vincular usuários externos. */
   clientRoots: Awaited<ReturnType<typeof listClientRoots>>;
+  workforceWorks: Awaited<ReturnType<typeof listWorkforceWorks>>;
   accessAudit: Awaited<ReturnType<typeof listRecentAccessAudit>>;
 }
 
@@ -61,14 +63,15 @@ export async function getConfigData(): Promise<ConfigData | { error: string }> {
       throw new Error("Somente administradores podem acessar o gerenciamento de usuários.");
     }
     const client = await createClient();
-    const [users, processes, adminExists, clientRoots, accessAudit] = await Promise.all([
+    const [users, processes, adminExists, clientRoots, workforceWorks, accessAudit] = await Promise.all([
       listManagedUsers(client),
       getActiveProcesses(client),
       hasAdmin(client),
       listClientRoots(client),
+      listWorkforceWorks(client),
       listRecentAccessAudit(client),
     ]);
-    return { users, processes, hasAdminUser: adminExists, clientRoots, accessAudit };
+    return { users, processes, hasAdminUser: adminExists, clientRoots, workforceWorks, accessAudit };
   } catch (error) {
     console.error("[getConfigData]", error);
     return { error: errorMessage(error) };

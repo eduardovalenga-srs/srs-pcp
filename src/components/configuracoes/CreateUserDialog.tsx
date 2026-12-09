@@ -8,7 +8,10 @@ import { toast } from "sonner";
 import { createUserAction } from "@/lib/actions/users.actions";
 import { defaultAccessConfig, type AccessConfig } from "@/lib/auth/access";
 import { ROLES, ROLE_LABELS, type Role } from "@/lib/constants/orders";
-import type { ClientRootOption } from "@/lib/repositories/access.repository";
+import type {
+  ClientRootOption,
+  WorkforceWorkOption,
+} from "@/lib/repositories/access.repository";
 import { AccessEditor } from "@/components/configuracoes/AccessEditor";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,10 +40,11 @@ interface CreatedAccount {
 
 interface CreateUserDialogProps {
   clientRoots: ClientRootOption[];
+  workforceWorks: WorkforceWorkOption[];
 }
 
 /** Criação de conta com senha temporária (entregue fora do app). */
-export function CreateUserDialog({ clientRoots }: CreateUserDialogProps) {
+export function CreateUserDialog({ clientRoots, workforceWorks }: CreateUserDialogProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -218,6 +222,7 @@ export function CreateUserDialog({ clientRoots }: CreateUserDialogProps) {
                 value={access}
                 onChange={setAccess}
                 clientRoots={clientRoots}
+                workforceWorks={workforceWorks}
                 isAdmin={role === "ADMIN"}
               />
 

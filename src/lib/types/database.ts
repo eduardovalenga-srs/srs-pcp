@@ -165,6 +165,165 @@ export type EmployeeAllocationNodeRow = {
   updated_by: string | null;
 };
 
+/** 140: níveis da nova estrutura (paralela à árvore legada). */
+export type WorkforceAllocationNodeType = "AREA" | "SHIFT" | "WORK_CENTER" | "POSITION";
+
+export type WorkforceAllocationNodeRow = {
+  id: string;
+  node_type: WorkforceAllocationNodeType;
+  parent_id: string | null;
+  /** 141: IDs da estrutura independente; nulos em registros legados. */
+  work_id: string | null;
+  subwork_id: string | null;
+  /** IDs legados, preservados apenas para compatibilidade/histórico. */
+  client_id: string | null;
+  location_id: string | null;
+  name: string;
+  /** 140: líder e encarregado existem apenas em Área. */
+  leader: string | null;
+  supervisor: string | null;
+  /** 140: cargo da obra usado por Posição. */
+  role_id: string | null;
+  workforce_role_id: string | null;
+  active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceAllocationLinkRow = {
+  id: string;
+  employee_id: string;
+  position_id: string;
+  /** Posição da árvore antiga encerrada no momento da migração. */
+  legacy_position_id: string | null;
+  started_at: string;
+  ended_at: string | null;
+  end_reason: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceAllocationExceptionStatus = "OPEN" | "RESOLVED";
+export type WorkforceAllocationExceptionReason =
+  | "SEM_POSICAO_ANTERIOR"
+  | "POSICAO_ANTERIOR_INVALIDA"
+  | "OUTRO";
+
+export type WorkforceAllocationExceptionRow = {
+  id: string;
+  employee_id: string;
+  status: WorkforceAllocationExceptionStatus;
+  reason: WorkforceAllocationExceptionReason;
+  notes: string | null;
+  resolved_position_id: string | null;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+/** Opções seguras de cargo (view sem salário). */
+export type WorkforceAllocationRoleOptionRow = {
+  id: string;
+  work_id: string;
+  subwork_id: string | null;
+  name: string;
+  level: string;
+  active: boolean;
+};
+
+export type WorkforceAllocationWorkRow = {
+  id: string;
+  name: string;
+  active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceAllocationSubworkRow = WorkforceAllocationWorkRow & {
+  work_id: string;
+};
+
+export type WorkforceAllocationRoleRow = {
+  id: string;
+  work_id: string;
+  subwork_id: string | null;
+  name: string;
+  level: string;
+  description: string | null;
+  base_salary: number | string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceEpiFrequencyValue =
+  | "DIARIA"
+  | "SEMANAL"
+  | "MENSAL"
+  | "TRIMESTRAL"
+  | "SEMESTRAL";
+
+export type WorkforceEpiRow = {
+  id: string;
+  name: string;
+  ca: string;
+  estimated_value: number | string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceRoleEpiRow = {
+  id: string;
+  role_id: string;
+  epi_id: string;
+  replacement_frequency: WorkforceEpiFrequencyValue;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceAllocationCostItemRow = Omit<CostItemRow, "client_id" | "location_id"> & {
+  work_id: string;
+  subwork_id: string | null;
+};
+
+export type WorkforceAllocationTaxAssignmentRow = Omit<
+  WorkforceTaxTableAssignmentRow,
+  "client_id" | "location_id"
+> & {
+  work_id: string;
+  subwork_id: string;
+};
+
+export type WorkforceAllocationBenefitAssignmentRow = Omit<
+  WorkforceBenefitTableAssignmentRow,
+  "client_id" | "location_id"
+> & {
+  work_id: string;
+  subwork_id: string;
+};
+
+export type WorkforceAllocationCostSettingsRow = Omit<WorkforceCostSettingsRow, "client_id"> & {
+  work_id: string;
+};
+
 export type RecruitmentApprovedRoleRow = {
   id: string;
   function_id: string;
@@ -810,8 +969,16 @@ export type MpReceiptRow = {
   order_id: string;
   /** Nº digitado da nota de entrada (059). */
   entry_number: string;
+  series: string | null;
   /** Data da nota de entrada (059 — era `receipt_date` até a 059). */
   entry_date: string;
+  operation_nature: string | null;
+  cfop: string | null;
+  ncm: string | null;
+  cst: string | null;
+  cfop_return: string | null;
+  cfop_billing: string | null;
+  access_key: string | null;
   notes: string | null;
   created_by: string | null;
   created_at: string;
@@ -826,6 +993,7 @@ export type MpReceiptMaterialRow = {
   material_description: string;
   material_unit: string;
   quantity_kg: number | string;
+  line_value: number | string | null;
   created_at: string;
 };
 
@@ -839,6 +1007,7 @@ export type MpReceiptFreeItemRow = {
   /** Unidade de medida (lista de `MATERIAL_UNITS`). */
   unit: string;
   quantity: number | string;
+  line_value: number | string | null;
   created_at: string;
 };
 
@@ -1051,6 +1220,261 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      workforce_allocation_nodes: {
+        Row: WorkforceAllocationNodeRow;
+        Insert: {
+          id?: string;
+          node_type: WorkforceAllocationNodeType;
+          parent_id?: string | null;
+          /** 141: propriedade independente da nova estrutura. */
+          work_id?: string | null;
+          subwork_id?: string | null;
+          workforce_role_id?: string | null;
+          /** Derivados pelo trigger; apenas para compatibilidade legada. */
+          client_id?: string | null;
+          location_id?: string | null;
+          name: string;
+          leader?: string | null;
+          supervisor?: string | null;
+          role_id?: string | null;
+          active?: boolean;
+          sort_order?: number;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          node_type: WorkforceAllocationNodeType;
+          parent_id: string | null;
+          work_id: string | null;
+          subwork_id: string | null;
+          workforce_role_id: string | null;
+          client_id: string | null;
+          location_id: string | null;
+          name: string;
+          leader: string | null;
+          supervisor: string | null;
+          role_id: string | null;
+          active: boolean;
+          sort_order: number;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_allocation_works: {
+        Row: WorkforceAllocationWorkRow;
+        Insert: {
+          id?: string;
+          name: string;
+          active?: boolean;
+          sort_order?: number;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          name: string;
+          active: boolean;
+          sort_order: number;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      profile_workforce_allocation_work_access: {
+        Row: { profile_id: string; work_id: string; created_at: string };
+        Insert: { profile_id: string; work_id: string; created_at?: string };
+        Update: Partial<{ profile_id: string; work_id: string }>;
+        Relationships: [];
+      };
+      workforce_allocation_subworks: {
+        Row: WorkforceAllocationSubworkRow;
+        Insert: {
+          id?: string;
+          work_id: string;
+          name: string;
+          active?: boolean;
+          sort_order?: number;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          work_id: string;
+          name: string;
+          active: boolean;
+          sort_order: number;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_allocation_roles: {
+        Row: WorkforceAllocationRoleRow;
+        Insert: {
+          id?: string;
+          work_id: string;
+          subwork_id?: string | null;
+          name: string;
+          level: string;
+          description?: string | null;
+          base_salary?: number | string | null;
+          active?: boolean;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          work_id: string;
+          subwork_id: string | null;
+          name: string;
+          level: string;
+          description: string | null;
+          base_salary: number | string | null;
+          active: boolean;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_epis: {
+        Row: WorkforceEpiRow;
+        Insert: {
+          id?: string;
+          name: string;
+          ca: string;
+          estimated_value?: number | string | null;
+          active?: boolean;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          name: string;
+          ca: string;
+          estimated_value: number | string | null;
+          active: boolean;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_role_epis: {
+        Row: WorkforceRoleEpiRow;
+        Insert: {
+          id?: string;
+          role_id: string;
+          epi_id: string;
+          replacement_frequency: WorkforceEpiFrequencyValue;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          role_id: string;
+          epi_id: string;
+          replacement_frequency: WorkforceEpiFrequencyValue;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_allocation_cost_items: {
+        Row: WorkforceAllocationCostItemRow;
+        Insert: {
+          id?: string;
+          work_id: string;
+          subwork_id?: string | null;
+          role_id?: string | null;
+          category: CostItemCategoryValue;
+          code: string;
+          name: string;
+          description?: string | null;
+          value_type: CostItemValueType;
+          value: number | string;
+          base_groups?: CostItemGroupValue[];
+          calc_group?: CostItemGroupValue | null;
+          valid_from?: string;
+          valid_to?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["workforce_allocation_cost_items"]["Insert"]>;
+        Relationships: [];
+      };
+      workforce_allocation_cost_settings: {
+        Row: WorkforceAllocationCostSettingsRow;
+        Insert: {
+          work_id: string;
+          hours_per_month?: number | string;
+          updated_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["workforce_allocation_cost_settings"]["Insert"]>;
+        Relationships: [];
+      };
+      workforce_allocation_tax_assignments: {
+        Row: WorkforceAllocationTaxAssignmentRow;
+        Insert: {
+          id?: string;
+          work_id: string;
+          subwork_id: string;
+          tax_table_id: string;
+          valid_from?: string;
+          valid_to?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["workforce_allocation_tax_assignments"]["Insert"]>;
+        Relationships: [];
+      };
+      workforce_allocation_benefit_assignments: {
+        Row: WorkforceAllocationBenefitAssignmentRow;
+        Insert: {
+          id?: string;
+          work_id: string;
+          subwork_id: string;
+          benefit_table_id: string;
+          valid_from?: string;
+          valid_to?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["workforce_allocation_benefit_assignments"]["Insert"]>;
+        Relationships: [];
+      };
+      workforce_allocation_links: {
+        Row: WorkforceAllocationLinkRow;
+        Insert: {
+          id?: string;
+          employee_id: string;
+          position_id: string;
+          legacy_position_id?: string | null;
+          started_at?: string;
+          ended_at?: string | null;
+          end_reason?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          ended_at: string | null;
+          end_reason: string | null;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_allocation_exceptions: {
+        Row: WorkforceAllocationExceptionRow;
+        Insert: {
+          id?: string;
+          employee_id: string;
+          status?: WorkforceAllocationExceptionStatus;
+          reason?: WorkforceAllocationExceptionReason;
+          notes?: string | null;
+          resolved_position_id?: string | null;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          status: WorkforceAllocationExceptionStatus;
+          reason: WorkforceAllocationExceptionReason;
+          notes: string | null;
+          resolved_position_id: string | null;
+          resolved_at: string | null;
+          resolved_by: string | null;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
       };
       recruitment_vacancies: {
         Row: RecruitmentVacancyRow;
@@ -2179,8 +2603,16 @@ export type Database = {
           order_id: string;
           /** Nº da nota de entrada (059). */
           entry_number?: string;
+          series?: string | null;
           /** Data da nota de entrada (059). */
           entry_date?: string;
+          operation_nature?: string | null;
+          cfop?: string | null;
+          ncm?: string | null;
+          cst?: string | null;
+          cfop_return?: string | null;
+          cfop_billing?: string | null;
+          access_key?: string | null;
           notes?: string | null;
           created_by?: string | null;
         };
@@ -2204,6 +2636,7 @@ export type Database = {
           description: string;
           unit: string;
           quantity: number;
+          line_value?: number | null;
         };
         Update: never;
         Relationships: [
@@ -2225,6 +2658,7 @@ export type Database = {
           material_description: string;
           material_unit: string;
           quantity_kg: number;
+          line_value?: number | null;
         };
         Update: never;
         Relationships: [
@@ -2238,7 +2672,14 @@ export type Database = {
         ];
       };
     };
-    Views: Record<string, never>;
+    Views: {
+      workforce_allocation_role_options: {
+        Row: WorkforceAllocationRoleOptionRow;
+        Insert: WorkforceAllocationRoleOptionRow;
+        Update: Partial<WorkforceAllocationRoleOptionRow>;
+        Relationships: [];
+      };
+    };
     Functions: {
       current_profile_is_internal: {
         Args: Record<string, never>;
@@ -2255,6 +2696,42 @@ export type Database = {
       current_profile_can_access_node: {
         Args: { p_node_id: string };
         Returns: boolean;
+      };
+      current_profile_can_access_workforce_work: {
+        Args: { p_work_id: string };
+        Returns: boolean;
+      };
+      save_workforce_allocation_subwork_cost_tables: {
+        Args: {
+          p_subwork_id: string;
+          p_charge_table_id: string;
+          p_provision_table_id: string;
+          p_benefit_table_id: string;
+          p_valid_from: string;
+        };
+        Returns: undefined;
+      };
+      save_workforce_role_epis: {
+        Args: { p_role_id: string; p_items: Json };
+        Returns: undefined;
+      };
+      save_workforce_allocation_role_group_epis: {
+        Args: { p_role_ids: string[]; p_items: Json };
+        Returns: undefined;
+      };
+      update_workforce_allocation_role_group: {
+        Args: {
+          p_role_ids: string[];
+          p_subwork_id: string | null;
+          p_name: string;
+          p_description: string | null;
+          p_levels: Json;
+        };
+        Returns: undefined;
+      };
+      delete_workforce_allocation_role_group: {
+        Args: { p_role_ids: string[] };
+        Returns: undefined;
       };
       current_system_has_admin: {
         Args: Record<string, never>;
@@ -2273,6 +2750,22 @@ export type Database = {
         Returns: undefined;
       };
       delete_employee_allocation_subtree: {
+        Args: { p_node_id: string };
+        Returns: undefined;
+      };
+      transfer_employee_workforce_allocation: {
+        Args: {
+          p_employee_id: string;
+          p_position_id: string;
+          p_reason?: string | null;
+        };
+        Returns: string;
+      };
+      end_employee_workforce_allocation: {
+        Args: { p_employee_id: string; p_reason?: string | null };
+        Returns: undefined;
+      };
+      delete_workforce_allocation_subtree: {
         Args: { p_node_id: string };
         Returns: undefined;
       };
@@ -2673,6 +3166,8 @@ export type Database = {
           p_materials: Json;
           /** Itens livres (fora da OF) — só registro (060). */
           p_free_items?: Json;
+          /** Campos fiscais e chave da nota. */
+          p_header?: Json;
         };
         Returns: {
           id: string;
@@ -2691,6 +3186,7 @@ export type Database = {
           p_notes: string | null;
           p_materials: Json;
           p_free_items?: Json;
+          p_header?: Json;
         };
         Returns: {
           id: string;
@@ -2770,6 +3266,16 @@ export type Database = {
           p_provision_table_id: string;
           p_benefit_table_id: string;
           p_valid_from: string;
+        };
+        Returns: undefined;
+      };
+      save_workforce_allocation_table_assignments: {
+        Args: {
+          p_table_kind: "ENCARGOS" | "PROVISOES" | "BENEFICIOS";
+          p_table_id: string;
+          p_subwork_ids: string[];
+          p_valid_from: string;
+          p_valid_to: string | null;
         };
         Returns: undefined;
       };

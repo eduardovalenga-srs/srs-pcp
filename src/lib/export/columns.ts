@@ -51,7 +51,38 @@ export interface ExportSheet {
 }
 
 /** Cadastro RH: mesmas colunas de dados exibidas na lista (sem ações). */
-export function employeesSheet(employees: readonly EmployeeRow[]): ExportSheet {
+export function employeesSheet(
+  employees: readonly EmployeeRow[],
+  { restricted = false }: { restricted?: boolean } = {},
+): ExportSheet {
+  if (restricted) {
+    return {
+      headers: [
+        "Matrícula",
+        "Nome",
+        "Status",
+        "Obra",
+        "Sub-Obra",
+        "Turno",
+        "Área",
+        "Líder",
+        "Encarregado",
+      ],
+      rows: employees.map((employee) => [
+        employee.registration,
+        employee.name,
+        employee.status === "ATIVO" ? "Ativo" : "Inativo",
+        text(employee.client),
+        text(employee.location),
+        text(employee.shift),
+        text(employee.area),
+        text(employee.responsible_1),
+        text(employee.responsible_2),
+      ]),
+      dateColumns: [],
+    };
+  }
+
   return {
     headers: [
       "Matrícula",

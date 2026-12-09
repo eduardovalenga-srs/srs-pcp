@@ -7,8 +7,16 @@ import { ErrorState } from "@/components/shared/ErrorState";
 import { hasPermission, type PermissionKey } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
 import { getWorkforceCostManagementData } from "@/lib/repositories/workforce-cost.repository";
+import {
+  getWorkforceAllocationCostAssignments,
+  getWorkforceAllocationSubworks,
+  getWorkforceAllocationWorks,
+} from "@/lib/repositories/workforce-allocation.repository";
 import { createClient } from "@/lib/supabase/server";
-import type { WorkforceCostManagementData } from "@/lib/types/workforce-cost";
+import type {
+  WorkforceAllocationCostLinks,
+  WorkforceCostManagementData,
+} from "@/lib/types/workforce-cost";
 import type { TaxTableKind } from "@/lib/workforce-costs";
 
 const PAGE_CONFIG = {
@@ -46,10 +54,25 @@ export async function WorkforceTaxTablePage({ tableKind }: { tableKind: TaxTable
   }
 
   let data: WorkforceCostManagementData | null = null;
+  let allocationLinks: WorkforceAllocationCostLinks | null = null;
   let loadError: unknown = null;
   try {
     const client = await createClient();
-    data = await getWorkforceCostManagementData(client);
+    const [costData, works, subworks, assignments] = await Promise.all([
+      getWorkforceCostManagementData(client),
+      getWorkforceAllocationWorks(client),
+      getWorkforceAllocationSubworks(client),
+      getWorkforceAllocationCostAssignments(client),
+    ]);
+    data = costData;
+    if (hasPermission(user.access, "rh.allocations.view")) {
+      allocationLinks = {
+        works,
+        subworks,
+        taxAssignments: assignments.taxAssignments,
+        benefitAssignments: assignments.benefitAssignments,
+      };
+    }
   } catch (error) {
     loadError = error;
   }
@@ -71,6 +94,7 @@ export async function WorkforceTaxTablePage({ tableKind }: { tableKind: TaxTable
       <Header title={config.title} description={config.description} />
       <WorkforceTaxTablesManager
         data={data}
+        allocationLinks={allocationLinks ?? undefined}
         tableKind={tableKind}
         canManage={
           hasPermission(user.access, config.manage) ||

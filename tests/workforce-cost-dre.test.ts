@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type {
   EmployeeAllocationNodeRow,
+  WorkforceEpiRow,
+  WorkforceRoleEpiRow,
   WorkforceBenefitTableRow,
   WorkforceTaxTableItemRow,
 } from "@/lib/types/database";
@@ -282,7 +284,8 @@ describe("Projeção DRE", () => {
       benefits: null,
       total: 0,
       totalIncomplete: true,
-      epi: null,
+      epi: 0,
+      epiIncomplete: false,
       rent: null,
       services: null,
       administrativeAllocation: null,
@@ -305,5 +308,78 @@ describe("Projeção DRE", () => {
       missingSalaryCount: 0,
       payroll: 750,
     });
+  });
+
+  it("inclui o custo mensal de EPIs do cargo e identifica itens sem preço", () => {
+    const epi: WorkforceEpiRow = {
+      id: "epi",
+      name: "Luva",
+      ca: "12345",
+      estimated_value: 90,
+      active: true,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      created_by: null,
+      updated_by: null,
+    };
+    const unpricedEpi: WorkforceEpiRow = {
+      ...epi,
+      id: "epi-unpriced",
+      name: "Óculos",
+      estimated_value: null,
+    };
+    const roleEpis: WorkforceRoleEpiRow[] = [
+      {
+        id: "role-epi",
+        role_id: "role",
+        epi_id: epi.id,
+        replacement_frequency: "TRIMESTRAL",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        created_by: null,
+        updated_by: null,
+      },
+      {
+        id: "role-epi-unpriced",
+        role_id: "role",
+        epi_id: unpricedEpi.id,
+        replacement_frequency: "MENSAL",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        created_by: null,
+        updated_by: null,
+      },
+    ];
+    const result = buildWorkforceCostDre({
+      nodes: [
+        node("client", "CLIENT", "Obra A", null),
+        node("location", "LOCATION", "Sub-obra 1", "client"),
+      ],
+      employees: [
+        {
+          id: "worker",
+          name: "Funcionário",
+          allocation_position_id: null,
+          workforce_assignment: { clientId: "client", locationId: "location", roleId: "role" },
+        },
+      ],
+      remunerations: [],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      epis: [epi, unpricedEpi],
+      roleEpis,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows[0]).toMatchObject({
+      epi: 30,
+      epiIncomplete: true,
+      total: 30,
+      totalIncomplete: true,
+    });
+    expect(result.totals).toMatchObject({ epi: 30, epiIncomplete: true });
   });
 });

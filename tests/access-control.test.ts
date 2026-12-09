@@ -256,6 +256,9 @@ describe("access control (migrations 101+)", () => {
          values
           ($1, 'rh.allocations.view', true),
           ($1, 'rh.allocations.create_location', true),
+          ($1, 'rh.allocations.create_work_center', true),
+          ($1, 'rh.allocations.manage_exceptions', true),
+          ($1, 'rh.allocations.assign', true),
           ($1, 'rh.costs.view', true),
           ($2, 'rh.allocations.view', true),
          ($2, 'rh.allocations.create_location', true),
@@ -274,12 +277,18 @@ describe("access control (migrations 101+)", () => {
 
     const { rows: permissionChecks } = await db.query<{
       create_location: boolean;
+      create_work_center: boolean;
+      manage_exceptions: boolean;
+      assign: boolean;
       view_allocations: boolean;
       access_client: boolean;
       external: boolean;
     }>(
       `select
          public.current_profile_has_permission('rh.allocations.create_location') as create_location,
+         public.current_profile_has_permission('rh.allocations.create_work_center') as create_work_center,
+         public.current_profile_has_permission('rh.allocations.manage_exceptions') as manage_exceptions,
+         public.current_profile_has_permission('rh.allocations.assign') as assign,
          public.current_profile_has_permission('rh.allocations.view') as view_allocations,
          public.current_profile_can_access_node($1::uuid) as access_client,
          public.current_profile_is_external() as external`,
@@ -287,6 +296,9 @@ describe("access control (migrations 101+)", () => {
     );
     expect(permissionChecks[0]).toEqual({
       create_location: true,
+      create_work_center: true,
+      manage_exceptions: false,
+      assign: false,
       view_allocations: true,
       access_client: true,
       external: true,
@@ -419,6 +431,47 @@ describe("access control (migrations 101+)", () => {
         [employeeA, positionA],
       ),
     ).rejects.toThrow(/externos não podem alterar/i);
+
+    // A nova estrutura também respeita o escopo do cliente do usuário externo.
+    await asUser(db, "authenticated", externalId);
+    const { rows: externalArea } = await db.query<{ id: string; client_id: string }>(
+      `insert into public.workforce_allocation_nodes (node_type, location_id, name)
+       values ('AREA', $1, 'Área externa') returning id, client_id`,
+      [locationA],
+    );
+    expect(externalArea[0]?.client_id).toBe(clientA);
+    const { rows: externalShift } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes (node_type, parent_id, name)
+       values ('SHIFT', $1, 'Turno externo') returning id`,
+      [externalArea[0].id],
+    );
+    const createdCenter = await db.query(
+      `insert into public.workforce_allocation_nodes (node_type, parent_id, name)
+       values ('WORK_CENTER', $1, 'Centro externo')`,
+      [externalShift[0].id],
+    );
+    expect(createdCenter.affectedRows).toBe(1);
+    await expect(
+      db.query(
+        `insert into public.workforce_allocation_nodes (node_type, location_id, name)
+         values ('AREA', $1, 'Área fora do escopo')`,
+        [locationB],
+      ),
+    ).rejects.toThrow(/row-level security/i);
+    await expect(
+      db.query(
+        `update public.workforce_allocation_nodes set name = 'Edição externa' where id = $1`,
+        [externalArea[0].id],
+      ),
+    ).resolves.toMatchObject({ affectedRows: 0 });
+    await expect(
+      db.query(
+        `insert into public.workforce_allocation_exceptions (employee_id)
+         values ($1)`,
+        [employeeUnassigned],
+      ),
+    ).rejects.toThrow(/row-level security/i);
+    await asUser(db, "authenticated", externalRecruitmentId);
     await expect(
       db.query(
         `select public.import_employees('[{"company_code":"752","company_name":"SRS","registration":"X","name":"X"}]'::jsonb)`,
@@ -507,6 +560,68 @@ describe("access control (migrations 101+)", () => {
       `explain (verbose) select id from public.orders`,
     );
     expect(plan.some((row) => row["QUERY PLAN"].includes("InitPlan"))).toBe(true);
+  });
+
+  it("isola usuários externos por Obras da nova estrutura sem usar o escopo legado", async () => {
+    await asSuperUser(db);
+    const { rows: works } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Obra externa nova A'), ('Obra externa nova B')
+       returning id`,
+    );
+    const workA = works[0]?.id as string;
+    const workB = works[1]?.id as string;
+    const { rows: subworks } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_subworks (work_id, name)
+       values ($1, 'Sub-obra externa A'), ($2, 'Sub-obra externa B')
+       returning id`,
+      [workA, workB],
+    );
+    const userId = await createUser(db, "new-work-scope@test.local", "OPERADOR_F1");
+    await db.query(`update public.profiles set account_type = 'EXTERNAL' where id = $1`, [userId]);
+    await db.query(
+      `insert into public.profile_workforce_allocation_work_access (profile_id, work_id)
+       values ($1, $2)`,
+      [userId, workA],
+    );
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values
+         ($1, 'rh.allocations.view', true),
+         ($1, 'rh.allocations.create_location', true),
+         ($1, 'rh.allocations.create_area', true),
+         ($1, 'rh.allocations.create_shift', true),
+         ($1, 'rh.allocations.create_work_center', true),
+         ($1, 'rh.allocations.create_position', true)`,
+      [userId],
+    );
+
+    await asUser(db, "authenticated", userId);
+    const { rows: visibleWorks } = await db.query<{ id: string }>(
+      `select id from public.workforce_allocation_works`,
+    );
+    expect(visibleWorks.map((work) => work.id)).toEqual([workA]);
+    const { rows: visibleSubworks } = await db.query<{ id: string }>(
+      `select id from public.workforce_allocation_subworks`,
+    );
+    expect(visibleSubworks.map((subwork) => subwork.id)).toEqual([subworks[0]?.id]);
+
+    const { rows: areaRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, work_id, subwork_id, name)
+       values ('AREA', $1, $2, 'Área externa escopada')
+       returning id`,
+      [workA, subworks[0]?.id],
+    );
+    expect(areaRows).toHaveLength(1);
+    await expect(
+      db.query(
+        `insert into public.workforce_allocation_nodes
+           (node_type, work_id, subwork_id, name)
+         values ('AREA', $1, $2, 'Área externa fora do escopo')`,
+        [workB, subworks[1]?.id],
+      ),
+    ).rejects.toThrow(/row-level security/i);
   });
 
   it("agrega expedição confirmada no banco e bloqueia a RPC para externos", async () => {

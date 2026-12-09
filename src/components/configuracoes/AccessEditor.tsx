@@ -15,6 +15,7 @@ import {
   type PermissionKey,
 } from "@/lib/auth/access";
 import type { ClientRootOption } from "@/lib/repositories/access.repository";
+import type { WorkforceWorkOption } from "@/lib/repositories/access.repository";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
@@ -37,6 +38,7 @@ interface AccessEditorProps {
   value: AccessConfig;
   onChange: (next: AccessConfig) => void;
   clientRoots: ClientRootOption[];
+  workforceWorks: WorkforceWorkOption[];
   disabled?: boolean;
   /** ADMIN tem acesso total e não pode ser limitado. */
   isAdmin?: boolean;
@@ -75,6 +77,7 @@ export function AccessEditor({
   value,
   onChange,
   clientRoots,
+  workforceWorks,
   disabled = false,
   isAdmin = false,
 }: AccessEditorProps) {
@@ -93,6 +96,7 @@ export function AccessEditor({
       accountType,
       permissions,
       clientIds: accountType === "EXTERNAL" ? value.clientIds : [],
+      workforceWorkIds: accountType === "EXTERNAL" ? value.workforceWorkIds : [],
       companyCodes: accountType === "INTERNAL" ? value.companyCodes : [],
     });
   };
@@ -141,6 +145,14 @@ export function AccessEditor({
     });
   };
 
+  const toggleWorkforceWork = (workId: string, checked: boolean) => {
+    update({
+      workforceWorkIds: checked
+        ? [...new Set([...value.workforceWorkIds, workId])]
+        : value.workforceWorkIds.filter((id) => id !== workId),
+    });
+  };
+
   const toggleCompany = (companyCode: string, checked: boolean) => {
     update({
       companyCodes: checked
@@ -185,37 +197,62 @@ export function AccessEditor({
         ) : (
           <p className="text-xs text-muted-foreground">
             {value.accountType === "EXTERNAL"
-              ? "Usuário externo: vê apenas os dados do cliente vinculado, sem acesso aos demais."
+              ? "Usuário externo: vê somente as obras vinculadas em cada estrutura; os escopos são independentes."
               : "Usuário interno: o escopo de empresas abaixo limita os funcionários visíveis."}
           </p>
         )}
       </div>
 
       {value.accountType === "EXTERNAL" ? (
-        <div className="grid gap-2">
-          <Label>Clientes vinculados</Label>
-          {clientRoots.length === 0 ? (
-            <p className="rounded border border-status-warning-bg bg-status-warning-bg px-2 py-1.5 text-xs">
-              Nenhum cliente cadastrado na árvore de alocações.
+        <div className="grid gap-3">
+          <div className="grid gap-2">
+            <Label>Clientes da estrutura anterior</Label>
+            {clientRoots.length === 0 ? (
+              <p className="rounded border border-status-warning-bg bg-status-warning-bg px-2 py-1.5 text-xs">
+                Nenhum cliente cadastrado na árvore de alocações.
+              </p>
+            ) : (
+              <div className="max-h-40 space-y-1.5 overflow-auto rounded border px-2 py-2">
+                {clientRoots.map((client) => (
+                  <label key={client.id} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={value.clientIds.includes(client.id)}
+                      onCheckedChange={(checked) => toggleClient(client.id, checked === true)}
+                      disabled={locked}
+                    />
+                    {client.name}
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Este escopo libera somente funcionários e alocações da estrutura anterior.
             </p>
-          ) : (
-            <div className="max-h-40 space-y-1.5 overflow-auto rounded border px-2 py-2">
-              {clientRoots.map((client) => (
-                <label key={client.id} className="flex items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={value.clientIds.includes(client.id)}
-                    onCheckedChange={(checked) => toggleClient(client.id, checked === true)}
-                    disabled={locked}
-                  />
-                  {client.name}
-                </label>
-              ))}
-            </div>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Obrigatório ao menos um cliente. O usuário externo só enxerga funcionários e
-            alocações desses clientes.
-          </p>
+          </div>
+          <div className="grid gap-2">
+            <Label>Obras da nova estrutura</Label>
+            {workforceWorks.length === 0 ? (
+              <p className="rounded border border-status-warning-bg bg-status-warning-bg px-2 py-1.5 text-xs">
+                Nenhuma obra cadastrada na nova estrutura.
+              </p>
+            ) : (
+              <div className="max-h-40 space-y-1.5 overflow-auto rounded border px-2 py-2">
+                {workforceWorks.map((work) => (
+                  <label key={work.id} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={value.workforceWorkIds.includes(work.id)}
+                      onCheckedChange={(checked) => toggleWorkforceWork(work.id, checked === true)}
+                      disabled={locked || !work.active}
+                    />
+                    {work.name}{work.active ? "" : " (inativa)"}
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Esse escopo é separado; selecionar obras antigas não libera nenhuma obra da nova estrutura.
+            </p>
+          </div>
         </div>
       ) : (
         <div className="grid gap-2">

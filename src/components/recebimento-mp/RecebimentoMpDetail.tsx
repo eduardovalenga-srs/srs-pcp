@@ -1,6 +1,6 @@
 import type { MpReceiptDetail } from "@/lib/types/mp-receipt";
 import { formatBusinessDate, formatDateTime } from "@/lib/utils/dates";
-import { formatWeight } from "@/lib/utils/formatting";
+import { formatCurrency, formatWeight } from "@/lib/utils/formatting";
 
 interface RecebimentoMpDetailProps {
   entry: MpReceiptDetail;
@@ -24,6 +24,34 @@ export function RecebimentoMpDetail({ entry }: RecebimentoMpDetailProps) {
             </dd>
           </div>
           <div>
+            <dt className="text-xs text-muted-foreground">Série da NF</dt>
+            <dd>{entry.series || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Natureza da Operação</dt>
+            <dd>{entry.operationNature || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">CFOP</dt>
+            <dd>{entry.cfop || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">NCM</dt>
+            <dd>{entry.ncm || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">CST</dt>
+            <dd>{entry.cst || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">CFOP Retorno</dt>
+            <dd>{entry.cfopReturn || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">CFOP de Cobrança</dt>
+            <dd>{entry.cfopBilling || "—"}</dd>
+          </div>
+          <div>
             <dt className="text-xs text-muted-foreground">Usuário</dt>
             <dd>{entry.userName ?? "—"}</dd>
           </div>
@@ -38,6 +66,10 @@ export function RecebimentoMpDetail({ entry }: RecebimentoMpDetailProps) {
           <div>
             <dt className="text-xs text-muted-foreground">Registro criado em</dt>
             <dd className="tabular-nums">{formatDateTime(entry.createdAt)}</dd>
+          </div>
+          <div className="sm:col-span-2 xl:col-span-4">
+            <dt className="text-xs text-muted-foreground">Chave de acesso da NFe</dt>
+            <dd className="break-all font-mono tabular-nums">{entry.accessKey || "—"}</dd>
           </div>
           {entry.notes ? (
             <div className="sm:col-span-2 xl:col-span-4">
@@ -68,6 +100,9 @@ export function RecebimentoMpDetail({ entry }: RecebimentoMpDetailProps) {
                   <th scope="col" className="px-3 py-2 text-right font-medium">
                     Quantidade (kg)
                   </th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                    Valor total
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -77,6 +112,9 @@ export function RecebimentoMpDetail({ entry }: RecebimentoMpDetailProps) {
                     <td className="px-3 py-2 text-muted-foreground">{material.unit}</td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {formatWeight(material.quantityKg)}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {formatCurrency(material.lineValue)}
                     </td>
                   </tr>
                 ))}
@@ -102,6 +140,9 @@ export function RecebimentoMpDetail({ entry }: RecebimentoMpDetailProps) {
                   <th scope="col" className="px-3 py-2 text-right font-medium">
                     Quantidade
                   </th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                    Valor total
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -111,6 +152,9 @@ export function RecebimentoMpDetail({ entry }: RecebimentoMpDetailProps) {
                     <td className="px-3 py-2 text-muted-foreground">{item.unit}</td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {formatWeight(item.quantity)}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {formatCurrency(item.lineValue)}
                     </td>
                   </tr>
                 ))}

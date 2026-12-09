@@ -1,0 +1,179 @@
+import type {
+  WorkforceAllocationExceptionRow,
+  WorkforceAllocationLinkRow,
+  WorkforceAllocationNodeRow,
+  WorkforceAllocationNodeType,
+  WorkforceAllocationRoleOptionRow,
+  WorkforceAllocationRoleRow,
+  WorkforceAllocationSubworkRow,
+  WorkforceAllocationWorkRow,
+} from "@/lib/types/database";
+
+export type { WorkforceAllocationNodeType } from "@/lib/types/database";
+
+export type WorkforceAllocationNode = WorkforceAllocationNodeRow;
+export type WorkforceAllocationLink = WorkforceAllocationLinkRow;
+export type WorkforceAllocationException = WorkforceAllocationExceptionRow;
+export type WorkforceAllocationRoleOption = WorkforceAllocationRoleOptionRow;
+export type WorkforceAllocationRole = WorkforceAllocationRoleRow;
+export type WorkforceAllocationWork = WorkforceAllocationWorkRow;
+export type WorkforceAllocationSubwork = WorkforceAllocationSubworkRow;
+
+/** Níveis salariais do cadastro de cargos da nova estrutura. */
+export const WORKFORCE_ROLE_LEVELS = ["I", "II", "III", "IV"] as const;
+export type WorkforceRoleLevel = (typeof WORKFORCE_ROLE_LEVELS)[number];
+
+type WorkforceRoleLike = {
+  id: string;
+  work_id: string;
+  name: string;
+  level: string;
+};
+
+/** Cargo lógico da nova estrutura: um ou mais níveis com o mesmo nome na obra. */
+export type WorkforceRoleGroup<T extends WorkforceRoleLike = WorkforceRoleLike> = {
+  key: string;
+  workId: string;
+  name: string;
+  roles: T[];
+};
+
+/** Normaliza o nome para agrupar os níveis, espelhando a unicidade do banco. */
+export function normalizeWorkforceRoleName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+export function workforceRoleGroupKey(role: Pick<WorkforceRoleLike, "work_id" | "name">): string {
+  return `${role.work_id}::${normalizeWorkforceRoleName(role.name)}`;
+}
+
+/** Ordena os níveis do cargo (I, II, III, IV) antes de níveis livres/legados. */
+export function compareWorkforceRoleLevels(left: string, right: string): number {
+  const knownIndex = (level: string) => {
+    const index = WORKFORCE_ROLE_LEVELS.indexOf(level.trim().toUpperCase() as WorkforceRoleLevel);
+    return index === -1 ? WORKFORCE_ROLE_LEVELS.length : index;
+  };
+  const diff = knownIndex(left) - knownIndex(right);
+  return diff !== 0 ? diff : left.localeCompare(right, "pt-BR");
+}
+
+/**
+ * Agrupa os cargos por obra e nome. A nova estrutura grava um registro por
+ * nível; a edição de EPIs e a exibição tratam o conjunto como um único cargo.
+ */
+export function groupWorkforceRolesByCargo<T extends WorkforceRoleLike>(
+  roles: readonly T[],
+): WorkforceRoleGroup<T>[] {
+  const groups = new Map<string, WorkforceRoleGroup<T>>();
+  for (const role of roles) {
+    const key = workforceRoleGroupKey(role);
+    const current = groups.get(key);
+    if (current) current.roles.push(role);
+    else {
+      groups.set(key, {
+        key,
+        workId: role.work_id,
+        name: role.name,
+        roles: [role],
+      });
+    }
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      roles: [...group.roles].sort((left, right) =>
+        compareWorkforceRoleLevels(left.level, right.level),
+      ),
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"));
+}
+
+/** Próximo nível permitido abaixo de cada item da nova estrutura. */
+export const WORKFORCE_ALLOCATION_CHILD_KIND: Record<
+  WorkforceAllocationNodeType,
+  WorkforceAllocationNodeType | null
+> = {
+  AREA: "SHIFT",
+  SHIFT: "WORK_CENTER",
+  WORK_CENTER: "POSITION",
+  POSITION: null,
+};
+
+export const WORKFORCE_ALLOCATION_KIND_LABEL: Record<WorkforceAllocationNodeType, string> = {
+  AREA: "Área",
+  SHIFT: "Turno",
+  WORK_CENTER: "Centro de trabalho",
+  POSITION: "Posição",
+};
+
+/** Permissão de criação exigida por nível (espelha a RLS da migration 140). */
+export const WORKFORCE_ALLOCATION_CREATE_PERMISSION = {
+  AREA: "rh.allocations.create_area",
+  SHIFT: "rh.allocations.create_shift",
+  WORK_CENTER: "rh.allocations.create_work_center",
+  POSITION: "rh.allocations.create_position",
+} as const;
+
+/** Funcionário exibido no quadro de alocação. */
+export type WorkforceBoardEmployee = {
+  id: string;
+  registration: string;
+  name: string;
+  /** Posição na árvore antiga (fonte da migração). */
+  legacyPositionId: string | null;
+  /** Posição atual na nova estrutura. */
+  workforcePositionId: string | null;
+  /** Início do vínculo atual na nova estrutura. */
+  workforceStartedAt: string | null;
+};
+
+/** Vínculo ativo enriquecido com o caminho na nova estrutura. */
+export type WorkforceAllocationAssignment = {
+  employeeId: string;
+  positionId: string;
+  clientId: string;
+  locationId: string;
+  clientName: string;
+  locationName: string;
+  areaId: string | null;
+  areaName: string;
+  shiftName: string | null;
+  workCenterName: string | null;
+  positionName: string;
+  roleId: string | null;
+};
+
+/** Situação de um funcionário ativo no processo de migração. */
+export type WorkforceMigrationStatus =
+  | "MIGRADO"
+  | "PENDENTE_MIGRACAO"
+  | "EXCECAO_ABERTA"
+  | "EXCECAO_RESOLVIDA"
+  | "SEM_POSICAO_ANTERIOR";
+
+export function resolveWorkforceMigrationStatus(
+  employee: WorkforceBoardEmployee,
+  openExceptionEmployeeIds: ReadonlySet<string>,
+): WorkforceMigrationStatus {
+  if (employee.workforcePositionId) return "MIGRADO";
+  if (openExceptionEmployeeIds.has(employee.id)) return "EXCECAO_ABERTA";
+  if (employee.legacyPositionId) return "PENDENTE_MIGRACAO";
+  return "SEM_POSICAO_ANTERIOR";
+}
+
+/** Caminho exibido em seletores e resumos. */
+export function formatWorkforceAllocationPath(
+  assignment: Pick<
+    WorkforceAllocationAssignment,
+    "areaName" | "shiftName" | "workCenterName" | "positionName"
+  >,
+): string {
+  return [
+    assignment.areaName,
+    assignment.shiftName,
+    assignment.workCenterName,
+    assignment.positionName,
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join(" → ");
+}

@@ -87,6 +87,7 @@ describe("recebimento de MP — o que entra na nota (059)", () => {
       description: "TB33.40X3.38",
       unit: "KG",
       quantityKg: 50,
+      lineValue: null,
     });
   });
 
@@ -166,7 +167,7 @@ describe("recebimento de MP — material fora da OF (060)", () => {
   it("entra o item com descrição e quantidade (vírgula aceita)", () => {
     expect(
       markedMpFreeItems([draft({ description: "  Chapa 3mm ", unit: "M2", quantity: "1,5" })]),
-    ).toEqual([{ description: "Chapa 3mm", unit: "M2", quantity: 1.5 }]);
+    ).toEqual([{ description: "Chapa 3mm", unit: "M2", quantity: 1.5, lineValue: null }]);
   });
 
   it("linha começada e incompleta é barrada com mensagem clara", () => {
@@ -284,7 +285,15 @@ describe("recebimento de MP — renderização", () => {
       orderCode: "OF 100",
       customerName: "Cliente A",
       entryNumber: "NF-45",
+      series: "3",
       entryDate: "2026-11-10",
+      operationNature: "Retorno de industrialização",
+      cfop: "1902",
+      ncm: "73089010",
+      cst: "050",
+      cfopReturn: "5902",
+      cfopBilling: "5124",
+      accessKey: "1".repeat(44),
       notes: "Conferido",
       createdAt: "2026-11-10T12:00:00Z",
       userName: "Maria",
@@ -294,9 +303,10 @@ describe("recebimento de MP — renderização", () => {
           description: CHAPA.description,
           unit: CHAPA.unit,
           quantityKg: 3.5,
+          lineValue: 80.25,
         },
       ],
-      freeItems: [{ description: "Perfil", unit: "UN", quantity: 4 }],
+      freeItems: [{ description: "Perfil", unit: "UN", quantity: 4, lineValue: 19.9 }],
     };
     const markup = html(
       createElement(RecebimentoMpForm, {
@@ -310,10 +320,20 @@ describe("recebimento de MP — renderização", () => {
     expect(markup).toContain("Cliente A");
     expect(markup).toContain("OF 100");
     expect(markup).toContain('value="NF-45"');
+    expect(markup).toContain('value="3"');
+    expect(markup).toContain('value="Retorno de industrialização"');
+    expect(markup).toContain('value="1902"');
+    expect(markup).toContain('value="73089010"');
+    expect(markup).toContain('value="050"');
+    expect(markup).toContain('value="5902"');
+    expect(markup).toContain('value="5124"');
+    expect(markup).toContain(`value="${"1".repeat(44)}"`);
     expect(markup).toContain('value="2026-11-10"');
     expect(markup).toContain('value="Conferido"');
     expect(markup).toContain('value="3.5"');
+    expect(markup).toContain('value="80.25"');
     expect(markup).toContain('value="Perfil"');
+    expect(markup).toContain('value="19.9"');
     expect(markup).toContain("Salvar alterações");
     expect(markup).toContain("= saldo");
     expect(markup).toContain("Preencher saldo de CHAPA 3MM");

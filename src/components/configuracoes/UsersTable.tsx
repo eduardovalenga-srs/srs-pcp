@@ -13,7 +13,10 @@ import {
 } from "@/lib/actions/users.actions";
 import { permissionsForAccessEditor, type AccessConfig } from "@/lib/auth/access";
 import { ROLES, ROLE_LABELS, type Role } from "@/lib/constants/orders";
-import type { ClientRootOption } from "@/lib/repositories/access.repository";
+import type {
+  ClientRootOption,
+  WorkforceWorkOption,
+} from "@/lib/repositories/access.repository";
 import type { ManagedUser } from "@/lib/services/users.service";
 import { formatDateTime } from "@/lib/utils/dates";
 import { AccessEditor } from "@/components/configuracoes/AccessEditor";
@@ -42,12 +45,19 @@ interface UsersTableProps {
   currentUser: { id: string; email: string };
   canManageUsers: boolean;
   clientRoots: ClientRootOption[];
+  workforceWorks: WorkforceWorkOption[];
 }
 
 type ToggleTarget = { user: ManagedUser; active: boolean } | null;
 
 /** Tabela de usuários: perfil, status, acesso e ações de administração. */
-export function UsersTable({ users, currentUser, canManageUsers, clientRoots }: UsersTableProps) {
+export function UsersTable({
+  users,
+  currentUser,
+  canManageUsers,
+  clientRoots,
+  workforceWorks,
+}: UsersTableProps) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [toggleTarget, setToggleTarget] = useState<ToggleTarget>(null);
@@ -65,6 +75,7 @@ export function UsersTable({ users, currentUser, canManageUsers, clientRoots }: 
       accessProfileId: user.access.accessProfileId,
       permissions: permissionsForAccessEditor(user.access.permissions, user.access.accountType),
       clientIds: user.access.clientIds,
+      workforceWorkIds: user.access.workforceWorkIds,
       companyCodes: user.access.companyCodes,
     });
   };
@@ -83,6 +94,7 @@ export function UsersTable({ users, currentUser, canManageUsers, clientRoots }: 
         accountType: accessValue.accountType,
         permissions: accessValue.permissions,
         clientIds: accessValue.clientIds,
+        workforceWorkIds: accessValue.workforceWorkIds,
         companyCodes: accessValue.companyCodes,
       });
       if (!result.success) {
@@ -177,7 +189,9 @@ export function UsersTable({ users, currentUser, canManageUsers, clientRoots }: 
             Contas desativadas não entram e perdem a sessão na hora.
           </p>
         </div>
-        {canManageUsers ? <CreateUserDialog clientRoots={clientRoots} /> : null}
+        {canManageUsers ? (
+          <CreateUserDialog clientRoots={clientRoots} workforceWorks={workforceWorks} />
+        ) : null}
       </div>
       <div className="overflow-auto lg:max-h-[calc(100dvh-15rem)]">
         <table className="w-full text-sm">
@@ -423,6 +437,7 @@ export function UsersTable({ users, currentUser, canManageUsers, clientRoots }: 
               value={accessValue}
               onChange={setAccessValue}
               clientRoots={clientRoots}
+              workforceWorks={workforceWorks}
               isAdmin={accessTarget?.role === "ADMIN"}
               disabled={accessBusy}
             />

@@ -62,6 +62,18 @@ export interface MpReceiptMaterial {
   balanceKg: number;
 }
 
+/** Dados fiscais adicionais da nota de entrada. */
+export interface MpReceiptFiscalData {
+  series: string | null;
+  operationNature: string | null;
+  cfop: string | null;
+  ncm: string | null;
+  cst: string | null;
+  cfopReturn: string | null;
+  cfopBilling: string | null;
+  accessKey: string | null;
+}
+
 /**
  * Material recebido FORA DA OF numa nota de entrada (060): descrição +
  * unidade de medida + quantidade. É só registro — não mexe no saldo da
@@ -71,6 +83,7 @@ export interface MpReceiptFreeItem {
   description: string;
   unit: string;
   quantity: number;
+  lineValue: number | null;
 }
 
 /**
@@ -82,8 +95,16 @@ export interface MpReceiptHistoryEntry {
   number: number;
   /** Nº digitado da nota de entrada. */
   entryNumber: string;
+  series: string | null;
   /** Data da nota de entrada (AAAA-MM-DD). */
   entryDate: string | null;
+  operationNature: string | null;
+  cfop: string | null;
+  ncm: string | null;
+  cst: string | null;
+  cfopReturn: string | null;
+  cfopBilling: string | null;
+  accessKey: string | null;
   notes: string | null;
   createdAt: string;
   userName: string | null;
@@ -92,6 +113,7 @@ export interface MpReceiptHistoryEntry {
     description: string;
     unit: string;
     quantityKg: number;
+    lineValue: number | null;
   }[];
   /** Materiais recebidos fora da OF nesta mesma nota (060). */
   freeItems: MpReceiptFreeItem[];
@@ -103,6 +125,13 @@ export interface MpReceiptListEntry
     MpReceiptHistoryEntry,
     "id" | "number" | "entryNumber" | "entryDate" | "userName" | "materials"
   > {
+  series: string | null;
+  operationNature: string | null;
+  cfop: string | null;
+  ncm: string | null;
+  cst: string | null;
+  cfopReturn: string | null;
+  cfopBilling: string | null;
   orderCode: string | null;
   customerName: string | null;
 }

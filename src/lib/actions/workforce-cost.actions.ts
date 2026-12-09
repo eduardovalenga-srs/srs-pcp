@@ -12,6 +12,7 @@ import {
 } from "@/lib/repositories/recruitment.repository";
 import {
   createCostClient,
+  deleteWorkforceAllocationCostItem,
   deleteWorkforceTaxTable,
   deleteWorkforceTaxTableItem,
   saveWorkforceBenefitTable,
@@ -22,6 +23,7 @@ import {
   createWorkLocation,
   deleteCostItem,
   saveCostItem,
+  saveWorkforceAllocationCostItem,
   saveWorkforceLocationCostTables,
   saveWorkforceTaxTable,
   saveWorkforceTaxTableLocations,
@@ -34,6 +36,7 @@ import {
   seedReferenceCostItems,
   setCostClientActive,
   setCostItemActive,
+  setWorkforceAllocationCostItemActive,
   setWorkLocationActive,
   updateCostClient,
   updateWorkforceFunction,
@@ -383,6 +386,64 @@ export async function saveCostItemAction(
     const id = await saveCostItem(client, parsed.data, user.id);
     revalidateCostViews();
     return { success: true, message: "Componente de custo salvo.", id };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
+  }
+}
+
+export async function saveWorkforceAllocationCostItemAction(
+  input: SaveCostItemInput,
+): Promise<WorkforceCostActionResult> {
+  try {
+    const parsed = saveCostItemSchema.safeParse(input);
+    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+    if (parsed.data.category !== "OUTRA_DESPESA") {
+      return { success: false, message: "Encargos e benefícios devem ser vinculados por suas tabelas próprias." };
+    }
+    const user = await requirePermission("rh.despesas.manage");
+    const client = await createClient();
+    const id = await saveWorkforceAllocationCostItem(client, parsed.data, user.id);
+    revalidateCostViews();
+    revalidatePath("/rh/alocacoes");
+    return { success: true, message: "Despesa salva na nova estrutura.", id };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
+  }
+}
+
+export async function setWorkforceAllocationCostItemActiveAction(input: {
+  id: string;
+  active: boolean;
+}): Promise<WorkforceCostActionResult> {
+  try {
+    const parsed = setCostItemActiveSchema.safeParse(input);
+    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+    const user = await requirePermission("rh.despesas.manage");
+    const client = await createClient();
+    await setWorkforceAllocationCostItemActive(client, parsed.data.id, parsed.data.active, user.id);
+    revalidateCostViews();
+    revalidatePath("/rh/alocacoes");
+    return {
+      success: true,
+      message: parsed.data.active ? "Despesa reativada na nova estrutura." : "Despesa inativada na nova estrutura.",
+    };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
+  }
+}
+
+export async function deleteWorkforceAllocationCostItemAction(input: {
+  id: string;
+}): Promise<WorkforceCostActionResult> {
+  try {
+    const parsed = deleteCostItemSchema.safeParse(input);
+    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+    await requirePermission("rh.despesas.manage");
+    const client = await createClient();
+    await deleteWorkforceAllocationCostItem(client, parsed.data.id);
+    revalidateCostViews();
+    revalidatePath("/rh/alocacoes");
+    return { success: true, message: "Despesa removida da nova estrutura." };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }

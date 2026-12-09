@@ -10,8 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   deleteCostItemAction,
+  deleteWorkforceAllocationCostItemAction,
   saveCostItemAction,
+  saveWorkforceAllocationCostItemAction,
   setCostItemActiveAction,
+  setWorkforceAllocationCostItemActiveAction,
 } from "@/lib/actions/workforce-cost.actions";
 import type { CostItemRow, CostItemCategoryValue, CostItemGroupValue } from "@/lib/types/database";
 import type { WorkforceCostManagementData } from "@/lib/types/workforce-cost";
@@ -77,10 +80,12 @@ export function WorkforceCostItemsManager({
   category,
   data,
   canManage,
+  independent = false,
 }: {
   category: CostItemCategoryValue;
   data: WorkforceCostManagementData;
   canManage: boolean;
+  independent?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -150,7 +155,7 @@ export function WorkforceCostItemsManager({
     if (!canManage) return;
     setError("");
     startTransition(async () => {
-      const result = await saveCostItemAction({
+      const input = {
         id: draft.id,
         locationId: draft.locationId,
         roleId: draft.roleId || null,
@@ -166,7 +171,10 @@ export function WorkforceCostItemsManager({
           : null,
         validFrom: draft.validFrom,
         validTo: draft.validTo || null,
-      });
+      };
+      const result = independent
+        ? await saveWorkforceAllocationCostItemAction(input)
+        : await saveCostItemAction(input);
       if (!result.success) {
         setError(result.message);
         toast.error(result.message);
@@ -181,7 +189,9 @@ export function WorkforceCostItemsManager({
   function toggleActive(item: CostItemRow) {
     setError("");
     startTransition(async () => {
-      const result = await setCostItemActiveAction({ id: item.id, active: !item.active });
+      const result = independent
+        ? await setWorkforceAllocationCostItemActiveAction({ id: item.id, active: !item.active })
+        : await setCostItemActiveAction({ id: item.id, active: !item.active });
       if (!result.success) {
         setError(result.message);
         toast.error(result.message);
@@ -196,7 +206,9 @@ export function WorkforceCostItemsManager({
     if (pending || !window.confirm(`Excluir “${item.name}”?`)) return;
     setError("");
     startTransition(async () => {
-      const result = await deleteCostItemAction({ id: item.id });
+      const result = independent
+        ? await deleteWorkforceAllocationCostItemAction({ id: item.id })
+        : await deleteCostItemAction({ id: item.id });
       if (!result.success) {
         setError(result.message);
         toast.error(result.message);

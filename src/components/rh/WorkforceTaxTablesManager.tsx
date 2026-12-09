@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { WorkforceAllocationTableAssignmentsManager } from "@/components/rh/WorkforceAllocationTableAssignmentsManager";
 import {
   deleteWorkforceTaxTableAction,
   deleteWorkforceTaxTableItemAction,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/actions/workforce-cost.actions";
 import type { CostItemGroupValue, WorkforceTaxTableItemRow } from "@/lib/types/database";
 import type {
+  WorkforceAllocationCostLinks,
   WorkforceCostManagementData,
   WorkforceTaxTableSummary,
 } from "@/lib/types/workforce-cost";
@@ -93,10 +95,12 @@ export function WorkforceTaxTablesManager({
   data,
   canManage,
   tableKind,
+  allocationLinks,
 }: {
   data: WorkforceCostManagementData;
   canManage: boolean;
   tableKind: TaxTableKind;
+  allocationLinks?: WorkforceAllocationCostLinks;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -780,6 +784,20 @@ export function WorkforceTaxTablesManager({
         ) : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </section>
+
+      {selectedTable && !editingTable && editingTableId === null && allocationLinks ? (
+        <WorkforceAllocationTableAssignmentsManager
+          key={selectedTable.id}
+          tableKind={tableKind}
+          tableId={selectedTable.id}
+          tableName={selectedTable.name}
+          tableActive={selectedTable.active}
+          links={allocationLinks}
+          taxTables={data.taxTables}
+          benefitTables={data.benefitTables}
+          canManage={canManage}
+        />
+      ) : null}
 
       {selectedTable && !editingTable ? (
         <section className="space-y-4">

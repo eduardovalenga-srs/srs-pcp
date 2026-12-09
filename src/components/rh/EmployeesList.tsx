@@ -221,32 +221,34 @@ export function EmployeesList({
           ) : null}
         </div>
         <div className="flex gap-2">
-          {!restricted ? (
-            <ExportButton
-              endpoint="/api/export/funcionarios"
-              fallbackFileName="export-funcionarios.xlsx"
-              params={{
-                registration: filters.registration,
-                name: filters.name,
-                company: filters.company,
-                status: filters.status,
-                registeredClient: filters.registeredClient,
-                registeredFunction: filters.registeredFunction,
-                location: filters.location,
-                shift: filters.shift,
-                area: filters.area,
-                client: filters.client,
-                responsible1: filters.responsible1,
-                responsible2: filters.responsible2,
-                admissionFrom: filters.admissionFrom,
-                admissionTo: filters.admissionTo,
-                dismissalFrom: filters.dismissalFrom,
-                dismissalTo: filters.dismissalTo,
-                sort: sort.key,
-                sortDir: sort.direction,
-              }}
-            />
-          ) : null}
+          <ExportButton
+            endpoint="/api/export/funcionarios"
+            fallbackFileName="export-funcionarios.xlsx"
+            params={{
+              registration: filters.registration,
+              name: filters.name,
+              status: filters.status,
+              location: filters.location,
+              shift: filters.shift,
+              area: filters.area,
+              client: filters.client,
+              responsible1: filters.responsible1,
+              responsible2: filters.responsible2,
+              ...(!restricted
+                ? {
+                    company: filters.company,
+                    registeredClient: filters.registeredClient,
+                    registeredFunction: filters.registeredFunction,
+                    admissionFrom: filters.admissionFrom,
+                    admissionTo: filters.admissionTo,
+                    dismissalFrom: filters.dismissalFrom,
+                    dismissalTo: filters.dismissalTo,
+                  }
+                : {}),
+              sort: sort.key,
+              sortDir: sort.direction,
+            }}
+          />
           {canImport ? (
             <Button size="sm" variant="outline" asChild>
               <Link href="/rh/funcionarios/importacao"><Upload className="h-4 w-4" aria-hidden />Importar</Link>

@@ -17,7 +17,7 @@ import type {
 } from "@/lib/types/mp-receipt";
 import { formatDate, todayISODate } from "@/lib/utils/dates";
 import { errorMessage } from "@/lib/utils/supabase-result";
-import { formatWeight, roundWeight } from "@/lib/utils/formatting";
+import { formatWeight, parseQuantity, roundTo, roundWeight } from "@/lib/utils/formatting";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,6 +68,25 @@ function parseKg(text: string | undefined): number {
   return Number.isFinite(quantity) && quantity > 0 ? roundWeight(quantity) : 0;
 }
 
+function parseLineValue(text: string | undefined): number | null {
+  if (!text?.trim()) return null;
+  const parsed = parseQuantity(text);
+  return parsed === null || parsed < 0 ? null : roundTo(parsed, 2);
+}
+
+function invalidMaterialLineValue(
+  materials: readonly MpReceiptMaterial[],
+  values: Record<string, string>,
+): string | null {
+  for (const material of materials) {
+    const raw = values[material.materialKey];
+    if (raw?.trim() && parseLineValue(raw) === null) {
+      return `Informe um valor válido para ${material.description}.`;
+    }
+  }
+  return null;
+}
+
 /**
  * Materiais com kg informado (> 0) — o payload da nota de entrada.
  * A chave do material (`materialKey`) identifica a linha.
@@ -75,11 +94,13 @@ function parseKg(text: string | undefined): number {
 export function markedMpMaterials(
   materials: readonly MpReceiptMaterial[],
   quantities: Record<string, string>,
+  lineValues: Record<string, string> = {},
 ): {
   materialKey: string;
   description: string;
   unit: string;
   quantityKg: number;
+  lineValue: number | null;
 }[] {
   return materials.flatMap((material) => {
     const quantityKg = parseKg(quantities[material.materialKey]);
@@ -90,6 +111,7 @@ export function markedMpMaterials(
             description: material.description,
             unit: material.unit,
             quantityKg,
+            lineValue: parseLineValue(lineValues[material.materialKey]),
           },
         ]
       : [];
@@ -106,8 +128,9 @@ export function canSaveMpReceipt(
   materials: readonly MpReceiptMaterial[],
   quantities: Record<string, string>,
   freeItems: readonly MpFreeItemDraft[] = [],
+  lineValues: Record<string, string> = {},
 ): boolean {
-  if (markedMpMaterials(materials, quantities).length > 0) return true;
+  if (markedMpMaterials(materials, quantities, lineValues).length > 0) return true;
   if (markedMpFreeItems(freeItems).length > 0) return true;
   return freeItems.some((item) => item.description.trim() !== "" || item.quantity.trim() !== "");
 }
@@ -190,16 +213,33 @@ export function RecebimentoMpForm({
       ]),
     ),
   );
+  const [lineValues, setLineValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      (initialEntry?.materials ?? []).map((material) => [
+        material.materialKey,
+        material.lineValue === null ? "" : String(material.lineValue),
+      ]),
+    ),
+  );
   const [freeItems, setFreeItems] = useState<MpFreeItemDraft[]>(() =>
     (initialEntry?.freeItems ?? []).map((item) => ({
       ...newMpFreeItem(),
       description: item.description,
       unit: item.unit as MpFreeItemDraft["unit"],
       quantity: String(item.quantity),
+      lineValue: item.lineValue === null ? "" : String(item.lineValue),
     })),
   );
   const [entryNumber, setEntryNumber] = useState(initialEntry?.entryNumber ?? "");
   const [entryDate, setEntryDate] = useState(initialEntry?.entryDate ?? todayISODate());
+  const [series, setSeries] = useState(initialEntry?.series ?? "");
+  const [operationNature, setOperationNature] = useState(initialEntry?.operationNature ?? "");
+  const [cfop, setCfop] = useState(initialEntry?.cfop ?? "");
+  const [ncm, setNcm] = useState(initialEntry?.ncm ?? "");
+  const [cst, setCst] = useState(initialEntry?.cst ?? "");
+  const [cfopReturn, setCfopReturn] = useState(initialEntry?.cfopReturn ?? "");
+  const [cfopBilling, setCfopBilling] = useState(initialEntry?.cfopBilling ?? "");
+  const [accessKey, setAccessKey] = useState(initialEntry?.accessKey ?? "");
   const [notes, setNotes] = useState(initialEntry?.notes ?? "");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -226,9 +266,18 @@ export function RecebimentoMpForm({
   const resetEntry = () => {
     setMaterials(null);
     setQuantities({});
+    setLineValues({});
     setFreeItems([]);
     setEntryNumber("");
     setEntryDate(todayISODate());
+    setSeries("");
+    setOperationNature("");
+    setCfop("");
+    setNcm("");
+    setCst("");
+    setCfopReturn("");
+    setCfopBilling("");
+    setAccessKey("");
     setNotes("");
   };
 
@@ -255,6 +304,7 @@ export function RecebimentoMpForm({
       }
       setMaterials(result.materials);
       setQuantities(initialMpQuantities());
+      setLineValues({});
     } catch (error) {
       console.error("[RecebimentoMpForm]", error);
       toast.error(errorMessage(error));
@@ -271,8 +321,13 @@ export function RecebimentoMpForm({
       toast.error(invalidFreeItem);
       return;
     }
+    const invalidMaterialValue = invalidMaterialLineValue(materials, lineValues);
+    if (invalidMaterialValue) {
+      toast.error(invalidMaterialValue);
+      return;
+    }
 
-    const marked = markedMpMaterials(materials, quantities);
+    const marked = markedMpMaterials(materials, quantities, lineValues);
     const markedFree = markedMpFreeItems(freeItems);
     if (marked.length === 0 && markedFree.length === 0) {
       toast.error("Informe o peso de uma matéria-prima da OF ou adicione um item fora da OF.");
@@ -289,6 +344,14 @@ export function RecebimentoMpForm({
         orderId: saveOrderId,
         entryNumber: entryNumber.trim(),
         entryDate: entryDate || null,
+        series,
+        operationNature,
+        cfop,
+        ncm,
+        cst,
+        cfopReturn,
+        cfopBilling,
+        accessKey,
         notes,
         materials: marked,
         freeItems: markedFree,
@@ -310,7 +373,7 @@ export function RecebimentoMpForm({
     }
   };
 
-  const marked = materials ? markedMpMaterials(materials, quantities) : [];
+  const marked = materials ? markedMpMaterials(materials, quantities, lineValues) : [];
   const markedKg = marked.reduce((total, material) => total + material.quantityKg, 0);
   const markedFree = markedMpFreeItems(freeItems);
 
@@ -410,7 +473,7 @@ export function RecebimentoMpForm({
               saving ||
               !materials ||
               (!initialEntry && !selectedOf) ||
-              !canSaveMpReceipt(materials, quantities, freeItems)
+              !canSaveMpReceipt(materials, quantities, freeItems, lineValues)
             }
             onClick={() => void handleSave()}
           >
@@ -434,7 +497,7 @@ export function RecebimentoMpForm({
       {materials ? (
         <div className="space-y-2">
           {/* NOTA DE ENTRADA: nº + data (cabeçalho da nota). */}
-          <div className="grid gap-3 rounded border bg-card p-3 md:grid-cols-3">
+          <div className="grid gap-3 rounded border bg-card p-3 md:grid-cols-2 xl:grid-cols-4">
             <div className="space-y-1">
               <Label htmlFor="mp-nota-numero" className="text-xs text-muted-foreground">
                 Nº da nota de entrada
@@ -463,6 +526,78 @@ export function RecebimentoMpForm({
             </div>
 
             <div className="space-y-1">
+              <Label htmlFor="mp-nota-serie" className="text-xs text-muted-foreground">
+                Série da NF
+              </Label>
+              <Input
+                id="mp-nota-serie"
+                value={series}
+                onChange={(event) => setSeries(event.target.value)}
+                disabled={!canEdit}
+                maxLength={20}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="mp-natureza-operacao" className="text-xs text-muted-foreground">
+                Natureza da Operação
+              </Label>
+              <Input
+                id="mp-natureza-operacao"
+                value={operationNature}
+                onChange={(event) => setOperationNature(event.target.value)}
+                disabled={!canEdit}
+                maxLength={100}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="mp-cfop" className="text-xs text-muted-foreground">
+                CFOP
+              </Label>
+              <Input id="mp-cfop" value={cfop} onChange={(event) => setCfop(event.target.value)} disabled={!canEdit} maxLength={4} />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="mp-ncm" className="text-xs text-muted-foreground">NCM</Label>
+              <Input id="mp-ncm" value={ncm} onChange={(event) => setNcm(event.target.value)} disabled={!canEdit} maxLength={8} />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="mp-cst" className="text-xs text-muted-foreground">CST</Label>
+              <Input id="mp-cst" value={cst} onChange={(event) => setCst(event.target.value)} disabled={!canEdit} maxLength={3} />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="mp-cfop-retorno" className="text-xs text-muted-foreground">
+                CFOP Retorno
+              </Label>
+              <Input id="mp-cfop-retorno" value={cfopReturn} onChange={(event) => setCfopReturn(event.target.value)} disabled={!canEdit} maxLength={4} />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="mp-cfop-cobranca" className="text-xs text-muted-foreground">
+                CFOP de Cobrança
+              </Label>
+              <Input id="mp-cfop-cobranca" value={cfopBilling} onChange={(event) => setCfopBilling(event.target.value)} disabled={!canEdit} maxLength={4} />
+            </div>
+
+            <div className="space-y-1 md:col-span-2 xl:col-span-4">
+              <Label htmlFor="mp-chave-acesso" className="text-xs text-muted-foreground">
+                Chave de acesso da NFe
+              </Label>
+              <Input
+                id="mp-chave-acesso"
+                value={accessKey}
+                onChange={(event) => setAccessKey(event.target.value.replace(/\D/g, "").slice(0, 44))}
+                disabled={!canEdit}
+                inputMode="numeric"
+                maxLength={44}
+                placeholder="44 dígitos"
+              />
+            </div>
+
+            <div className="space-y-1 md:col-span-2 xl:col-span-4">
               <Label htmlFor="mp-recebimento-notas" className="text-xs text-muted-foreground">
                 Observação
               </Label>
@@ -504,6 +639,9 @@ export function RecebimentoMpForm({
                   </th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">
                     Recebido nesta nota
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                    Valor total (R$)
                   </th>
                 </tr>
               </thead>
@@ -577,6 +715,23 @@ export function RecebimentoMpForm({
                           = saldo
                         </Button>
                       </div>
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <Input
+                        id={`mp-valor-${material.materialKey}`}
+                        inputMode="decimal"
+                        value={lineValues[material.materialKey] ?? ""}
+                        onChange={(event) =>
+                          setLineValues((previous) => ({
+                            ...previous,
+                            [material.materialKey]: event.target.value,
+                          }))
+                        }
+                        placeholder="0,00"
+                        disabled={!canEdit}
+                        className="ml-auto w-32 text-right tabular-nums"
+                        aria-label={`Valor total de ${material.description} nesta nota`}
+                      />
                     </td>
                   </tr>
                 ))}

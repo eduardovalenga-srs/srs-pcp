@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { WorkforceAllocationTableAssignmentsManager } from "@/components/rh/WorkforceAllocationTableAssignmentsManager";
 import {
   saveWorkforceBenefitTableAction,
   saveWorkforceBenefitTableLocationsAction,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/actions/workforce-cost.actions";
 import type { WorkforceBenefitTableRow } from "@/lib/types/database";
 import type {
+  WorkforceAllocationCostLinks,
   WorkforceBenefitTableSummary,
   WorkforceCostManagementData,
 } from "@/lib/types/workforce-cost";
@@ -57,9 +59,11 @@ const SELECT_CLASS = "h-9 w-full rounded-md border border-input bg-background px
 export function WorkforceBenefitTablesManager({
   data,
   canManage,
+  allocationLinks,
 }: {
   data: WorkforceCostManagementData;
   canManage: boolean;
+  allocationLinks?: WorkforceAllocationCostLinks;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -465,6 +469,19 @@ export function WorkforceBenefitTablesManager({
             </Button>
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           </form>
+        ) : null}
+        {selectedTable && !editing && allocationLinks ? (
+          <WorkforceAllocationTableAssignmentsManager
+            key={selectedTable.id}
+            tableKind="BENEFICIOS"
+            tableId={selectedTable.id}
+            tableName={selectedTable.name}
+            tableActive={selectedTable.active}
+            links={allocationLinks}
+            taxTables={data.taxTables}
+            benefitTables={data.benefitTables}
+            canManage={canManage}
+          />
         ) : null}
         {error && !editing ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </section>

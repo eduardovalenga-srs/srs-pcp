@@ -4283,3 +4283,678 @@ describe("139_move_year_end_bonus_to_provisions", () => {
     }
   });
 });
+
+describe("140_workforce_allocation_structure", () => {
+  it("monta a nova hierarquia, transfere sem duplicar vínculo, resolve exceções e preserva a árvore antiga", async () => {
+    await asSuperUser(db);
+
+    const { rows: legacyClients } = await db.query<{ id: string }>(
+      `insert into public.employee_allocation_nodes
+         (company_code, company_name, parent_id, node_type, name)
+       values
+         ('CLIENTES', 'Clientes', null, 'CLIENT', 'Obra 140 Nova Estrutura'),
+         ('CLIENTES', 'Clientes', null, 'CLIENT', 'Obra 140 Outra Obra')
+       returning id`,
+    );
+    const clientId = legacyClients[0]?.id as string;
+    const otherClientId = legacyClients[1]?.id as string;
+
+    const insertLegacyChild = async (
+      parentId: string,
+      type: string,
+      name: string,
+    ): Promise<string> => {
+      const { rows } = await db.query<{ id: string }>(
+        `insert into public.employee_allocation_nodes
+           (company_code, company_name, parent_id, node_type, name)
+         values ('CLIENTES', 'Clientes', $1, $2, $3)
+         returning id`,
+        [parentId, type, name],
+      );
+      return rows[0]?.id as string;
+    };
+
+    const locationId = await insertLegacyChild(clientId, "LOCATION", "Sub-obra 140");
+    const legacyShiftId = await insertLegacyChild(locationId, "SHIFT", "Turno legado 140");
+    const legacyAreaId = await insertLegacyChild(legacyShiftId, "AREA", "Área legada 140");
+    const legacyPositionId = await insertLegacyChild(
+      legacyAreaId,
+      "POSITION",
+      "Posição legada 140",
+    );
+
+    const { rows: functions } = await db.query<{ id: string; client_id: string }>(
+      `insert into public.recruitment_functions (client_id, name)
+       values ($1, 'Soldador 140'), ($2, 'Soldador 140')
+       returning id, client_id`,
+      [clientId, otherClientId],
+    );
+    const ownFunctionId = functions.find((row) => row.client_id === clientId)?.id as string;
+    const otherFunctionId = functions.find((row) => row.client_id === otherClientId)?.id as string;
+
+    const { rows: roles } = await db.query<{ id: string }>(
+      `insert into public.recruitment_approved_roles
+         (function_id, level, base_salary)
+       values
+         ($1, 'Pleno 140', 3000),
+         ($2, 'Pleno 140', 3000)
+       returning id`,
+      [ownFunctionId, otherFunctionId],
+    );
+    const ownRoleId = roles[0]?.id as string;
+    const otherRoleId = roles[1]?.id as string;
+
+    const { rows: employeeRows } = await db.query<{ id: string }>(
+      `insert into public.employees (company_code, company_name, registration, name)
+       values
+         ('752', 'SRS DESENVOLVIMENTO LTDA', 'ESTRUT-140-1', 'Funcionário Estrutura Um'),
+         ('752', 'SRS DESENVOLVIMENTO LTDA', 'ESTRUT-140-2', 'Funcionário Estrutura Dois'),
+         ('752', 'SRS DESENVOLVIMENTO LTDA', 'ESTRUT-140-3', 'Funcionário Estrutura Três')
+       returning id`,
+    );
+    const firstEmployee = employeeRows[0]?.id as string;
+    const secondEmployee = employeeRows[1]?.id as string;
+    const thirdEmployee = employeeRows[2]?.id as string;
+
+    const gestorId = await createUser(db, "estrutura-140-manager@test.local", "GESTOR");
+    await asUser(db, "authenticated", gestorId);
+
+    await db.query(`select public.assign_employee_allocation($1::uuid, $2::uuid)`, [
+      firstEmployee,
+      legacyPositionId,
+    ]);
+
+    const { rows: areaRows } = await db.query<{
+      id: string;
+      client_id: string;
+      location_id: string;
+    }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, location_id, name, leader, supervisor)
+       values ('AREA', null, $1, 'Área Nova 140', 'Líder 140', 'Encarregado 140')
+       returning id, client_id, location_id`,
+      [locationId],
+    );
+    const areaId = areaRows[0]?.id as string;
+    expect(areaRows[0]).toMatchObject({ client_id: clientId, location_id: locationId });
+
+    await db.query(
+      `update public.workforce_allocation_nodes
+          set leader = 'Líder atualizado 140', supervisor = 'Encarregado atualizado 140'
+        where id = $1`,
+      [areaId],
+    );
+
+    const { rows: shiftRows } = await db.query<{ id: string; client_id: string }>(
+      `insert into public.workforce_allocation_nodes (node_type, parent_id, name)
+       values ('SHIFT', $1, 'Turno Novo 140')
+       returning id, client_id`,
+      [areaId],
+    );
+    const shiftId = shiftRows[0]?.id as string;
+    expect(shiftRows[0]?.client_id).toBe(clientId);
+
+    await expect(
+      db.query(
+        `insert into public.workforce_allocation_nodes (node_type, parent_id, name)
+         values ('WORK_CENTER', $1, 'Centro fora de ordem 140')`,
+        [areaId],
+      ),
+    ).rejects.toThrow(/nível informado não pode ser criado/i);
+
+    const { rows: centerRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes (node_type, parent_id, name)
+       values ('WORK_CENTER', $1, 'Centro de Trabalho 140')
+       returning id`,
+      [shiftId],
+    );
+    const workCenterId = centerRows[0]?.id as string;
+
+    await expect(
+      db.query(
+        `insert into public.workforce_allocation_nodes
+           (node_type, parent_id, name, role_id)
+         values ('POSITION', $1, 'Posição cargo de outra obra 140', $2)`,
+        [workCenterId, otherRoleId],
+      ),
+    ).rejects.toThrow(/outra obra/i);
+
+    const { rows: positionRows } = await db.query<{ id: string; role_id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, name, role_id)
+       values
+         ('POSITION', $1, 'Posição Nova 140 A', $2),
+         ('POSITION', $1, 'Posição Nova 140 B', $2),
+         ('POSITION', $1, 'Posição Nova 140 C', $2)
+       returning id, role_id`,
+      [workCenterId, ownRoleId],
+    );
+    const firstPosition = positionRows[0]?.id as string;
+    const secondPosition = positionRows[1]?.id as string;
+    const thirdPosition = positionRows[2]?.id as string;
+
+    const { rows: roleOptions } = await db.query<{ id: string; name: string }>(
+      `select id, name from public.workforce_allocation_role_options where id = $1`,
+      [ownRoleId],
+    );
+    expect(roleOptions).toEqual([{ id: ownRoleId, name: "Soldador 140" }]);
+    const { rows: roleSalaryColumn } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from information_schema.columns
+        where table_schema = 'public'
+          and table_name = 'workforce_allocation_role_options'
+          and column_name = 'base_salary'`,
+    );
+    expect(roleSalaryColumn[0]?.count).toBe(0);
+
+    // Exceção explícita para funcionário ativo sem posição anterior.
+    await db.query(
+      `insert into public.workforce_allocation_exceptions (employee_id, reason, notes)
+       values ($1, 'SEM_POSICAO_ANTERIOR', 'Admissão após a virada')`,
+      [secondEmployee],
+    );
+    const { rows: openException } = await db.query<{ status: string }>(
+      `select status from public.workforce_allocation_exceptions where employee_id = $1`,
+      [secondEmployee],
+    );
+    expect(openException[0]?.status).toBe("OPEN");
+    await expect(
+      db.query(
+        `insert into public.workforce_allocation_exceptions (employee_id)
+         values ($1)`,
+        [secondEmployee],
+      ),
+    ).rejects.toThrow(/workforce_allocation_exceptions_open_employee_key/i);
+
+    // Transferência 1: migra da árvore antiga e libera a posição antiga.
+    await db.query(`select public.transfer_employee_workforce_allocation($1::uuid, $2::uuid)`, [
+      firstEmployee,
+      firstPosition,
+    ]);
+    await db.query(`select public.transfer_employee_workforce_allocation($1::uuid, $2::uuid)`, [
+      secondEmployee,
+      secondPosition,
+    ]);
+
+    // Exceção é resolvida na própria transferência.
+    const { rows: resolvedException } = await db.query<{
+      status: string;
+      resolved_position_id: string | null;
+    }>(
+      `select status, resolved_position_id
+         from public.workforce_allocation_exceptions
+        where employee_id = $1`,
+      [secondEmployee],
+    );
+    expect(resolvedException[0]).toEqual({
+      status: "RESOLVED",
+      resolved_position_id: secondPosition,
+    });
+
+    // Transferência 2: move de posição, encerra o vínculo anterior e grava
+    // o histórico sem deixar dois vínculos abertos.
+    await db.query(`select public.transfer_employee_workforce_allocation($1::uuid, $2::uuid)`, [
+      firstEmployee,
+      thirdPosition,
+    ]);
+
+    // Posição ocupada bloqueia outro funcionário.
+    await expect(
+      db.query(`select public.transfer_employee_workforce_allocation($1::uuid, $2::uuid)`, [
+        thirdEmployee,
+        thirdPosition,
+      ]),
+    ).rejects.toThrow(/posição já está ocupada/i);
+
+    // A posição antiga foi realmente liberada
+    await asSuperUser(db);
+    const { rows: firstEmployeeState } = await db.query<{
+      allocation_position_id: string | null;
+      last_allocation_position_id: string | null;
+      client: string | null;
+    }>(
+      `select allocation_position_id, last_allocation_position_id, client
+         from public.employees where id = $1`,
+      [firstEmployee],
+    );
+    expect(firstEmployeeState[0]).toEqual({
+      allocation_position_id: null,
+      last_allocation_position_id: legacyPositionId,
+      client: null,
+    });
+    const { rows: firstEmployeeLinks } = await db.query<{
+      position_id: string;
+      legacy_position_id: string | null;
+      ended_at: string | null;
+    }>(
+      `select position_id, legacy_position_id, ended_at
+         from public.workforce_allocation_links
+        where employee_id = $1
+        order by started_at, created_at`,
+      [firstEmployee],
+    );
+    expect(firstEmployeeLinks).toHaveLength(2);
+    expect(firstEmployeeLinks[0]).toMatchObject({
+      position_id: firstPosition,
+      legacy_position_id: legacyPositionId,
+    });
+    expect(firstEmployeeLinks[0]?.ended_at).not.toBeNull();
+    expect(firstEmployeeLinks[1]).toMatchObject({
+      position_id: thirdPosition,
+      ended_at: null,
+    });
+
+    // A árvore antiga permanece intacta (nenhum reparent/renome).
+    const { rows: legacyState } = await db.query<{
+      parent_id: string | null;
+      name: string;
+      node_type: string;
+      active: boolean;
+    }>(
+      `select parent_id, name, node_type, active
+         from public.employee_allocation_nodes where id = $1`,
+      [legacyPositionId],
+    );
+    expect(legacyState[0]).toEqual({
+      parent_id: legacyAreaId,
+      name: "Posição legada 140",
+      node_type: "POSITION",
+      active: true,
+    });
+
+    await asUser(db, "authenticated", gestorId);
+    await expect(
+      db.query(
+        `update public.workforce_allocation_nodes set active = false where id = $1`,
+        [workCenterId],
+      ),
+    ).rejects.toThrow(/transfira ou desaloque/i);
+    await expect(
+      db.query(`select public.delete_workforce_allocation_subtree($1::uuid)`, [areaId]),
+    ).rejects.toThrow(/histórico de alocação/i);
+
+    // Desaloca e inativa a estrutura; o histórico continua preservado.
+    await db.query(`select public.end_employee_workforce_allocation($1::uuid)`, [
+      firstEmployee,
+    ]);
+    await db.query(`select public.end_employee_workforce_allocation($1::uuid)`, [
+      secondEmployee,
+    ]);
+    await db.query(`select public.transfer_employee_workforce_allocation($1::uuid, $2::uuid)`, [
+      thirdEmployee,
+      thirdPosition,
+    ]);
+    await expect(
+      db.query(
+        `update public.workforce_allocation_nodes set active = false where id = $1`,
+        [workCenterId],
+      ),
+    ).rejects.toThrow(/transfira ou desaloque/i);
+
+    // A demissão encerra automaticamente o vínculo da nova estrutura.
+    await asSuperUser(db);
+    await db.query(
+      `update public.employees set dismissal_date = current_date where id = $1`,
+      [thirdEmployee],
+    );
+    const { rows: dismissedLink } = await db.query<{
+      ended_at: string | null;
+      end_reason: string | null;
+    }>(
+      `select ended_at, end_reason from public.workforce_allocation_links
+        where employee_id = $1 order by started_at desc limit 1`,
+      [thirdEmployee],
+    );
+    expect(dismissedLink[0]?.ended_at).not.toBeNull();
+    expect(dismissedLink[0]?.end_reason).toBe("DESMISSAO");
+
+    await asUser(db, "authenticated", gestorId);
+    await db.query(
+      `update public.workforce_allocation_nodes set active = false where id = $1`,
+      [workCenterId],
+    );
+
+    await asSuperUser(db);
+    const { rows: structureState } = await db.query<{ count: number; active: number }>(
+      `select count(*)::int as count, count(*) filter (where active)::int as active
+         from public.workforce_allocation_nodes where id = any($1::uuid[])`,
+      [[areaId, shiftId, workCenterId, firstPosition, secondPosition, thirdPosition]],
+    );
+    expect(structureState[0]).toEqual({ count: 6, active: 5 });
+  });
+});
+
+describe("141_independent_workforce_allocation", () => {
+  it("mantém Obras/Sub-obras novas independentes e preserva a posição antiga como histórico na transferência", async () => {
+    await asSuperUser(db);
+    const { rows: legacyRows } = await db.query<{ id: string }>(
+      `insert into public.employee_allocation_nodes
+         (company_code, company_name, parent_id, node_type, name)
+       values ('CLIENTES', 'Clientes', null, 'CLIENT', 'Obra antiga independente 141')
+       returning id`,
+    );
+    const legacyClientId = legacyRows[0]?.id as string;
+    const { rows: legacyLocationRows } = await db.query<{ id: string }>(
+      `insert into public.employee_allocation_nodes
+         (company_code, company_name, parent_id, node_type, name)
+       values ('CLIENTES', 'Clientes', $1, 'LOCATION', 'Sub-obra antiga independente 141')
+       returning id`,
+      [legacyClientId],
+    );
+    const legacyLocationId = legacyLocationRows[0]?.id as string;
+    const { rows: legacyShiftRows } = await db.query<{ id: string }>(
+      `insert into public.employee_allocation_nodes
+         (company_code, company_name, parent_id, node_type, name)
+       values ('CLIENTES', 'Clientes', $1, 'SHIFT', 'Turno antigo independente 141')
+       returning id`,
+      [legacyLocationId],
+    );
+    const { rows: legacyAreaRows } = await db.query<{ id: string }>(
+      `insert into public.employee_allocation_nodes
+         (company_code, company_name, parent_id, node_type, name)
+       values ('CLIENTES', 'Clientes', $1, 'AREA', 'Área antiga independente 141')
+       returning id`,
+      [legacyShiftRows[0]?.id],
+    );
+    const { rows: legacyPositionRows } = await db.query<{ id: string }>(
+      `insert into public.employee_allocation_nodes
+         (company_code, company_name, parent_id, node_type, name)
+       values ('CLIENTES', 'Clientes', $1, 'POSITION', 'Posição antiga independente 141')
+       returning id`,
+      [legacyAreaRows[0]?.id],
+    );
+    const legacyPositionId = legacyPositionRows[0]?.id as string;
+
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Obra nova independente 141'), ('Outra obra nova independente 141')
+       returning id`,
+    );
+    const newWorkId = workRows[0]?.id as string;
+    const otherNewWorkId = workRows[1]?.id as string;
+    const { rows: subworkRows } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_subworks (work_id, name)
+       values ($1, 'Sub-obra nova independente 141'),
+              ($2, 'Sub-obra de outra obra 141')
+       returning id, work_id`,
+      [newWorkId, otherNewWorkId],
+    );
+    const newSubworkId = subworkRows[0]?.id as string;
+
+    const { rows: roleRows } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_roles (work_id, name, level, base_salary)
+       values ($1, 'Soldador novo 141', 'Pleno', 3500),
+              ($2, 'Soldador de outra obra 141', 'Pleno', 3500)
+       returning id, work_id`,
+      [newWorkId, otherNewWorkId],
+    );
+    const newRoleId = roleRows.find((role) => role.work_id === newWorkId)?.id as string;
+    const otherWorkRoleId = roleRows.find((role) => role.work_id === otherNewWorkId)?.id as string;
+    const { rows: areaRows } = await db.query<{ id: string; client_id: string | null }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, work_id, subwork_id, name, leader, supervisor)
+       values ('AREA', $1, $2, 'Área nova independente 141', 'Líder', 'Encarregado')
+       returning id, client_id`,
+      [newWorkId, newSubworkId],
+    );
+    const areaId = areaRows[0]?.id as string;
+    expect(areaRows[0]?.client_id).toBeNull();
+    const { rows: shiftRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values ('SHIFT', $1, $2, $3, 'Turno novo independente 141')
+       returning id`,
+      [areaId, newWorkId, newSubworkId],
+    );
+    const { rows: centerRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values ('WORK_CENTER', $1, $2, $3, 'Centro novo independente 141')
+       returning id`,
+      [shiftRows[0]?.id, newWorkId, newSubworkId],
+    );
+    const { rows: positionRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name, workforce_role_id)
+       values ('POSITION', $1, $2, $3, 'Posição nova independente 141', $4)
+       returning id`,
+      [centerRows[0]?.id, newWorkId, newSubworkId, newRoleId],
+    );
+    const newPositionId = positionRows[0]?.id as string;
+    const adminId = await createUser(db, "independent-allocation-141@test.local", "ADMIN");
+    const { rows: savedPositionName } = await db.query<{ name: string }>(
+      `select name from public.workforce_allocation_nodes where id = $1`,
+      [newPositionId],
+    );
+    expect(savedPositionName[0]?.name).toBe("Soldador novo 141");
+    await asUser(db, "authenticated", adminId);
+    await db.query(
+      `update public.workforce_allocation_nodes set name = 'Nome informado manualmente'
+        where id = $1`,
+      [newPositionId],
+    );
+    const { rows: updatedPositionName } = await db.query<{ name: string }>(
+      `select name from public.workforce_allocation_nodes where id = $1`,
+      [newPositionId],
+    );
+    expect(updatedPositionName[0]?.name).toBe("Soldador novo 141");
+    await asSuperUser(db);
+
+    await expect(
+      db.query(
+        `insert into public.workforce_allocation_nodes
+           (node_type, parent_id, work_id, subwork_id, name, workforce_role_id)
+         values ('POSITION', $1, $2, $3, 'Cargo incorreto 141', $4)`,
+        [centerRows[0]?.id, newWorkId, newSubworkId, otherWorkRoleId],
+      ),
+    ).rejects.toThrow(/cargo pertence a outra obra/i);
+
+    const { rows: employeeRows } = await db.query<{ id: string }>(
+      `insert into public.employees (company_code, company_name, registration, name)
+       values ('752', 'SRS DESENVOLVIMENTO LTDA', 'INDEP-141', 'Funcionário independente 141')
+       returning id`,
+    );
+    const employeeId = employeeRows[0]?.id as string;
+    await asUser(db, "authenticated", adminId);
+    await db.query(`select public.assign_employee_allocation($1::uuid, $2::uuid)`, [
+      employeeId,
+      legacyPositionId,
+    ]);
+
+    await db.query(
+      `select public.transfer_employee_workforce_allocation($1::uuid, $2::uuid)`,
+      [employeeId, newPositionId],
+    );
+
+    await asSuperUser(db);
+    const { rows: taxRows } = await db.query<{ id: string; table_kind: string }>(
+      `insert into public.workforce_tax_tables (table_kind, name)
+       values ('ENCARGOS', 'Encargos nova estrutura 141'),
+              ('PROVISOES', 'Provisões nova estrutura 141')
+       returning id, table_kind`,
+    );
+    const chargeTableId = taxRows.find((table) => table.table_kind === "ENCARGOS")?.id as string;
+    const provisionTableId = taxRows.find((table) => table.table_kind === "PROVISOES")?.id as string;
+    const { rows: benefitRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_benefit_tables (code, name)
+       values ('BEN-INDEP-141', 'Benefícios nova estrutura 141')
+       returning id`,
+    );
+    await asUser(db, "authenticated", adminId);
+    await db.query(
+      `select public.save_workforce_allocation_subwork_cost_tables(
+         $1::uuid, $2::uuid, $3::uuid, $4::uuid, current_date
+       )`,
+      [newSubworkId, chargeTableId, provisionTableId, benefitRows[0]?.id],
+    );
+
+    await asSuperUser(db);
+    const { rows: newCostLinks } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_tax_assignments
+        where work_id = $1 and subwork_id = $2`,
+      [newWorkId, newSubworkId],
+    );
+    expect(newCostLinks[0]?.count).toBe(2);
+    const { rows: legacyCostLinks } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_tax_table_assignments where location_id = $1`,
+      [legacyLocationId],
+    );
+    expect(legacyCostLinks[0]?.count).toBe(0);
+
+    const { rows: state } = await db.query<{
+      allocation_position_id: string | null;
+      last_allocation_position_id: string | null;
+      legacy_position_id: string | null;
+      work_id: string | null;
+      subwork_id: string | null;
+    }>(
+      `select employee.allocation_position_id, employee.last_allocation_position_id,
+              link.legacy_position_id, position.work_id, position.subwork_id
+         from public.employees employee
+         join public.workforce_allocation_links link
+           on link.employee_id = employee.id and link.ended_at is null
+         join public.workforce_allocation_nodes position on position.id = link.position_id
+        where employee.id = $1`,
+      [employeeId],
+    );
+    expect(state[0]).toEqual({
+      allocation_position_id: null,
+      last_allocation_position_id: legacyPositionId,
+      legacy_position_id: legacyPositionId,
+      work_id: newWorkId,
+      subwork_id: newSubworkId,
+    });
+
+    const { rows: legacyState } = await db.query<{ name: string; parent_id: string | null }>(
+      `select name, parent_id from public.employee_allocation_nodes where id = $1`,
+      [legacyPositionId],
+    );
+    expect(legacyState[0]).toEqual({
+      name: "Posição antiga independente 141",
+      parent_id: legacyAreaRows[0]?.id,
+    });
+    const { rows: newWorkList } = await db.query<{ id: string; name: string }>(
+      `select id, name from public.workforce_allocation_works
+        where id = any($1::uuid[]) order by id`,
+      [[newWorkId, otherNewWorkId]],
+    );
+    expect(newWorkList).toHaveLength(2);
+    expect(newWorkList.map((work) => work.name)).not.toContain("Obra antiga independente 141");
+    expect(newWorkList.map((work) => work.id)).not.toContain(legacyClientId);
+    const { rows: oldSubwork } = await db.query<{ name: string; parent_id: string | null }>(
+      `select name, parent_id from public.employee_allocation_nodes where id = $1`,
+      [legacyLocationId],
+    );
+    expect(oldSubwork[0]).toEqual({
+      name: "Sub-obra antiga independente 141",
+      parent_id: legacyClientId,
+    });
+  });
+});
+
+describe("146_workforce_allocation_table_assignments", () => {
+  it("vincula cada tipo de tabela independentemente e preserva o vínculo anterior após uma vigência temporária", async () => {
+    await asSuperUser(db);
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Obra vínculos por tabela 146')
+       returning id`,
+    );
+    const workId = workRows[0]?.id as string;
+    const { rows: subworkRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_subworks (work_id, name)
+       values ($1, 'Sub-obra vínculos por tabela 146')
+       returning id`,
+      [workId],
+    );
+    const subworkId = subworkRows[0]?.id as string;
+    const { rows: taxRows } = await db.query<{ id: string; name: string }>(
+      `insert into public.workforce_tax_tables (table_kind, name)
+       values ('ENCARGOS', 'Encargos base 146'),
+              ('ENCARGOS', 'Encargos temporários 146'),
+              ('PROVISOES', 'Provisões base 146')
+       returning id, name`,
+    );
+    const chargeBaseId = taxRows.find((row) => row.name === "Encargos base 146")?.id as string;
+    const chargeTemporaryId = taxRows.find((row) => row.name === "Encargos temporários 146")?.id as string;
+    const provisionId = taxRows.find((row) => row.name === "Provisões base 146")?.id as string;
+    const { rows: benefitRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_benefit_tables (code, name)
+       values ('BEN-146-LINKS', 'Benefícios base 146')
+       returning id`,
+    );
+    const benefitId = benefitRows[0]?.id as string;
+    const adminId = await createUser(db, "allocation-table-links-146@test.local", "ADMIN");
+
+    await asUser(db, "authenticated", adminId);
+    await db.query(
+      `select public.save_workforce_allocation_table_assignments(
+         'ENCARGOS', $1::uuid, array[$2::uuid], current_date - 10, null
+       )`,
+      [chargeBaseId, subworkId],
+    );
+    await db.query(
+      `select public.save_workforce_allocation_table_assignments(
+         'PROVISOES', $1::uuid, array[$2::uuid], current_date - 10, null
+       )`,
+      [provisionId, subworkId],
+    );
+    await db.query(
+      `select public.save_workforce_allocation_table_assignments(
+         'BENEFICIOS', $1::uuid, array[$2::uuid], current_date - 10, null
+       )`,
+      [benefitId, subworkId],
+    );
+    await db.query(
+      `select public.save_workforce_allocation_table_assignments(
+         'ENCARGOS', $1::uuid, array[$2::uuid], current_date, current_date + 1
+       )`,
+      [chargeTemporaryId, subworkId],
+    );
+
+    await asSuperUser(db);
+    const { rows: chargeAssignments } = await db.query<{
+      tax_table_id: string;
+      valid_from: string;
+      valid_to: string | null;
+    }>(
+      `select tax_table_id, valid_from::text, valid_to::text
+         from public.workforce_allocation_tax_assignments
+        where subwork_id = $1 and tax_table_id in ($2, $3)
+        order by valid_from`,
+      [subworkId, chargeBaseId, chargeTemporaryId],
+    );
+    expect(chargeAssignments).toHaveLength(3);
+    expect(chargeAssignments[0]?.tax_table_id).toBe(chargeBaseId);
+    expect(chargeAssignments[0]?.valid_to).toBeDefined();
+    expect(chargeAssignments[1]?.tax_table_id).toBe(chargeTemporaryId);
+    expect(chargeAssignments[2]?.tax_table_id).toBe(chargeBaseId);
+
+    const { rows: otherKinds } = await db.query<{ tax_table_id: string; benefit_table_id: string }>(
+      `select
+         (select tax_table_id from public.workforce_allocation_tax_assignments
+           where subwork_id = $1 and tax_table_id = $2
+             and valid_from <= current_date and coalesce(valid_to, 'infinity'::date) >= current_date
+           limit 1) as tax_table_id,
+         (select benefit_table_id from public.workforce_allocation_benefit_assignments
+           where subwork_id = $1 and benefit_table_id = $3
+             and valid_from <= current_date and coalesce(valid_to, 'infinity'::date) >= current_date
+           limit 1) as benefit_table_id`,
+      [subworkId, provisionId, benefitId],
+    );
+    expect(otherKinds[0]).toEqual({
+      tax_table_id: provisionId,
+      benefit_table_id: benefitId,
+    });
+
+    const { rows: legacyAssignments } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_tax_table_assignments
+        where location_id = $1`,
+      [subworkId],
+    );
+    expect(legacyAssignments[0]?.count).toBe(0);
+  });
+});

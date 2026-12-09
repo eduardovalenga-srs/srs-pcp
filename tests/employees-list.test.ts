@@ -223,6 +223,7 @@ describe("EmployeesList", () => {
       createElement(EmployeesList, { employees, canManage: false, restricted: true }),
     );
 
+    expect(markup).toContain("Exportar Excel");
     expect(markup).not.toContain("Modelo de cobrança");
     expect(markup).not.toContain("Cob.");
     expect(markup).not.toContain(">Hora<");
@@ -231,5 +232,37 @@ describe("EmployeesList", () => {
     expect(markup).toContain("Encarregado");
     expect(markup).toContain("JOÃO LÍDER");
     expect(markup).toContain("MARIA ENCARREGADA");
+  });
+
+  it("exporta somente as colunas operacionais aprovadas para a visão externa", () => {
+    const sheet = employeesSheet(employees, { restricted: true });
+
+    expect(sheet.headers).toEqual([
+      "Matrícula",
+      "Nome",
+      "Status",
+      "Obra",
+      "Sub-Obra",
+      "Turno",
+      "Área",
+      "Líder",
+      "Encarregado",
+    ]);
+    expect(sheet.headers).not.toContain("Modelo de cobrança");
+    expect(sheet.headers).not.toContain("Empresa");
+    expect(sheet.headers).not.toContain("Admissão");
+    expect(sheet.headers).not.toContain("Demissão");
+    expect(sheet.rows[0]).toEqual([
+      "2",
+      "ADRIANO CARDOSO DE OLIVEIRA",
+      "Ativo",
+      "CLIENTE A",
+      "UNIDADE A",
+      "1º TURNO",
+      "ESTRUTURAS",
+      "JOÃO LÍDER",
+      "MARIA ENCARREGADA",
+    ]);
+    expect(sheet.dateColumns).toEqual([]);
   });
 });
