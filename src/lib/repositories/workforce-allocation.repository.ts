@@ -463,6 +463,9 @@ export async function createWorkforceAllocationNode(
     .select("id")
     .single();
 
+  if (error?.code === "23505") {
+    throw new Error("Já existe um item com esse nome neste nível da estrutura.");
+  }
   assertOk(error, "Não foi possível criar o item da nova estrutura");
   if (!data) throw new Error("O item da nova estrutura não foi retornado após o cadastro.");
   return data.id;

@@ -88,6 +88,59 @@ export function groupWorkforceRolesByCargo<T extends WorkforceRoleLike>(
     .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"));
 }
 
+/** Opção do seletor de cargo da posição: um cargo principal por nome, sem níveis. */
+export type WorkforcePositionRoleOption<T extends WorkforceRoleLike & { active: boolean }> = {
+  key: string;
+  name: string;
+  /** Registro (nível) enviado ao salvar a posição. */
+  roleId: string;
+  /** Sem nível ativo e sem vínculo atual: opção indisponível para novas posições. */
+  disabled: boolean;
+  /** Cargo sem nenhum nível ativo. */
+  inactive: boolean;
+  roles: T[];
+};
+
+/**
+ * Escolhe o nível que representa o cargo. Prefere o nível I ativo e, na falta
+ * dele, o primeiro nível ativo; se o cargo estiver todo inativo, mantém a
+ * ordenação dos níveis para não inviabilizar posições já vinculadas.
+ */
+function preferredWorkforceRole<T extends { level: string; active: boolean }>(
+  roles: readonly T[],
+): T {
+  const activeRoles = roles.filter((role) => role.active);
+  const pool = activeRoles.length > 0 ? activeRoles : roles;
+  return pool.find((role) => role.level.trim().toUpperCase() === "I") ?? pool[0];
+}
+
+/**
+ * Monta as opções do seletor de cargo ao criar/editar uma posição. Cada cargo
+ * aparece uma única vez e o `roleId` continua sendo o de um nível, pois é isso
+ * que a posição armazena. Ao editar, o nível já vinculado é preservado.
+ */
+export function buildWorkforcePositionRoleOptions<
+  T extends WorkforceRoleLike & { active: boolean },
+>(
+  roles: readonly T[],
+  selectedRoleId?: string | null,
+): WorkforcePositionRoleOption<T>[] {
+  return groupWorkforceRolesByCargo(roles).map((group) => {
+    const selected = selectedRoleId
+      ? (group.roles.find((role) => role.id === selectedRoleId) ?? null)
+      : null;
+    const inactive = !group.roles.some((role) => role.active);
+    return {
+      key: group.key,
+      name: group.name,
+      roleId: (selected ?? preferredWorkforceRole(group.roles)).id,
+      disabled: inactive && selected === null,
+      inactive,
+      roles: group.roles,
+    };
+  });
+}
+
 /** Próximo nível permitido abaixo de cada item da nova estrutura. */
 export const WORKFORCE_ALLOCATION_CHILD_KIND: Record<
   WorkforceAllocationNodeType,

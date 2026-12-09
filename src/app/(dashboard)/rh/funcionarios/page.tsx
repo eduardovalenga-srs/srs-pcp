@@ -3,10 +3,17 @@ import { redirect } from "next/navigation";
 import { hasPermission, isExternalAccess } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import { getEmployees } from "@/lib/repositories/employees.repository";
+import {
+  getEmployeeDismissalPlans,
+  getEmployees,
+} from "@/lib/repositories/employees.repository";
 import { getEmployeeRemunerations } from "@/lib/repositories/employee-remunerations.repository";
-import type { EmployeeRemunerationSummary } from "@/lib/types/employee";
+import type {
+  EmployeeDismissalPlanSummary,
+  EmployeeRemunerationSummary,
+} from "@/lib/types/employee";
 import type { EmployeeListRow } from "@/lib/utils/employee-list";
+import { todayISODate } from "@/lib/utils/dates";
 import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { Header } from "@/components/layout/Header";
@@ -34,6 +41,7 @@ export default async function FuncionariosPage() {
 
   let employees;
   let remunerations: EmployeeRemunerationSummary[] = [];
+  let dismissalPlans: EmployeeDismissalPlanSummary[] = [];
   try {
     const client = await createClient();
     employees = await getEmployees(client);
@@ -45,6 +53,17 @@ export default async function FuncionariosPage() {
         // remuneração falhar; o salário nunca é registrado em log.
         console.error(
           "[funcionarios] Não foi possível carregar as remunerações.",
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
+    if (!external) {
+      try {
+        dismissalPlans = await getEmployeeDismissalPlans(client);
+      } catch (error) {
+        // A lista funcional continua disponível sem as marcações.
+        console.error(
+          "[funcionarios] Não foi possível carregar as marcações de desligamento.",
           error instanceof Error ? error.message : error,
         );
       }
@@ -63,6 +82,9 @@ export default async function FuncionariosPage() {
 
   const remunerationByEmployee = Object.fromEntries(
     remunerations.map((item) => [item.employee_id, item]),
+  );
+  const dismissalPlanByEmployee = Object.fromEntries(
+    dismissalPlans.map((item) => [item.employee_id, item]),
   );
 
   const visibleEmployees: EmployeeListRow[] = external
@@ -89,6 +111,11 @@ export default async function FuncionariosPage() {
         canImport={hasPermission(sessionUser.access, "rh.employees.import")}
         canViewRemuneration={canViewRemuneration}
         remunerations={remunerationByEmployee}
+        canManageDismissalPlan={
+          !external && hasPermission(sessionUser.access, "rh.employees.dismissal.manage")
+        }
+        dismissalPlans={dismissalPlanByEmployee}
+        today={todayISODate()}
         restricted={external}
       />
     </ListPage>

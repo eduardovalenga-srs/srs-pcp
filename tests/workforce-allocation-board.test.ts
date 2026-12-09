@@ -34,6 +34,7 @@ import {
   WorkforceAllocationBoard,
   workforceEmployeeComboboxOptions,
 } from "@/components/rh/WorkforceAllocationBoard";
+import { listAllocationShiftNames } from "@/lib/utils/allocation-shifts";
 import type { EmployeeAllocationNodeRow } from "@/lib/types/database";
 import type {
   WorkforceAllocationNode,
@@ -125,6 +126,38 @@ describe("WorkforceAllocationBoard — nova estrutura recolhida", () => {
     expect(html).not.toContain("Nenhuma sub-obra cadastrada.");
     expect(html).not.toContain("Nenhuma área cadastrada nesta sub-obra.");
     expect(html).not.toContain("Adicionar área");
+  });
+});
+
+describe("turnos disponíveis ao adicionar um turno", () => {
+  const shift = (overrides: Partial<WorkforceAllocationNode>): WorkforceAllocationNode => ({
+    ...area,
+    id: "shift-1",
+    node_type: "SHIFT",
+    parent_id: area.id,
+    name: "1º turno",
+    ...overrides,
+  });
+
+  it("lista nomes únicos e ordenados de todas as áreas da nova estrutura", () => {
+    const nodes = [
+      shift({ id: "shift-2", parent_id: "area-2", name: "2º turno" }),
+      shift({ id: "shift-1", parent_id: "area-1", name: "1º turno" }),
+      shift({ id: "shift-3", parent_id: "area-3", name: " 1º TURNO " }),
+      shift({ id: "shift-4", parent_id: "area-2", name: "3º turno", active: false }),
+      area,
+    ];
+
+    expect(listAllocationShiftNames(nodes)).toEqual(["1º turno", "2º turno"]);
+  });
+
+  it("omite os turnos que a área de destino já possui", () => {
+    const nodes = [
+      shift({ id: "shift-1", parent_id: "area-1", name: "1º turno" }),
+      shift({ id: "shift-2", parent_id: "area-2", name: "2º turno" }),
+    ];
+
+    expect(listAllocationShiftNames(nodes, "area-1")).toEqual(["2º turno"]);
   });
 });
 

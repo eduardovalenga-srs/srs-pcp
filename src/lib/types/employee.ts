@@ -1,4 +1,8 @@
-import type { EmployeeBillingModelValue, EmployeeRow } from "@/lib/types/database";
+import type {
+  EmployeeBillingModelValue,
+  EmployeeDismissalPlanStatusValue,
+  EmployeeRow,
+} from "@/lib/types/database";
 
 export const EMPLOYEE_BILLING_MODELS = ["HORA", "KG"] as const satisfies readonly EmployeeBillingModelValue[];
 
@@ -53,6 +57,14 @@ export type EmployeeRemunerationSummary = {
   amount: number;
   basis: string;
   effective_date: string | null;
+};
+
+/** 148: intenção de desligamento exibida na lista de funcionários. */
+export type EmployeeDismissalPlanSummary = {
+  employee_id: string;
+  status: EmployeeDismissalPlanStatusValue;
+  note: string | null;
+  updated_at: string;
 };
 
 export type EmployeeRemunerationSkipReason = "NAO_ENCONTRADO" | "NOME_DIVERGENTE";

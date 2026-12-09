@@ -9,7 +9,10 @@ import { PROCESS_STATUS_SYMBOLS, WEIGHT_GRANULARITY_LABELS, type ProcessStatus }
 import type { ChildItemGroup, OrderSummary } from "@/lib/types/order";
 import type { RomaneioSummary, RomaneioView } from "@/lib/types/romaneio";
 import type { EmployeeRow } from "@/lib/types/database";
-import { EMPLOYEE_BILLING_MODEL_LABELS } from "@/lib/types/employee";
+import {
+  EMPLOYEE_BILLING_MODEL_LABELS,
+  type EmployeeDismissalPlanSummary,
+} from "@/lib/types/employee";
 import type {
   CompletedWeightCell,
   CompletedWeightColumn,
@@ -20,7 +23,11 @@ import type {
   ProductionRow,
 } from "@/lib/types/production";
 import type { NamedExportSheet } from "@/lib/export/workbook";
-import { formatDate, formatDateTime } from "@/lib/utils/dates";
+import { formatDate, formatDateTime, todayISODate } from "@/lib/utils/dates";
+import {
+  dismissalRecommendationFor,
+  experiencePhaseFor,
+} from "@/lib/utils/employee-experience";
 import { formatQuantity } from "@/lib/utils/formatting";
 import { fabrica1ProcessColumns } from "@/lib/utils/production";
 import { weightKgOf } from "@/lib/utils/romaneio";
@@ -50,10 +57,38 @@ export interface ExportSheet {
   dateColumns: number[];
 }
 
+/** Fase de experiência exibida na planilha (texto; calculada na data de hoje). */
+function experiencePhaseCell(employee: EmployeeRow, today: string): ExportCell {
+  if (employee.status !== "ATIVO") return "—";
+  const phase = experiencePhaseFor(employee.admission_date, employee.status, today);
+  if (!phase) return employee.admission_date ? "—" : "Admissão não informada";
+  if (phase.kind === "COMPLETED") return "Fora da experiência";
+  return `${phase.milestoneDays} dias · faltam ${phase.daysUntilMilestone} dia(s)`;
+}
+
+/** Data recomendada apenas quando o funcionário está marcado para desligamento. */
+function dismissalRecommendationCell(
+  employee: EmployeeRow,
+  plan: EmployeeDismissalPlanSummary | undefined,
+  today: string,
+): ExportCell {
+  if (plan?.status !== "OPEN") return "—";
+  const recommendation = dismissalRecommendationFor(employee.admission_date, today);
+  return recommendation ? dateCell(recommendation.recommendedDate) : "Admissão ausente";
+}
+
 /** Cadastro RH: mesmas colunas de dados exibidas na lista (sem ações). */
 export function employeesSheet(
   employees: readonly EmployeeRow[],
-  { restricted = false }: { restricted?: boolean } = {},
+  {
+    restricted = false,
+    dismissalPlans = {},
+    today = todayISODate(),
+  }: {
+    restricted?: boolean;
+    dismissalPlans?: Record<string, EmployeeDismissalPlanSummary>;
+    today?: string;
+  } = {},
 ): ExportSheet {
   if (restricted) {
     return {
@@ -91,6 +126,8 @@ export function employeesSheet(
       "Modelo de cobrança",
       "Admissão",
       "Demissão",
+      "Fase de experiência",
+      "Desligamento previsto",
       "Status",
       "Cliente Cadastrado",
       "Função Cadastrada",
@@ -108,6 +145,8 @@ export function employeesSheet(
       EMPLOYEE_BILLING_MODEL_LABELS[employee.billing_model],
       dateCell(employee.admission_date),
       dateCell(employee.dismissal_date),
+      experiencePhaseCell(employee, today),
+      dismissalRecommendationCell(employee, dismissalPlans[employee.id], today),
       employee.status === "ATIVO" ? "Ativo" : "Inativo",
       text(employee.registered_client),
       text(employee.registered_function),
@@ -118,7 +157,7 @@ export function employeesSheet(
       text(employee.responsible_1),
       text(employee.responsible_2),
     ]),
-    dateColumns: [4, 5],
+    dateColumns: [4, 5, 7],
   };
 }
 

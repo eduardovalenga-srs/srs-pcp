@@ -3,9 +3,11 @@ import { getSessionUser } from "@/lib/auth/session";
 import { employeesSheet } from "@/lib/export/columns";
 import { exportFileName, searchParamsRecord } from "@/lib/export/common";
 import { workbookResponse } from "@/lib/export/workbook";
-import { getEmployees } from "@/lib/repositories/employees.repository";
+import { getEmployees, getEmployeeDismissalPlans } from "@/lib/repositories/employees.repository";
+import type { EmployeeDismissalPlanSummary } from "@/lib/types/employee";
 import { createClient } from "@/lib/supabase/server";
 import { errorMessage } from "@/lib/utils/supabase-result";
+import { todayISODate } from "@/lib/utils/dates";
 import {
   filterEmployees,
   isEmployeeSortKey,
@@ -71,9 +73,27 @@ export async function GET(request: Request) {
     const filtered = filterEmployees(employees, filters);
     const sorted = sortEmployees(filtered, { key: sortKey, direction });
 
+    let dismissalPlans: Record<string, EmployeeDismissalPlanSummary> = {};
+    if (!external) {
+      try {
+        const plans = await getEmployeeDismissalPlans(client);
+        dismissalPlans = Object.fromEntries(plans.map((plan) => [plan.employee_id, plan]));
+      } catch (error) {
+        // A exportação operacional continua mesmo sem as marcações.
+        console.error(
+          "[export/funcionarios] Não foi possível carregar as marcações de desligamento.",
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
+
     return workbookResponse(
       exportFileName("funcionarios"),
-      employeesSheet(sorted, { restricted: external }),
+      employeesSheet(sorted, {
+        restricted: external,
+        dismissalPlans,
+        today: todayISODate(),
+      }),
     );
   } catch (error) {
     return Response.json(

@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
+vi.mock("@/lib/actions/employees.actions", () => ({
+  setEmployeeDismissalPlanAction: vi.fn(),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 import {
   EmployeesList,
@@ -162,7 +169,7 @@ describe("parseEmployeeListFilters", () => {
 
 describe("employeesSheet", () => {
   it("monta a planilha com todas as colunas de dados e datas tipadas", () => {
-    const sheet = employeesSheet(employees);
+    const sheet = employeesSheet(employees, { today: "2026-12-09" });
 
     expect(sheet.headers).toEqual([
       "Matrícula",
@@ -171,6 +178,8 @@ describe("employeesSheet", () => {
       "Modelo de cobrança",
       "Admissão",
       "Demissão",
+      "Fase de experiência",
+      "Desligamento previsto",
       "Status",
       "Cliente Cadastrado",
       "Função Cadastrada",
@@ -183,14 +192,39 @@ describe("employeesSheet", () => {
     ]);
     expect(sheet.rows[0]?.[3]).toBe("Hora");
     expect(sheet.rows[1]?.[3]).toBe("KG");
-    expect(sheet.rows[0]?.[6]).toBe("Ativo");
-    expect(sheet.rows[0]?.[7]).toBe("GERAL/BRAFER");
-    expect(sheet.rows[0]?.[8]).toBe("AUXILIAR DE PRODUÇÃO I");
-    expect(sheet.rows[0]?.[9]).toBe("CLIENTE A");
-    expect(sheet.rows[0]?.[10]).toBe("UNIDADE A");
+    expect(sheet.rows[0]?.[6]).toBe("Fora da experiência");
+    expect(sheet.rows[0]?.[7]).toBe("—");
+    expect(sheet.rows[0]?.[8]).toBe("Ativo");
+    expect(sheet.rows[0]?.[9]).toBe("GERAL/BRAFER");
+    expect(sheet.rows[0]?.[10]).toBe("AUXILIAR DE PRODUÇÃO I");
+    expect(sheet.rows[0]?.[11]).toBe("CLIENTE A");
+    expect(sheet.rows[0]?.[12]).toBe("UNIDADE A");
     expect(sheet.rows[0]?.[4]).toBeInstanceOf(Date);
     expect(sheet.rows[0]?.[5]).toBe("—");
-    expect(sheet.dateColumns).toEqual([4, 5]);
+    expect(sheet.dateColumns).toEqual([4, 5, 7]);
+  });
+
+  it("exporta a fase de experiência e a recomendação somente para marcados", () => {
+    const recent = employee({
+      id: "employee-3",
+      admission_date: "2026-01-05",
+      status: "ATIVO",
+    });
+    const sheet = employeesSheet([recent], {
+      today: "2026-02-10",
+      dismissalPlans: {
+        "employee-3": {
+          employee_id: "employee-3",
+          status: "OPEN",
+          note: "Avaliação reprovada",
+          updated_at: "2026-02-10T12:00:00Z",
+        },
+      },
+    });
+
+    expect(sheet.rows[0]?.[6]).toBe("45 dias · faltam 9 dia(s)");
+    expect(sheet.rows[0]?.[7]).toBeInstanceOf(Date);
+    expect((sheet.rows[0]?.[7] as Date).getDate()).toBe(18);
   });
 });
 
@@ -264,5 +298,73 @@ describe("EmployeesList", () => {
       "MARIA ENCARREGADA",
     ]);
     expect(sheet.dateColumns).toEqual([]);
+  });
+
+  it("mostra a fase de experiência e a data recomendada de desligamento", () => {
+    const recent = employee({
+      id: "employee-3",
+      admission_date: "2026-01-05",
+      status: "ATIVO",
+    });
+    const markup = html(
+      createElement(EmployeesList, {
+        employees: [recent],
+        today: "2026-02-10",
+        canManageDismissalPlan: true,
+        dismissalPlans: {
+          "employee-3": {
+            employee_id: "employee-3",
+            status: "OPEN",
+            note: null,
+            updated_at: "2026-02-10T12:00:00Z",
+          },
+        },
+      }),
+    );
+
+    expect(markup).toContain("Experiência 45 dias");
+    expect(markup).toContain("faltam 9 dia(s)");
+    expect(markup).toContain("Desligamento previsto");
+    expect(markup).toContain("18/02/2026");
+    expect(markup).toContain("Desmarcar");
+  });
+
+  it("oferece a marcação para funcionário ativo com admissão", () => {
+    const recent = employee({
+      id: "employee-4",
+      admission_date: "2026-01-05",
+      status: "ATIVO",
+    });
+    const markup = html(
+      createElement(EmployeesList, {
+        employees: [recent],
+        today: "2026-02-10",
+        canManageDismissalPlan: true,
+      }),
+    );
+
+    expect(markup).toContain("Marcar");
+    expect(markup).not.toContain("Desmarcar");
+    expect(markup).toContain("—");
+  });
+
+  it("não expõe experiência nem marcação na visão externa restrita", () => {
+    const recent = employee({
+      id: "employee-5",
+      admission_date: "2026-01-05",
+      status: "ATIVO",
+    });
+    const markup = html(
+      createElement(EmployeesList, {
+        employees: [recent],
+        today: "2026-02-10",
+        restricted: true,
+        canManageDismissalPlan: true,
+      }),
+    );
+
+    expect(markup).not.toContain("Experiência");
+    expect(markup).not.toContain("Desligamento previsto");
+    expect(markup).not.toContain("Marcar");
   });
 });

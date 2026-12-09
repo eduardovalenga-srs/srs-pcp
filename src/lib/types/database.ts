@@ -127,6 +127,39 @@ export type EmployeeRow = {
   last_allocation_position_id: string | null;
 };
 
+/** 148: intenção de desligamento (não confundir com `dismissal_date`). */
+export type EmployeeDismissalPlanStatusValue = "OPEN" | "CANCELED" | "COMPLETED";
+
+export type EmployeeDismissalPlanRow = {
+  id: string;
+  employee_id: string;
+  status: EmployeeDismissalPlanStatusValue;
+  note: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type EmployeeDismissalPlanEventTypeValue =
+  | "CREATED"
+  | "REOPENED"
+  | "UPDATED"
+  | "CANCELED"
+  | "COMPLETED";
+
+export type EmployeeDismissalPlanEventRow = {
+  id: string;
+  plan_id: string;
+  employee_id: string;
+  event_type: EmployeeDismissalPlanEventTypeValue;
+  note: string | null;
+  created_at: string;
+  created_by: string | null;
+};
+
 export type EmployeeRemunerationRow = {
   employee_id: string;
   amount: number;
@@ -1140,6 +1173,94 @@ export type Database = {
           {
             foreignKeyName: "employee_remunerations_updated_by_fkey";
             columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      employee_dismissal_plans: {
+        Row: EmployeeDismissalPlanRow;
+        Insert: {
+          id?: string;
+          employee_id: string;
+          status?: EmployeeDismissalPlanStatusValue;
+          note?: string | null;
+          closed_at?: string | null;
+          closed_by?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          status: EmployeeDismissalPlanStatusValue;
+          note: string | null;
+          closed_at: string | null;
+          closed_by: string | null;
+          updated_by: string | null;
+        }>;
+        Relationships: [
+          {
+            foreignKeyName: "employee_dismissal_plans_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: true;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employee_dismissal_plans_closed_by_fkey";
+            columns: ["closed_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employee_dismissal_plans_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employee_dismissal_plans_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      employee_dismissal_plan_events: {
+        Row: EmployeeDismissalPlanEventRow;
+        Insert: {
+          id?: string;
+          plan_id: string;
+          employee_id: string;
+          event_type: EmployeeDismissalPlanEventTypeValue;
+          note?: string | null;
+          created_by?: string | null;
+        };
+        Update: Partial<{
+          event_type: EmployeeDismissalPlanEventTypeValue;
+          note: string | null;
+        }>;
+        Relationships: [
+          {
+            foreignKeyName: "employee_dismissal_plan_events_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_dismissal_plans";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employee_dismissal_plan_events_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employee_dismissal_plan_events_created_by_fkey";
+            columns: ["created_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
             referencedColumns: ["id"];
@@ -2732,6 +2853,14 @@ export type Database = {
       delete_workforce_allocation_role_group: {
         Args: { p_role_ids: string[] };
         Returns: undefined;
+      };
+      save_employee_dismissal_plan: {
+        Args: {
+          p_employee_id: string;
+          p_marked: boolean;
+          p_note?: string | null;
+        };
+        Returns: EmployeeDismissalPlanRow;
       };
       current_system_has_admin: {
         Args: Record<string, never>;

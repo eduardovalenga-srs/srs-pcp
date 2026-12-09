@@ -23,6 +23,7 @@ export type RhPermissionKey =
   | "rh.employees.create"
   | "rh.employees.edit"
   | "rh.employees.import"
+  | "rh.employees.dismissal.manage"
   | "rh.employees.remuneration.view"
   | "rh.employees.remuneration.import"
   | "rh.allocations.view"
@@ -126,6 +127,11 @@ const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
   { key: "rh.employees.create", label: "Funcionários — cadastrar", accountTypes: INTERNAL_ONLY },
   { key: "rh.employees.edit", label: "Funcionários — editar", accountTypes: INTERNAL_ONLY },
   { key: "rh.employees.import", label: "Funcionários — importar", accountTypes: INTERNAL_ONLY },
+  {
+    key: "rh.employees.dismissal.manage",
+    label: "Funcionários — gerenciar desligamentos",
+    accountTypes: INTERNAL_ONLY,
+  },
   { key: "rh.employees.remuneration.view", label: "Remuneração — visualizar", accountTypes: INTERNAL_ONLY },
   { key: "rh.employees.remuneration.import", label: "Remuneração — importar", accountTypes: INTERNAL_ONLY },
   // RH — alocações
@@ -326,6 +332,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     operations: [
       { key: "rh.employees.create", label: "Cadastrar funcionário" },
       { key: "rh.employees.edit", label: "Editar funcionário" },
+      { key: "rh.employees.dismissal.manage", label: "Marcar desligamento" },
     ],
   },
   {
@@ -565,6 +572,7 @@ const LEGACY_GROUPED_PERMISSION_KEYS: readonly PermissionKey[] = [
 const RH_OPERATION_VIEW_REQUIREMENTS: Partial<Record<PermissionKey, PermissionKey>> = {
   "rh.employees.create": "rh.employees.view",
   "rh.employees.edit": "rh.employees.view",
+  "rh.employees.dismissal.manage": "rh.employees.view",
   "rh.allocations.create_client": "rh.allocations.view",
   "rh.allocations.create_location": "rh.allocations.view",
   "rh.allocations.create_shift": "rh.allocations.view",

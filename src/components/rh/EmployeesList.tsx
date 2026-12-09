@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, RotateCcw, Upload } from
 
 import {
   EMPLOYEE_BILLING_MODEL_LABELS,
+  type EmployeeDismissalPlanSummary,
   type EmployeeRemunerationSummary,
 } from "@/lib/types/employee";
 import {
@@ -17,7 +18,13 @@ import {
   type EmployeeSortKey,
   type EmployeeSortState,
 } from "@/lib/utils/employee-list";
+import { todayISODate } from "@/lib/utils/dates";
+import {
+  dismissalRecommendationFor,
+  experiencePhaseFor,
+} from "@/lib/utils/employee-experience";
 import { Button } from "@/components/ui/button";
+import { EmployeeDismissalPlanDialog } from "@/components/rh/EmployeeDismissalPlanDialog";
 import { ListFooter, ListScroll } from "@/components/layout/ListPage";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ExportButton } from "@/components/shared/ExportButton";
@@ -53,6 +60,71 @@ function dateLabel(value: string | null): string {
   if (!value) return "—";
   const [year, month, day] = value.split("-");
   return `${day}/${month}/${year}`;
+}
+
+/** Selo visual da fase de experiência (apenas para funcionários ativos). */
+function ExperienceBadge({ employee, today }: { employee: EmployeeListRow; today: string }) {
+  if (employee.status !== "ATIVO") return null;
+
+  const phase = experiencePhaseFor(employee.admission_date, employee.status, today);
+  if (!phase) {
+    // Sem admissão não há como calcular a fase; não inferimos uma data.
+    if (!employee.admission_date) {
+      return (
+        <span
+          className="text-[11px] font-medium text-muted-foreground"
+          title="Não é possível calcular a fase de experiência sem a data de admissão."
+        >
+          Admissão não informada
+        </span>
+      );
+    }
+    return null;
+  }
+  if (phase.kind === "COMPLETED") return null;
+
+  const first = phase.kind === "FIRST_45";
+  return (
+    <span
+      className={`w-fit rounded-full px-2 py-0.5 text-[11px] font-medium ${
+        first
+          ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+          : "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-100"
+      }`}
+      title={`Marco de ${phase.milestoneDays} dias em ${dateLabel(phase.milestoneDate)}.`}
+    >
+      Experiência {phase.milestoneDays} dias
+      {phase.daysUntilMilestone > 0
+        ? ` · faltam ${phase.daysUntilMilestone} dia(s)`
+        : " · marco hoje"}
+    </span>
+  );
+}
+
+/** Data recomendada para a intenção de desligamento marcada. */
+function DismissalRecommendationCell({
+  admissionDate,
+  today,
+}: {
+  admissionDate: string | null;
+  today: string;
+}) {
+  const recommendation = dismissalRecommendationFor(admissionDate, today);
+  if (!recommendation) {
+    return <span className="text-muted-foreground">Admissão ausente</span>;
+  }
+
+  return (
+    <div className="flex flex-col leading-tight">
+      <span className={recommendation.expired ? "font-medium text-status-blocked" : "font-medium"}>
+        {dateLabel(recommendation.recommendedDate)}
+        {recommendation.expired ? " · vencida" : ""}
+      </span>
+      <span className="text-[11px] text-muted-foreground">
+        {recommendation.milestoneDays} dias · marco {dateLabel(recommendation.milestoneDate)}
+      </span>
+    </div>
+  );
 }
 
 function RemunerationCell({
@@ -126,7 +198,10 @@ export function EmployeesList({
   canEdit = canManage,
   canImport = canManage,
   canViewRemuneration = false,
+  canManageDismissalPlan = false,
   remunerations = {},
+  dismissalPlans = {},
+  today = todayISODate(),
   restricted = false,
 }: {
   employees: EmployeeListRow[];
@@ -137,7 +212,13 @@ export function EmployeesList({
   canImport?: boolean;
   /** Permissão dedicada para exibir o salário importado da folha. */
   canViewRemuneration?: boolean;
+  /** Permissão dedicada para marcar/cancelar desligamentos. */
+  canManageDismissalPlan?: boolean;
   remunerations?: Record<string, EmployeeRemunerationSummary>;
+  /** Intenções de desligamento abertas, por funcionário. */
+  dismissalPlans?: Record<string, EmployeeDismissalPlanSummary>;
+  /** Data corrente (YYYY-MM-DD) no fuso do negócio, vinda do servidor. */
+  today?: string;
   /** Usuário externo: somente dados operacionais aprovados. */
   restricted?: boolean;
 }) {
@@ -154,8 +235,8 @@ export function EmployeesList({
 
   const columnCount =
     7 +
-    (restricted ? 2 : 8) +
-    (canEdit ? 1 : 0) +
+    (restricted ? 2 : 9) +
+    (canEdit || (!restricted && canManageDismissalPlan) ? 1 : 0) +
     (!restricted && canViewRemuneration ? 1 : 0);
 
   function apply(overrides: Partial<EmployeeListFilters>) {
@@ -341,6 +422,9 @@ export function EmployeesList({
                   />
                 </TableHead>
               ) : null}
+              {!restricted ? (
+                <TableHead className="whitespace-nowrap">Desligamento previsto</TableHead>
+              ) : null}
               <TableHead aria-sort={ariaSort(sort, "status")}>
                 <HeaderLabel
                   sort={sortHeader("status", "Status")}
@@ -388,47 +472,84 @@ export function EmployeesList({
                   filter={textFilter("responsible2", "Encarregado", "encarregado")}
                 />
               </TableHead>
-              {canEdit ? <TableHead className="text-right">Ações</TableHead> : null}
+              {canEdit || (!restricted && canManageDismissalPlan) ? (
+                <TableHead className="text-right">Ações</TableHead>
+              ) : null}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {pageRows.map((employee) => (
-              <TableRow key={employee.id}>
-                <TableCell className="font-medium">{employee.registration}</TableCell>
-                <TableCell className="min-w-72 whitespace-nowrap">{employee.name}</TableCell>
-                {!restricted ? <TableCell>{employee.registered_function ?? "—"}</TableCell> : null}
-                {!restricted ? <TableCell>{`${employee.company_code} - SRS`}</TableCell> : null}
-                {!restricted ? (
+            {pageRows.map((employee) => {
+              const plan = dismissalPlans[employee.id];
+              return (
+                <TableRow key={employee.id}>
+                  <TableCell className="font-medium">{employee.registration}</TableCell>
+                  <TableCell className="min-w-72 whitespace-nowrap">
+                    <div className="flex flex-col gap-1">
+                      <span>{employee.name}</span>
+                      {!restricted ? <ExperienceBadge employee={employee} today={today} /> : null}
+                    </div>
+                  </TableCell>
+                  {!restricted ? <TableCell>{employee.registered_function ?? "—"}</TableCell> : null}
+                  {!restricted ? <TableCell>{`${employee.company_code} - SRS`}</TableCell> : null}
+                  {!restricted ? (
+                    <TableCell>
+                      {employee.billing_model ? EMPLOYEE_BILLING_MODEL_LABELS[employee.billing_model] : "—"}
+                    </TableCell>
+                  ) : null}
+                  {!restricted && canViewRemuneration ? (
+                    <RemunerationCell remuneration={remunerations[employee.id]} />
+                  ) : null}
+                  {!restricted ? <TableCell>{dateLabel(employee.admission_date)}</TableCell> : null}
+                  {!restricted ? <TableCell>{dateLabel(employee.dismissal_date)}</TableCell> : null}
+                  {!restricted ? (
+                    <TableCell className="whitespace-nowrap">
+                      {plan?.status === "OPEN" ? (
+                        <DismissalRecommendationCell
+                          admissionDate={employee.admission_date}
+                          today={today}
+                        />
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                  ) : null}
                   <TableCell>
-                    {employee.billing_model ? EMPLOYEE_BILLING_MODEL_LABELS[employee.billing_model] : "—"}
+                    <span className={`rounded-full px-2 py-1 text-xs ${employee.status === "ATIVO" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" : "bg-muted text-muted-foreground"}`}>
+                      {employee.status === "ATIVO" ? "Ativo" : "Inativo"}
+                    </span>
                   </TableCell>
-                ) : null}
-                {!restricted && canViewRemuneration ? (
-                  <RemunerationCell remuneration={remunerations[employee.id]} />
-                ) : null}
-                {!restricted ? <TableCell>{dateLabel(employee.admission_date)}</TableCell> : null}
-                {!restricted ? <TableCell>{dateLabel(employee.dismissal_date)}</TableCell> : null}
-                <TableCell>
-                  <span className={`rounded-full px-2 py-1 text-xs ${employee.status === "ATIVO" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" : "bg-muted text-muted-foreground"}`}>
-                    {employee.status === "ATIVO" ? "Ativo" : "Inativo"}
-                  </span>
-                </TableCell>
-                {!restricted ? <TableCell>{employee.registered_client ?? "—"}</TableCell> : null}
-                <TableCell>{employee.client ?? "—"}</TableCell>
-                <TableCell>{employee.location ?? "—"}</TableCell>
-                <TableCell>{employee.shift ?? "—"}</TableCell>
-                <TableCell>{employee.area ?? "—"}</TableCell>
-                <TableCell>{employee.responsible_1 ?? "—"}</TableCell>
-                <TableCell>{employee.responsible_2 ?? "—"}</TableCell>
-                {canEdit ? (
-                  <TableCell className="text-right">
-                    <Button size="sm" variant="outline" asChild>
-                      <Link href={`/rh/funcionarios/${employee.id}/editar`}><Pencil className="h-3.5 w-3.5" aria-hidden />Editar</Link>
-                    </Button>
-                  </TableCell>
-                ) : null}
-              </TableRow>
-            ))}
+                  {!restricted ? <TableCell>{employee.registered_client ?? "—"}</TableCell> : null}
+                  <TableCell>{employee.client ?? "—"}</TableCell>
+                  <TableCell>{employee.location ?? "—"}</TableCell>
+                  <TableCell>{employee.shift ?? "—"}</TableCell>
+                  <TableCell>{employee.area ?? "—"}</TableCell>
+                  <TableCell>{employee.responsible_1 ?? "—"}</TableCell>
+                  <TableCell>{employee.responsible_2 ?? "—"}</TableCell>
+                  {canEdit || (!restricted && canManageDismissalPlan) ? (
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        {!restricted && canManageDismissalPlan ? (
+                          <EmployeeDismissalPlanDialog
+                            employeeId={employee.id}
+                            employeeName={employee.name}
+                            admissionDate={employee.admission_date}
+                            status={employee.status}
+                            plan={plan}
+                            today={today}
+                            canManage
+                          />
+                        ) : null}
+                        {canEdit ? (
+                          <Button size="sm" variant="outline" asChild>
+                            <Link href={`/rh/funcionarios/${employee.id}/editar`}><Pencil className="h-3.5 w-3.5" aria-hidden />Editar</Link>
+                          </Button>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  ) : null}
+                </TableRow>
+              );
+            })}
             {pageRows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={columnCount} className="py-8 text-center text-muted-foreground">

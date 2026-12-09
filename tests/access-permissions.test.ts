@@ -5,7 +5,9 @@ import {
   ACCESS_SCREENS,
   applyScreenSelection,
   defaultAccessConfig,
+  isPermissionKey,
   normalizeAccessConfig,
+  permissionAllowedForAccountType,
   permissionsForAccessEditor,
   roleDefaultPermissions,
   screenSelection,
@@ -30,6 +32,15 @@ describe("per-screen access", () => {
       expect(permissions).not.toContain("rh.employees.remuneration.view");
       expect(permissions).not.toContain("rh.employees.remuneration.import");
     }
+  });
+
+  it("mantém a gestão de desligamentos restrita a contas internas", () => {
+    const key = "rh.employees.dismissal.manage" as const;
+    expect(isPermissionKey(key)).toBe(true);
+    expect(permissionAllowedForAccountType(key, "INTERNAL")).toBe(true);
+    expect(permissionAllowedForAccountType(key, "EXTERNAL")).toBe(false);
+    expect(roleDefaultPermissions("ADMIN")).toContain(key);
+    expect(roleDefaultPermissions("GESTOR")).not.toContain(key);
   });
 
   it("expõe a remuneração como uma tela própria no editor de acesso", () => {

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import type { SupabaseServer } from "@/lib/supabase/types";
-import type { EmployeeRow } from "@/lib/types/database";
+import type { EmployeeDismissalPlanRow, EmployeeRow } from "@/lib/types/database";
+import type { EmployeeDismissalPlanSummary } from "@/lib/types/employee";
 import type { SaveEmployeeOutput } from "@/lib/validators/employee.schema";
 import { assertOk } from "@/lib/utils/supabase-result";
 import { generateEmployeeRegistration } from "@/lib/utils/employee-registration";
@@ -11,6 +12,7 @@ const EMPLOYEE_COLUMNS =
 
 const EMPLOYEE_PAGE_SIZE = 1000;
 const SAVE_EMPLOYEE_ERROR = "Não foi possível salvar o funcionário";
+const DISMISSAL_PLAN_COLUMNS = "employee_id, status, note, updated_at";
 /** Tentativas de gerar uma matrícula que não colida com outra da mesma empresa. */
 const REGISTRATION_ATTEMPTS = 5;
 
@@ -123,6 +125,42 @@ export async function saveEmployee(
   }
   assertOk(lastError, SAVE_EMPLOYEE_ERROR);
   throw new Error(`${SAVE_EMPLOYEE_ERROR}: erro inesperado ao gerar matrícula.`);
+}
+
+/**
+ * Intenções de desligamento abertas. A lista carrega todos os funcionários
+ * de uma vez; buscar as marcações em uma única consulta evita N+1.
+ */
+export async function getEmployeeDismissalPlans(
+  client: SupabaseServer,
+): Promise<EmployeeDismissalPlanSummary[]> {
+  const { data, error } = await client
+    .from("employee_dismissal_plans")
+    .select(DISMISSAL_PLAN_COLUMNS)
+    .eq("status", "OPEN")
+    .order("employee_id", { ascending: true });
+
+  assertOk(error, "Não foi possível carregar as marcações de desligamento");
+  return (data ?? []) as unknown as EmployeeDismissalPlanSummary[];
+}
+
+/**
+ * Marca ou cancela a intenção de desligamento via RPC transacional.
+ * Não altera `dismissal_date`: o desligamento efetivo continua no fluxo de
+ * edição do funcionário.
+ */
+export async function saveEmployeeDismissalPlan(
+  client: SupabaseServer,
+  input: { employeeId: string; marked: boolean; note: string | null },
+): Promise<EmployeeDismissalPlanRow | null> {
+  const { data, error } = await client.rpc("save_employee_dismissal_plan", {
+    p_employee_id: input.employeeId,
+    p_marked: input.marked,
+    p_note: input.note,
+  });
+
+  assertOk(error, "Não foi possível salvar a marcação de desligamento");
+  return (data as unknown as EmployeeDismissalPlanRow | null) ?? null;
 }
 
 export async function importEmployees(

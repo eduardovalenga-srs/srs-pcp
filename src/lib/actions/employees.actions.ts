@@ -5,10 +5,18 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPermission } from "@/lib/auth/access";
 import { requireSessionUser } from "@/lib/auth/session";
-import { importEmployees, saveEmployee } from "@/lib/repositories/employees.repository";
+import {
+  importEmployees,
+  saveEmployee,
+  saveEmployeeDismissalPlan,
+} from "@/lib/repositories/employees.repository";
 import { createClient } from "@/lib/supabase/server";
 import { errorMessage } from "@/lib/utils/supabase-result";
 import { firstZodMessage } from "@/lib/validators/common";
+import {
+  employeeDismissalPlanSchema,
+  type EmployeeDismissalPlanInput,
+} from "@/lib/validators/employee-dismissal-plan.schema";
 import {
   importEmployeeRowsSchema,
   saveEmployeeSchema,
@@ -59,6 +67,35 @@ export async function saveEmployeeAction(input: SaveEmployeeInput): Promise<Empl
       };
     }
     return { success: false, message };
+  }
+}
+
+export async function setEmployeeDismissalPlanAction(
+  input: EmployeeDismissalPlanInput,
+): Promise<EmployeeActionResult> {
+  try {
+    const user = await requireSessionUser();
+    const parsed = employeeDismissalPlanSchema.safeParse(input);
+    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+
+    if (
+      !hasPermission(user.access, "rh.employees.view") ||
+      !hasPermission(user.access, "rh.employees.dismissal.manage")
+    ) {
+      return { success: false, message: "Você não tem permissão para gerenciar desligamentos." };
+    }
+
+    const client = await createClient();
+    await saveEmployeeDismissalPlan(client, parsed.data);
+    revalidatePath("/rh/funcionarios");
+    return {
+      success: true,
+      message: parsed.data.marked
+        ? "Funcionário marcado para desligamento."
+        : "Marcação de desligamento cancelada.",
+    };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
   }
 }
 

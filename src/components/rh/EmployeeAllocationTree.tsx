@@ -44,6 +44,10 @@ import {
   type EmployeeAllocationNode,
 } from "@/lib/types/employee-allocation";
 import { formatCurrency, type AllocationCostSummary } from "@/lib/workforce-costs";
+import { listAllocationShiftNames } from "@/lib/utils/allocation-shifts";
+
+// Sentinela do seletor: escolher esta opção libera o campo de nome do novo turno.
+const NEW_SHIFT_VALUE = "__new_shift__";
 
 type TreeDialog =
   | { kind: "create"; parent: EmployeeAllocationNode }
@@ -112,6 +116,9 @@ export function EmployeeAllocationTree({
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState("");
+  // Turno: reaproveitar um nome já cadastrado ou cadastrar um novo.
+  const [selectedShiftName, setSelectedShiftName] = useState("");
+  const [creatingNewShift, setCreatingNewShift] = useState(false);
 
   const childrenByParent = useMemo(() => {
     const map = new Map<string, EmployeeAllocationNode[]>();
@@ -201,7 +208,13 @@ export function EmployeeAllocationTree({
   }, [childrenByParent, employeeByPosition, nodes]);
 
   const openCreate = (parent: EmployeeAllocationNode) => {
+    const childKind = ALLOCATION_CHILD_KIND[parent.node_type];
     setFormError("");
+    setSelectedShiftName("");
+    // Sem turnos disponíveis para reaproveitar, já abre o cadastro de um novo.
+    setCreatingNewShift(
+      childKind === "SHIFT" && listAllocationShiftNames(nodes, parent.id).length === 0,
+    );
     setDialog({ kind: "create", parent });
   };
 
@@ -232,20 +245,31 @@ export function EmployeeAllocationTree({
 
   async function submitTreeEdit(formData: FormData) {
     if (!dialog || dialog.kind === "assign" || pending) return;
+    const isShiftCreation =
+      dialog.kind === "create" &&
+      ALLOCATION_CHILD_KIND[dialog.parent.node_type] === "SHIFT";
+    if (isShiftCreation && !creatingNewShift && !selectedShiftName) {
+      setFormError("Selecione um turno já cadastrado ou escolha cadastrar um novo turno.");
+      return;
+    }
+    const name = isShiftCreation && !creatingNewShift
+      ? selectedShiftName
+      : String(formData.get("name") ?? "");
+
     setPending(true);
     setFormError("");
     try {
       const result = dialog.kind === "create" || dialog.kind === "create-client"
         ? await createEmployeeAllocationNodeAction({
             parentId: dialog.kind === "create" ? dialog.parent.id : null,
-            name: String(formData.get("name") ?? ""),
+            name,
             locationLeader: String(formData.get("locationLeader") ?? ""),
             locationSupervisor: String(formData.get("locationSupervisor") ?? ""),
             roleId: String(formData.get("roleId") ?? "") || null,
           })
         : await updateEmployeeAllocationNodeAction({
             id: dialog.node.id,
-            name: String(formData.get("name") ?? ""),
+            name,
             locationLeader: String(formData.get("locationLeader") ?? ""),
             locationSupervisor: String(formData.get("locationSupervisor") ?? ""),
             roleId: String(formData.get("roleId") ?? "") || null,
@@ -636,6 +660,13 @@ export function EmployeeAllocationTree({
     : dialog?.kind === "edit"
       ? dialog.node.node_type
       : null;
+  const dialogShiftCreation =
+    dialog?.kind === "create" && dialogNodeType === "SHIFT";
+  // Turnos já cadastrados na estrutura, exceto os que o destino já possui.
+  const dialogShiftOptions = listAllocationShiftNames(
+    nodes,
+    dialog?.kind === "create" ? dialog.parent.id : null,
+  );
   const dialogClientId = dialog?.kind === "create"
     ? clientIdByNode.get(dialog.parent.id) ?? null
     : dialog?.kind === "edit"
@@ -718,17 +749,68 @@ export function EmployeeAllocationTree({
                     : "A alteração também atualiza os dados de alocação dos funcionários vinculados."}
                 </DialogDescription>
               </DialogHeader>
-              <div className="space-y-1.5">
-                <Label htmlFor="allocation-node-name">Nome</Label>
-                <Input
-                  id="allocation-node-name"
-                  name="name"
-                  defaultValue={dialog.kind === "edit" ? dialog.node.name : ""}
-                  maxLength={120}
-                  required
-                  autoFocus
-                />
-              </div>
+              {dialogShiftCreation ? (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="allocation-shift-choice">Turno</Label>
+                    <select
+                      id="allocation-shift-choice"
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      value={creatingNewShift ? NEW_SHIFT_VALUE : selectedShiftName}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value === NEW_SHIFT_VALUE) {
+                          setCreatingNewShift(true);
+                          setSelectedShiftName("");
+                          return;
+                        }
+                        setCreatingNewShift(false);
+                        setSelectedShiftName(value);
+                      }}
+                      required
+                      disabled={pending}
+                    >
+                      <option value="">Selecione um turno cadastrado</option>
+                      {dialogShiftOptions.map((shiftName) => (
+                        <option key={shiftName} value={shiftName}>
+                          {shiftName}
+                        </option>
+                      ))}
+                      <option value={NEW_SHIFT_VALUE}>Cadastrar novo turno…</option>
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      Reaproveite um turno já cadastrado ou cadastre um novo nome.
+                    </p>
+                  </div>
+                  {creatingNewShift ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="allocation-node-name">Nome do novo turno</Label>
+                      <Input
+                        id="allocation-node-name"
+                        name="name"
+                        maxLength={120}
+                        placeholder="Ex.: 1º turno"
+                        autoComplete="off"
+                        required
+                        autoFocus
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <Label htmlFor="allocation-node-name">Nome</Label>
+                  <Input
+                    id="allocation-node-name"
+                    name="name"
+                    defaultValue={dialog.kind === "edit" ? dialog.node.name : ""}
+                    maxLength={120}
+                    autoComplete="off"
+                    required
+                    autoFocus
+                  />
+                </div>
+              )}
               {dialogNodeType === "LOCATION" ? (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">

@@ -51,9 +51,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { EmployeeAllocationNodeRow } from "@/lib/types/database";
+import { listAllocationShiftNames } from "@/lib/utils/allocation-shifts";
 import {
   WORKFORCE_ALLOCATION_CHILD_KIND,
   WORKFORCE_ALLOCATION_KIND_LABEL,
+  buildWorkforcePositionRoleOptions,
   type WorkforceAllocationException,
   type WorkforceAllocationNode,
   type WorkforceAllocationNodeType,
@@ -78,6 +80,8 @@ type NodeSummary = { positions: number; occupied: number };
 
 const EMPTY_SUMMARY: NodeSummary = { positions: 0, occupied: 0 };
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
+// Sentinela do seletor: escolher esta opção libera o campo de nome do novo turno.
+const NEW_SHIFT_VALUE = "__new_shift__";
 
 const CREATE_LABEL: Record<WorkforceAllocationNodeType, string> = {
   AREA: "área",
@@ -156,6 +160,9 @@ export function WorkforceAllocationBoard({
   const [selectedShiftId, setSelectedShiftId] = useState("");
   const [selectedWorkCenterId, setSelectedWorkCenterId] = useState("");
   const [selectedPositionId, setSelectedPositionId] = useState("");
+  // Turno: reaproveitar um nome já cadastrado ou cadastrar um novo.
+  const [selectedShiftName, setSelectedShiftName] = useState("");
+  const [creatingNewShift, setCreatingNewShift] = useState(false);
 
   const legacyById = useMemo(
     () => new Map(legacyNodes.map((node) => [node.id, node])),
@@ -338,6 +345,11 @@ export function WorkforceAllocationBoard({
     const childType = childTypeOf(parent);
     if (!childType) return;
     setFormError("");
+    setSelectedShiftName("");
+    // Sem turnos disponíveis para reaproveitar, já abre o cadastro de um novo.
+    setCreatingNewShift(
+      childType === "SHIFT" && listAllocationShiftNames(nodes, parent.id).length === 0,
+    );
     setDialog({ kind: "create", parent, childType });
   }
 
@@ -360,10 +372,19 @@ export function WorkforceAllocationBoard({
       return;
     }
 
+    const isShiftCreation =
+      dialog.kind === "create" && dialog.childType === "SHIFT";
+    if (isShiftCreation && !creatingNewShift && !selectedShiftName) {
+      setFormError("Selecione um turno já cadastrado ou escolha cadastrar um novo turno.");
+      return;
+    }
+
     setPending(true);
     setFormError("");
     try {
-      const name = String(formData.get("name") ?? "");
+      const name = isShiftCreation && !creatingNewShift
+        ? selectedShiftName
+        : String(formData.get("name") ?? "");
       let result: { success: boolean; message: string };
 
       if (dialog.kind === "create-work") {
@@ -650,6 +671,15 @@ export function WorkforceAllocationBoard({
         (node) => node.node_type === "POSITION" && node.active,
       )
     : [];
+  // Turnos já cadastrados na nova estrutura, exceto os que a área de destino já possui.
+  const shiftNameOptions = useMemo(
+    () =>
+      listAllocationShiftNames(
+        nodes,
+        dialog?.kind === "create" && dialog.childType === "SHIFT" ? dialog.parent.id : null,
+      ),
+    [dialog, nodes],
+  );
 
   function selectWork(workId: string) {
     setSelectedWorkId(workId);
@@ -896,6 +926,7 @@ export function WorkforceAllocationBoard({
         : dialog?.kind === "edit"
           ? dialog.node.node_type
           : null;
+  const dialogShiftCreation = dialog?.kind === "create" && dialog.childType === "SHIFT";
   const dialogWorkId =
     dialog?.kind === "create-area"
       ? dialog.work.id
@@ -919,6 +950,13 @@ export function WorkforceAllocationBoard({
           (role.subwork_id === null || role.subwork_id === dialogSubworkId),
       )
     : [];
+  // Um cargo por nome: os níveis são agrupados e o vínculo atual é preservado.
+  const dialogRoleOptions = buildWorkforcePositionRoleOptions(
+    dialogRoles,
+    dialog?.kind === "edit" && dialog.node.node_type === "POSITION"
+      ? dialog.node.workforce_role_id
+      : null,
+  );
 
   return (
     <section className="space-y-4">
@@ -1240,6 +1278,54 @@ export function WorkforceAllocationBoard({
                 <p className="text-sm text-muted-foreground">
                   O nome da posição será definido automaticamente pelo cargo selecionado.
                 </p>
+              ) : dialogShiftCreation ? (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="workforce-shift-choice">Turno</Label>
+                    <select
+                      id="workforce-shift-choice"
+                      className={selectClass}
+                      value={creatingNewShift ? NEW_SHIFT_VALUE : selectedShiftName}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value === NEW_SHIFT_VALUE) {
+                          setCreatingNewShift(true);
+                          setSelectedShiftName("");
+                          return;
+                        }
+                        setCreatingNewShift(false);
+                        setSelectedShiftName(value);
+                      }}
+                      required
+                      disabled={pending}
+                    >
+                      <option value="">Selecione um turno cadastrado</option>
+                      {shiftNameOptions.map((shiftName) => (
+                        <option key={shiftName} value={shiftName}>
+                          {shiftName}
+                        </option>
+                      ))}
+                      <option value={NEW_SHIFT_VALUE}>Cadastrar novo turno…</option>
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      Reaproveite um turno já cadastrado na nova estrutura ou cadastre um novo nome.
+                    </p>
+                  </div>
+                  {creatingNewShift ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="workforce-node-name">Nome do novo turno</Label>
+                      <Input
+                        id="workforce-node-name"
+                        name="name"
+                        maxLength={120}
+                        placeholder="Ex.: 1º turno"
+                        autoComplete="off"
+                        required
+                        autoFocus
+                      />
+                    </div>
+                  ) : null}
+                </div>
               ) : (
                 <div className="space-y-1.5">
                   <Label htmlFor="workforce-node-name">Nome</Label>
@@ -1256,6 +1342,7 @@ export function WorkforceAllocationBoard({
                             : ""
                     }
                     maxLength={120}
+                    autoComplete="off"
                     required
                     autoFocus
                   />
@@ -1298,18 +1385,14 @@ export function WorkforceAllocationBoard({
                     required
                   >
                     <option value="">Selecione o cargo</option>
-                    {dialogRoles.map((role) => (
-                      <option
-                        key={role.id}
-                        value={role.id}
-                        disabled={!role.active && (dialog.kind !== "edit" || dialog.node.workforce_role_id !== role.id)}
-                      >
-                        {role.name} — {role.level}
-                        {role.active ? "" : " (inativo)"}
+                    {dialogRoleOptions.map((option) => (
+                      <option key={option.key} value={option.roleId} disabled={option.disabled}>
+                        {option.name}
+                        {option.inactive ? " (inativo)" : ""}
                       </option>
                     ))}
                   </select>
-                  {dialogRoles.length === 0 ? (
+                  {dialogRoleOptions.length === 0 ? (
                     <p className="text-xs text-destructive">
                       Nenhum cargo cadastrado para esta obra. Cadastre o cargo em Cargos e salários antes de
                       criar a posição.
@@ -1328,7 +1411,10 @@ export function WorkforceAllocationBoard({
                 </p>
               ) : null}
               <DialogFooter>
-                <Button type="submit" disabled={pending || (dialogNodeType === "POSITION" && dialogRoles.length === 0)}>
+                <Button
+                  type="submit"
+                  disabled={pending || (dialogNodeType === "POSITION" && dialogRoleOptions.length === 0)}
+                >
                   {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
                   Salvar
                 </Button>

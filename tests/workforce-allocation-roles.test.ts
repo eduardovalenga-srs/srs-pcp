@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   WORKFORCE_ROLE_LEVELS,
+  buildWorkforcePositionRoleOptions,
   compareWorkforceRoleLevels,
   groupWorkforceRolesByCargo,
   normalizeWorkforceRoleName,
@@ -74,6 +75,73 @@ describe("agrupamento de cargos por níveis", () => {
     expect(compareWorkforceRoleLevels("I", "IV")).toBeLessThan(0);
     expect(compareWorkforceRoleLevels("IV", "I")).toBeGreaterThan(0);
     expect(compareWorkforceRoleLevels("Pleno", "IV")).toBeGreaterThan(0);
+  });
+});
+
+describe("opções de cargo da posição na árvore de alocação", () => {
+  it("mostra um cargo principal por nome, sem níveis, usando o nível I", () => {
+    const options = buildWorkforcePositionRoleOptions([
+      role("2", WORK_ID, "Soldador", "II"),
+      role("1", WORK_ID, "Soldador", "I"),
+      role("3", WORK_ID, "Soldador", "III"),
+      role("4", WORK_ID, "Montador", "II"),
+    ]);
+
+    expect(options.map((option) => option.name)).toEqual(["Montador", "Soldador"]);
+    expect(options[1]?.roleId).toBe("1");
+    expect(options[1]?.disabled).toBe(false);
+    expect(options[1]?.inactive).toBe(false);
+  });
+
+  it("usa o primeiro nível ativo quando o nível I não existe ou está inativo", () => {
+    const semNivelI = buildWorkforcePositionRoleOptions([
+      role("2", WORK_ID, "Soldador", "II"),
+      role("3", WORK_ID, "Soldador", "III"),
+    ]);
+    expect(semNivelI[0]?.roleId).toBe("2");
+
+    const nivelIInativo = buildWorkforcePositionRoleOptions([
+      role("1", WORK_ID, "Soldador", "I", false),
+      role("2", WORK_ID, "Soldador", "II"),
+    ]);
+    expect(nivelIInativo[0]?.roleId).toBe("2");
+  });
+
+  it("mantém o nível já vinculado ao editar e troca só quando o cargo muda", () => {
+    const roles = [
+      role("1", WORK_ID, "Soldador", "I"),
+      role("2", WORK_ID, "Soldador", "II"),
+      role("3", WORK_ID, "Montador", "I"),
+    ];
+    const options = buildWorkforcePositionRoleOptions(roles, "2");
+
+    expect(options.find((option) => option.name === "Soldador")?.roleId).toBe("2");
+    expect(options.find((option) => option.name === "Montador")?.roleId).toBe("3");
+  });
+
+  it("desabilita o cargo sem nível ativo, preservando o vínculo atual", () => {
+    const roles = [role("1", WORK_ID, "Soldador", "I", false)];
+
+    const semVinculo = buildWorkforcePositionRoleOptions(roles);
+    expect(semVinculo[0]?.disabled).toBe(true);
+    expect(semVinculo[0]?.inactive).toBe(true);
+    expect(semVinculo[0]?.roleId).toBe("1");
+
+    const comVinculo = buildWorkforcePositionRoleOptions(roles, "1");
+    expect(comVinculo[0]?.disabled).toBe(false);
+    expect(comVinculo[0]?.inactive).toBe(true);
+  });
+
+  it("não agrupa cargos de obras diferentes nem perde o escopo recebido", () => {
+    const options = buildWorkforcePositionRoleOptions([
+      role("1", WORK_ID, "Soldador", "I"),
+      role("2", OTHER_WORK_ID, "Soldador", "I"),
+    ]);
+
+    expect(options).toHaveLength(2);
+    expect(new Set(options.map((option) => option.key))).toEqual(
+      new Set([`${WORK_ID}::soldador`, `${OTHER_WORK_ID}::soldador`]),
+    );
   });
 });
 

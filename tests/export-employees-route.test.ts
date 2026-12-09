@@ -8,6 +8,7 @@ const {
   getSessionUserMock,
   createClientMock,
   getEmployeesMock,
+  getEmployeeDismissalPlansMock,
   workbookResponseMock,
 } = vi.hoisted(() => ({
   hasPermissionMock: vi.fn(),
@@ -15,6 +16,7 @@ const {
   getSessionUserMock: vi.fn(),
   createClientMock: vi.fn(),
   getEmployeesMock: vi.fn(),
+  getEmployeeDismissalPlansMock: vi.fn(),
   workbookResponseMock: vi.fn(),
 }));
 
@@ -25,9 +27,14 @@ vi.mock("@/lib/auth/access", () => ({
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: getSessionUserMock }));
 vi.mock("@/lib/repositories/employees.repository", () => ({
   getEmployees: getEmployeesMock,
+  getEmployeeDismissalPlans: getEmployeeDismissalPlansMock,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientMock }));
 vi.mock("@/lib/export/workbook", () => ({ workbookResponse: workbookResponseMock }));
+vi.mock("@/lib/utils/dates", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/utils/dates")>();
+  return { ...actual, todayISODate: () => "2026-02-10" };
+});
 
 const { GET } = await import("@/app/api/export/funcionarios/route");
 
@@ -90,6 +97,7 @@ beforeEach(() => {
   });
   createClientMock.mockReset().mockResolvedValue({});
   getEmployeesMock.mockReset().mockResolvedValue(employees);
+  getEmployeeDismissalPlansMock.mockReset().mockResolvedValue([]);
   workbookResponseMock.mockReset().mockImplementation((_name, sheet) => {
     return new Response(JSON.stringify(sheet), {
       headers: { "Content-Type": "application/json" },
@@ -128,6 +136,38 @@ describe("GET /api/export/funcionarios", () => {
     expect(JSON.stringify(sheet)).not.toContain("OBRA INTERNA");
     expect(JSON.stringify(sheet)).not.toContain("FUNÇÃO INTERNA");
     expect(JSON.stringify(sheet)).not.toContain("2020-01-01");
+    expect(getEmployeeDismissalPlansMock).not.toHaveBeenCalled();
+  });
+
+  it("inclui fase de experiência e recomendação na exportação interna", async () => {
+    getEmployeesMock.mockResolvedValue([
+      {
+        ...employees[0],
+        admission_date: "2026-01-05",
+        dismissal_date: null,
+        status: "ATIVO",
+      },
+    ]);
+    getEmployeeDismissalPlansMock.mockResolvedValue([
+      {
+        employee_id: "employee-b",
+        status: "OPEN",
+        note: "Avaliação reprovada",
+        updated_at: "2026-02-10T12:00:00Z",
+      },
+    ]);
+
+    const response = await GET(
+      new Request("http://localhost/api/export/funcionarios"),
+    );
+    const sheet = await response.json();
+
+    expect(sheet.headers).toContain("Fase de experiência");
+    expect(sheet.headers).toContain("Desligamento previsto");
+    expect(sheet.rows[0][6]).toBe("45 dias · faltam 9 dia(s)");
+    expect(sheet.rows[0][7]).toContain("2026-02-18");
+    expect(sheet.dateColumns).toEqual([4, 5, 7]);
+    expect(getEmployeeDismissalPlansMock).toHaveBeenCalledTimes(1);
   });
 
   it("continua exigindo a permissão de visualização", async () => {

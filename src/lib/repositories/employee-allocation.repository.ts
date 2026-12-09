@@ -73,6 +73,9 @@ export async function createEmployeeAllocationNode(
 
   if (input.returnId === false) {
     const { error } = await client.from("employee_allocation_nodes").insert(values);
+    if (error?.code === "23505") {
+      throw new Error("Já existe um item com esse nome neste nível da árvore.");
+    }
     assertOk(error, "Não foi possível criar o item da árvore");
     return;
   }
@@ -82,6 +85,9 @@ export async function createEmployeeAllocationNode(
     .insert(values)
     .select("id")
     .single();
+  if (error?.code === "23505") {
+    throw new Error("Já existe um item com esse nome neste nível da árvore.");
+  }
   assertOk(error, "Não foi possível criar o item da árvore");
   if (!data) throw new Error("O item da árvore não foi retornado após o cadastro.");
   return data.id;
