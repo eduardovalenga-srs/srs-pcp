@@ -195,6 +195,8 @@ export type WorkforceAllocationAssignment = {
   shiftName: string | null;
   workCenterName: string | null;
   positionName: string;
+  leaderName: string | null;
+  supervisorName: string | null;
   roleId: string | null;
 };
 

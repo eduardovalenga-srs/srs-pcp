@@ -9,6 +9,7 @@ const {
   createClientMock,
   getEmployeesMock,
   getEmployeeDismissalPlansMock,
+  getActiveWorkforceAllocationAssignmentsMock,
   workbookResponseMock,
 } = vi.hoisted(() => ({
   hasPermissionMock: vi.fn(),
@@ -17,6 +18,7 @@ const {
   createClientMock: vi.fn(),
   getEmployeesMock: vi.fn(),
   getEmployeeDismissalPlansMock: vi.fn(),
+  getActiveWorkforceAllocationAssignmentsMock: vi.fn(),
   workbookResponseMock: vi.fn(),
 }));
 
@@ -28,6 +30,9 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: getSessionUserMock }));
 vi.mock("@/lib/repositories/employees.repository", () => ({
   getEmployees: getEmployeesMock,
   getEmployeeDismissalPlans: getEmployeeDismissalPlansMock,
+}));
+vi.mock("@/lib/repositories/workforce-allocation.repository", () => ({
+  getActiveWorkforceAllocationAssignments: getActiveWorkforceAllocationAssignmentsMock,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientMock }));
 vi.mock("@/lib/export/workbook", () => ({ workbookResponse: workbookResponseMock }));
@@ -98,6 +103,7 @@ beforeEach(() => {
   createClientMock.mockReset().mockResolvedValue({});
   getEmployeesMock.mockReset().mockResolvedValue(employees);
   getEmployeeDismissalPlansMock.mockReset().mockResolvedValue([]);
+  getActiveWorkforceAllocationAssignmentsMock.mockReset().mockResolvedValue([]);
   workbookResponseMock.mockReset().mockImplementation((_name, sheet) => {
     return new Response(JSON.stringify(sheet), {
       headers: { "Content-Type": "application/json" },
@@ -123,8 +129,10 @@ describe("GET /api/export/funcionarios", () => {
       "Status",
       "Obra",
       "Sub-Obra",
-      "Turno",
       "Área",
+      "Turno",
+      "Centro de trabalho",
+      "Posição",
       "Líder",
       "Encarregado",
     ]);

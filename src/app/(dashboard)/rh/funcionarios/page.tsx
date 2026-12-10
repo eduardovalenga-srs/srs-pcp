@@ -9,11 +9,15 @@ import {
 } from "@/lib/repositories/employees.repository";
 import { getEmployeePhotoUrls } from "@/lib/repositories/employee-photos.repository";
 import { getEmployeeRemunerations } from "@/lib/repositories/employee-remunerations.repository";
+import { getActiveWorkforceAllocationAssignments } from "@/lib/repositories/workforce-allocation.repository";
 import type {
   EmployeeDismissalPlanSummary,
   EmployeeRemunerationSummary,
 } from "@/lib/types/employee";
-import type { EmployeeListRow } from "@/lib/utils/employee-list";
+import {
+  withWorkforceAllocations,
+  type EmployeeListRow,
+} from "@/lib/utils/employee-list";
 import { todayISODate } from "@/lib/utils/dates";
 import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
@@ -40,13 +44,17 @@ export default async function FuncionariosPage() {
   const canViewRemuneration =
     !external && hasPermission(sessionUser.access, "rh.employees.remuneration.view");
 
-  let employees;
+  let employees: EmployeeListRow[];
   let remunerations: EmployeeRemunerationSummary[] = [];
   let dismissalPlans: EmployeeDismissalPlanSummary[] = [];
   let photoUrls: Record<string, string> = {};
   try {
     const client = await createClient();
-    employees = await getEmployees(client);
+    const [employeeRows, allocationAssignments] = await Promise.all([
+      getEmployees(client),
+      getActiveWorkforceAllocationAssignments(client),
+    ]);
+    employees = withWorkforceAllocations(employeeRows, allocationAssignments);
     if (!external) {
       const photoPaths = employees
         .map((employee) => employee.photo_path)

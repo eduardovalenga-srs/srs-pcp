@@ -21,8 +21,10 @@ import {
   DEFAULT_EMPLOYEE_FILTERS,
   parseEmployeeListFilters,
   sortEmployees,
+  withWorkforceAllocations,
 } from "@/lib/utils/employee-list";
-import type { EmployeeRow } from "@/lib/types/database";
+import type { EmployeeListDataRow } from "@/lib/utils/employee-list";
+import type { WorkforceAllocationAssignment } from "@/lib/types/workforce-allocation";
 
 function html(node: ReactElement): string {
   return renderToStaticMarkup(node);
@@ -35,19 +37,21 @@ const emptyFilters: EmployeeListFilters = {
   status: "ALL",
   registeredClient: "",
   registeredFunction: "",
-  location: "",
-  shift: "",
-  area: "",
-  client: "",
-  responsible1: "",
-  responsible2: "",
+  allocationWork: "",
+  allocationSubwork: "",
+  allocationArea: "",
+  allocationShift: "",
+  allocationWorkCenter: "",
+  allocationPosition: "",
+  allocationLeader: "",
+  allocationSupervisor: "",
   admissionFrom: null,
   admissionTo: null,
   dismissalFrom: null,
   dismissalTo: null,
 };
 
-function employee(overrides: Partial<EmployeeRow> = {}): EmployeeRow {
+function employee(overrides: Partial<EmployeeListDataRow> = {}): EmployeeListDataRow {
   return {
     id: "employee-1",
     company_code: "752",
@@ -74,6 +78,14 @@ function employee(overrides: Partial<EmployeeRow> = {}): EmployeeRow {
     updated_by: null,
     allocation_position_id: null,
     last_allocation_position_id: null,
+    allocation_work: "OBRA NOVA A",
+    allocation_subwork: "SUB-OBRA NOVA",
+    allocation_area: "ESTRUTURAS NOVA",
+    allocation_shift: "NOVO 1º TURNO",
+    allocation_work_center: "CENTRO DE TRABALHO A",
+    allocation_position: "SOLDADOR I",
+    allocation_leader: "NOVO LÍDER",
+    allocation_supervisor: "NOVO ENCARREGADO",
     ...overrides,
   };
 }
@@ -93,7 +105,14 @@ const second = employee({
   status: "INATIVO",
   shift: "2º TURNO",
   area: "CALDEIRARIA",
-  client: "CLIENTE B",
+  allocation_work: "OBRA NOVA B",
+  allocation_subwork: "SUB-OBRA NOVA B",
+  allocation_area: "CALDEIRARIA NOVA",
+  allocation_shift: "NOVO 2º TURNO",
+  allocation_work_center: "CENTRO DE TRABALHO B",
+  allocation_position: "SERRALHEIRO II",
+  allocation_leader: "NOVO LÍDER B",
+  allocation_supervisor: "NOVO ENCARREGADO B",
   responsible_1: "CARLOS LÍDER",
   responsible_2: "ANA ENCARREGADA",
 });
@@ -105,7 +124,7 @@ describe("filterEmployees", () => {
     expect(filterEmployees(employees, { ...emptyFilters, registration: "7" })).toEqual([second]);
     expect(filterEmployees(employees, { ...emptyFilters, name: "joarez" })).toEqual([second]);
     expect(filterEmployees(employees, { ...emptyFilters, name: "ADRIANO" })).toEqual([employees[0]]);
-    expect(filterEmployees(employees, { ...emptyFilters, responsible1: "joao" })).toEqual([employees[0]]);
+    expect(filterEmployees(employees, { ...emptyFilters, allocationLeader: "novo líder b" })).toEqual([second]);
   });
 
   it("filtra empresa e status", () => {
@@ -115,15 +134,61 @@ describe("filterEmployees", () => {
     expect(filterEmployees(employees, { ...emptyFilters, status: "ALL" })).toHaveLength(2);
   });
 
-  it("filtra cliente cadastrado, local, turno, área, cliente, líder e encarregado", () => {
+  it("filtra os campos cadastrados e os níveis da nova estrutura de alocação", () => {
     expect(filterEmployees(employees, { ...emptyFilters, registeredClient: "brafer" })).toEqual([employees[0]]);
     expect(filterEmployees(employees, { ...emptyFilters, registeredFunction: "auxiliar" })).toEqual([employees[0]]);
-    expect(filterEmployees(employees, { ...emptyFilters, location: "unidade" })).toEqual([employees[0]]);
-    expect(filterEmployees(employees, { ...emptyFilters, shift: "2º" })).toEqual([second]);
-    expect(filterEmployees(employees, { ...emptyFilters, area: "caldeiraria" })).toEqual([second]);
-    expect(filterEmployees(employees, { ...emptyFilters, client: "cliente b" })).toEqual([second]);
-    expect(filterEmployees(employees, { ...emptyFilters, responsible1: "carlos" })).toEqual([second]);
-    expect(filterEmployees(employees, { ...emptyFilters, responsible2: "maria" })).toEqual([employees[0]]);
+    expect(filterEmployees(employees, { ...emptyFilters, allocationWork: "obra nova b" })).toEqual([second]);
+    expect(filterEmployees(employees, { ...emptyFilters, allocationSubwork: "sub-obra nova" })).toEqual(employees);
+    expect(filterEmployees(employees, { ...emptyFilters, allocationShift: "2º" })).toEqual([second]);
+    expect(filterEmployees(employees, { ...emptyFilters, allocationArea: "caldeiraria" })).toEqual([second]);
+    expect(filterEmployees(employees, { ...emptyFilters, allocationWorkCenter: "centro de trabalho b" })).toEqual([second]);
+    expect(filterEmployees(employees, { ...emptyFilters, allocationPosition: "serralheiro" })).toEqual([second]);
+    expect(filterEmployees(employees, { ...emptyFilters, allocationLeader: "novo líder b" })).toEqual([second]);
+    expect(filterEmployees(employees, { ...emptyFilters, allocationSupervisor: "novo encarregado" })).toEqual(employees);
+  });
+
+  it("não usa os campos legados como fallback quando não há alocação ativa", () => {
+    const assignment: WorkforceAllocationAssignment = {
+      employeeId: "employee-1",
+      positionId: "position-1",
+      clientId: "work-1",
+      locationId: "subwork-1",
+      clientName: "Obra nova",
+      locationName: "Sub-obra nova",
+      areaId: "area-1",
+      areaName: "Área nova",
+      shiftName: "Turno novo",
+      workCenterName: "Centro novo",
+      positionName: "Posição nova",
+      leaderName: "Líder novo",
+      supervisorName: "Encarregado novo",
+      roleId: null,
+    };
+    const [assigned] = withWorkforceAllocations([employee()], [assignment]);
+    expect(assigned).toMatchObject({
+      allocation_work: "Obra nova",
+      allocation_subwork: "Sub-obra nova",
+      allocation_area: "Área nova",
+      allocation_shift: "Turno novo",
+      allocation_work_center: "Centro novo",
+      allocation_position: "Posição nova",
+      allocation_leader: "Líder novo",
+      allocation_supervisor: "Encarregado novo",
+    });
+
+    const [withoutAllocation] = withWorkforceAllocations([employee()], []);
+    expect(withoutAllocation).toMatchObject({
+      allocation_work: null,
+      allocation_subwork: null,
+      allocation_area: null,
+      allocation_shift: null,
+      allocation_work_center: null,
+      allocation_position: null,
+      allocation_leader: null,
+      allocation_supervisor: null,
+    });
+
+    expect(filterEmployees([withoutAllocation], { ...emptyFilters, allocationWork: "cliente a" })).toEqual([]);
   });
 
   it("filtra admissão e demissão por período inclusivo", () => {
@@ -168,6 +233,17 @@ describe("parseEmployeeListFilters", () => {
     expect(parseEmployeeListFilters({})).toEqual(DEFAULT_EMPLOYEE_FILTERS);
     expect(parseEmployeeListFilters({ status: "ALL" }).status).toBe("ALL");
     expect(parseEmployeeListFilters({ status: "invalid" }).status).toBe("ATIVO");
+    expect(
+      parseEmployeeListFilters({
+        allocationWork: "Obra A",
+        allocationWorkCenter: "Centro 1",
+        allocationPosition: "Soldador",
+      }),
+    ).toMatchObject({
+      allocationWork: "Obra A",
+      allocationWorkCenter: "Centro 1",
+      allocationPosition: "Soldador",
+    });
   });
 });
 
@@ -188,10 +264,12 @@ describe("employeesSheet", () => {
       "Status",
       "Cliente Cadastrado",
       "Função Cadastrada",
-      "Cliente",
-      "Local",
-      "Turno",
+      "Obra",
+      "Sub-Obra",
       "Área",
+      "Turno",
+      "Centro de trabalho",
+      "Posição",
       "Líder",
       "Encarregado",
     ]);
@@ -203,8 +281,9 @@ describe("employeesSheet", () => {
     expect(sheet.rows[0]?.[9]).toBe("Ativo");
     expect(sheet.rows[0]?.[10]).toBe("GERAL/BRAFER");
     expect(sheet.rows[0]?.[11]).toBe("AUXILIAR DE PRODUÇÃO I");
-    expect(sheet.rows[0]?.[12]).toBe("CLIENTE A");
-    expect(sheet.rows[0]?.[13]).toBe("UNIDADE A");
+    expect(sheet.rows[0]?.[12]).toBe("OBRA NOVA A");
+    expect(sheet.rows[0]?.[13]).toBe("SUB-OBRA NOVA");
+    expect(sheet.rows[0]?.[14]).toBe("ESTRUTURAS NOVA");
     expect(sheet.rows[0]?.[5]).toBeInstanceOf(Date);
     expect(sheet.rows[0]?.[6]).toBe("—");
     expect(sheet.dateColumns).toEqual([5, 6, 8]);
@@ -275,6 +354,10 @@ describe("EmployeesList", () => {
     expect(markup).toContain("Enc.");
     expect(markup).toContain("Líder");
     expect(markup).toContain("Encarregado");
+    expect(markup).toContain("CENTRO DE TRABALHO A");
+    expect(markup).toContain("SOLDADOR I");
+    expect(markup).toContain("NOVO LÍDER");
+    expect(markup).not.toContain(">CLIENTE A<");
     expect(markup).toContain("1 funcionário(s)");
     expect(markup).not.toContain("JOAREZ DE OLIVEIRA");
     expect(markup).toContain("Exportar Excel");
@@ -339,8 +422,10 @@ describe("EmployeesList", () => {
     expect(markup).not.toContain(">Foto<");
     expect(markup).toContain("Líder");
     expect(markup).toContain("Encarregado");
-    expect(markup).toContain("JOÃO LÍDER");
-    expect(markup).toContain("MARIA ENCARREGADA");
+    expect(markup).toContain("NOVO LÍDER");
+    expect(markup).toContain("NOVO ENCARREGADO");
+    expect(markup).not.toContain("JOÃO LÍDER");
+    expect(markup).not.toContain("MARIA ENCARREGADA");
   });
 
   it("exporta somente as colunas operacionais aprovadas para a visão externa", () => {
@@ -352,8 +437,10 @@ describe("EmployeesList", () => {
       "Status",
       "Obra",
       "Sub-Obra",
-      "Turno",
       "Área",
+      "Turno",
+      "Centro de trabalho",
+      "Posição",
       "Líder",
       "Encarregado",
     ]);
@@ -365,12 +452,14 @@ describe("EmployeesList", () => {
       "2",
       "ADRIANO CARDOSO DE OLIVEIRA",
       "Ativo",
-      "CLIENTE A",
-      "UNIDADE A",
-      "1º TURNO",
-      "ESTRUTURAS",
-      "JOÃO LÍDER",
-      "MARIA ENCARREGADA",
+      "OBRA NOVA A",
+      "SUB-OBRA NOVA",
+      "ESTRUTURAS NOVA",
+      "NOVO 1º TURNO",
+      "CENTRO DE TRABALHO A",
+      "SOLDADOR I",
+      "NOVO LÍDER",
+      "NOVO ENCARREGADO",
     ]);
     expect(sheet.dateColumns).toEqual([]);
   });

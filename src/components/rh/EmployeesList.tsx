@@ -61,12 +61,14 @@ type TextFilterField =
   | "name"
   | "registeredClient"
   | "registeredFunction"
-  | "location"
-  | "shift"
-  | "area"
-  | "client"
-  | "responsible1"
-  | "responsible2";
+  | "allocationWork"
+  | "allocationSubwork"
+  | "allocationArea"
+  | "allocationShift"
+  | "allocationWorkCenter"
+  | "allocationPosition"
+  | "allocationLeader"
+  | "allocationSupervisor";
 
 function dateLabel(value: string | null): string {
   if (!value) return "—";
@@ -210,12 +212,14 @@ function hasActiveFilters(filters: EmployeeListFilters): boolean {
     filters.status !== "ATIVO" ||
     filters.registeredClient !== "" ||
     filters.registeredFunction !== "" ||
-    filters.location !== "" ||
-    filters.shift !== "" ||
-    filters.area !== "" ||
-    filters.client !== "" ||
-    filters.responsible1 !== "" ||
-    filters.responsible2 !== "" ||
+    filters.allocationWork !== "" ||
+    filters.allocationSubwork !== "" ||
+    filters.allocationArea !== "" ||
+    filters.allocationShift !== "" ||
+    filters.allocationWorkCenter !== "" ||
+    filters.allocationPosition !== "" ||
+    filters.allocationLeader !== "" ||
+    filters.allocationSupervisor !== "" ||
     filters.admissionFrom !== null ||
     filters.admissionTo !== null ||
     filters.dismissalFrom !== null ||
@@ -291,7 +295,7 @@ export function EmployeesList({
     .sort(([codeA], [codeB]) => codeA.localeCompare(codeB, "pt-BR"));
 
   const columnCount =
-    7 +
+    9 +
     (restricted ? 2 : 11) +
     (canEdit || (!restricted && canManageDismissalPlan) ? 1 : 0) +
     (!restricted && canViewRemuneration ? 1 : 0);
@@ -366,12 +370,14 @@ export function EmployeesList({
               registration: filters.registration,
               name: filters.name,
               status: filters.status,
-              location: filters.location,
-              shift: filters.shift,
-              area: filters.area,
-              client: filters.client,
-              responsible1: filters.responsible1,
-              responsible2: filters.responsible2,
+              allocationWork: filters.allocationWork,
+              allocationSubwork: filters.allocationSubwork,
+              allocationArea: filters.allocationArea,
+              allocationShift: filters.allocationShift,
+              allocationWorkCenter: filters.allocationWorkCenter,
+              allocationPosition: filters.allocationPosition,
+              allocationLeader: filters.allocationLeader,
+              allocationSupervisor: filters.allocationSupervisor,
               ...(!restricted
                 ? {
                     company: filters.company,
@@ -528,25 +534,34 @@ export function EmployeesList({
                   />
                 </TableHead>
               ) : null}
-              <TableHead aria-sort={ariaSort(sort, "client")}>
-                <HeaderLabel sort={sortHeader("client", "Obra")} filter={textFilter("client", "Obra", "obra")} />
+              <TableHead aria-sort={ariaSort(sort, "allocation_work")}>
+                <HeaderLabel sort={sortHeader("allocation_work", "Obra")} filter={textFilter("allocationWork", "Obra", "obra")} />
               </TableHead>
-              <TableHead aria-sort={ariaSort(sort, "location")}>
-                <HeaderLabel sort={sortHeader("location", "Sub-Obra")} filter={textFilter("location", "Sub-Obra", "sub-obra")} />
+              <TableHead aria-sort={ariaSort(sort, "allocation_subwork")}>
+                <HeaderLabel sort={sortHeader("allocation_subwork", "Sub-Obra")} filter={textFilter("allocationSubwork", "Sub-Obra", "sub-obra")} />
               </TableHead>
-              <TableHead aria-sort={ariaSort(sort, "shift")}>
-                <HeaderLabel sort={sortHeader("shift", "Turno")} filter={textFilter("shift", "Turno", "turno")} />
+              <TableHead aria-sort={ariaSort(sort, "allocation_area")}>
+                <HeaderLabel sort={sortHeader("allocation_area", "Área")} filter={textFilter("allocationArea", "Área", "área")} />
               </TableHead>
-              <TableHead aria-sort={ariaSort(sort, "area")}>
-                <HeaderLabel sort={sortHeader("area", "Área")} filter={textFilter("area", "Área", "área")} />
+              <TableHead aria-sort={ariaSort(sort, "allocation_shift")}>
+                <HeaderLabel sort={sortHeader("allocation_shift", "Turno")} filter={textFilter("allocationShift", "Turno", "turno")} />
               </TableHead>
-              <TableHead aria-sort={ariaSort(sort, "responsible_1")}>
-                <HeaderLabel sort={sortHeader("responsible_1", "Lid.", "Líder")} filter={textFilter("responsible1", "Líder", "líder")} />
+              <TableHead aria-sort={ariaSort(sort, "allocation_work_center")}>
+                <HeaderLabel sort={sortHeader("allocation_work_center", "Centro de trabalho")} filter={textFilter("allocationWorkCenter", "Centro de trabalho", "centro de trabalho")} />
               </TableHead>
-              <TableHead aria-sort={ariaSort(sort, "responsible_2")}>
+              <TableHead aria-sort={ariaSort(sort, "allocation_position")}>
                 <HeaderLabel
-                  sort={sortHeader("responsible_2", "Enc.", "Encarregado")}
-                  filter={textFilter("responsible2", "Encarregado", "encarregado")}
+                  sort={sortHeader("allocation_position", "Posição")}
+                  filter={textFilter("allocationPosition", "Posição", "posição")}
+                />
+              </TableHead>
+              <TableHead aria-sort={ariaSort(sort, "allocation_leader")}>
+                <HeaderLabel sort={sortHeader("allocation_leader", "Lid.", "Líder")} filter={textFilter("allocationLeader", "Líder", "líder")} />
+              </TableHead>
+              <TableHead aria-sort={ariaSort(sort, "allocation_supervisor")}>
+                <HeaderLabel
+                  sort={sortHeader("allocation_supervisor", "Enc.", "Encarregado")}
+                  filter={textFilter("allocationSupervisor", "Encarregado", "encarregado")}
                 />
               </TableHead>
               {canEdit || (!restricted && canManageDismissalPlan) ? (
@@ -603,12 +618,14 @@ export function EmployeesList({
                     </span>
                   </TableCell>
                   {!restricted ? <TableCell>{employee.registered_client ?? "—"}</TableCell> : null}
-                  <TableCell>{employee.client ?? "—"}</TableCell>
-                  <TableCell>{employee.location ?? "—"}</TableCell>
-                  <TableCell>{employee.shift ?? "—"}</TableCell>
-                  <TableCell>{employee.area ?? "—"}</TableCell>
-                  <TableCell>{employee.responsible_1 ?? "—"}</TableCell>
-                  <TableCell>{employee.responsible_2 ?? "—"}</TableCell>
+                  <TableCell>{employee.allocation_work ?? "—"}</TableCell>
+                  <TableCell>{employee.allocation_subwork ?? "—"}</TableCell>
+                  <TableCell>{employee.allocation_area ?? "—"}</TableCell>
+                  <TableCell>{employee.allocation_shift ?? "—"}</TableCell>
+                  <TableCell>{employee.allocation_work_center ?? "—"}</TableCell>
+                  <TableCell>{employee.allocation_position ?? "—"}</TableCell>
+                  <TableCell>{employee.allocation_leader ?? "—"}</TableCell>
+                  <TableCell>{employee.allocation_supervisor ?? "—"}</TableCell>
                   {canEdit || (!restricted && canManageDismissalPlan) ? (
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">

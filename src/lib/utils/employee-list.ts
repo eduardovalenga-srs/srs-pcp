@@ -1,7 +1,22 @@
 import type { EmployeeBillingModelValue, EmployeeRow } from "@/lib/types/database";
+import type { WorkforceAllocationAssignment } from "@/lib/types/workforce-allocation";
 
 /** A visão externa omite campos internos de cobrança antes de chegar ao cliente. */
-export type EmployeeListRow = Omit<EmployeeRow, "billing_model" | "phone" | "photo_path"> & {
+export type EmployeeListAllocationFields = {
+  /** Caminho da alocação atual na nova estrutura; ausente quando sem vínculo ativo. */
+  allocation_work: string | null;
+  allocation_subwork: string | null;
+  allocation_area: string | null;
+  allocation_shift: string | null;
+  allocation_work_center: string | null;
+  allocation_position: string | null;
+  allocation_leader: string | null;
+  allocation_supervisor: string | null;
+};
+
+export type EmployeeListDataRow = EmployeeRow & EmployeeListAllocationFields;
+
+export type EmployeeListRow = Omit<EmployeeListDataRow, "billing_model" | "phone" | "photo_path"> & {
   billing_model?: EmployeeBillingModelValue;
   /** Telefone e caminho da foto existem apenas na visão interna. */
   phone?: string | null;
@@ -10,6 +25,30 @@ export type EmployeeListRow = Omit<EmployeeRow, "billing_model" | "phone" | "pho
   photo_url?: string | null;
 };
 
+export function withWorkforceAllocations(
+  employees: readonly EmployeeRow[],
+  assignments: readonly WorkforceAllocationAssignment[],
+): EmployeeListDataRow[] {
+  const assignmentByEmployee = new Map(
+    assignments.map((assignment) => [assignment.employeeId, assignment]),
+  );
+
+  return employees.map((employee) => {
+    const assignment = assignmentByEmployee.get(employee.id);
+    return {
+      ...employee,
+      allocation_work: assignment?.clientName ?? null,
+      allocation_subwork: assignment?.locationName ?? null,
+      allocation_area: assignment?.areaName ?? null,
+      allocation_shift: assignment?.shiftName ?? null,
+      allocation_work_center: assignment?.workCenterName ?? null,
+      allocation_position: assignment?.positionName ?? null,
+      allocation_leader: assignment?.leaderName ?? null,
+      allocation_supervisor: assignment?.supervisorName ?? null,
+    };
+  });
+}
+
 export interface EmployeeListFilters {
   registration: string;
   name: string;
@@ -17,12 +56,14 @@ export interface EmployeeListFilters {
   status: string;
   registeredClient: string;
   registeredFunction: string;
-  location: string;
-  shift: string;
-  area: string;
-  client: string;
-  responsible1: string;
-  responsible2: string;
+  allocationWork: string;
+  allocationSubwork: string;
+  allocationArea: string;
+  allocationShift: string;
+  allocationWorkCenter: string;
+  allocationPosition: string;
+  allocationLeader: string;
+  allocationSupervisor: string;
   admissionFrom: string | null;
   admissionTo: string | null;
   dismissalFrom: string | null;
@@ -36,12 +77,14 @@ export const EMPTY_EMPLOYEE_FILTERS: EmployeeListFilters = {
   status: "ALL",
   registeredClient: "",
   registeredFunction: "",
-  location: "",
-  shift: "",
-  area: "",
-  client: "",
-  responsible1: "",
-  responsible2: "",
+  allocationWork: "",
+  allocationSubwork: "",
+  allocationArea: "",
+  allocationShift: "",
+  allocationWorkCenter: "",
+  allocationPosition: "",
+  allocationLeader: "",
+  allocationSupervisor: "",
   admissionFrom: null,
   admissionTo: null,
   dismissalFrom: null,
@@ -64,12 +107,14 @@ export const EMPLOYEE_SORT_KEYS = [
   "status",
   "registered_client",
   "registered_function",
-  "client",
-  "location",
-  "shift",
-  "area",
-  "responsible_1",
-  "responsible_2",
+  "allocation_work",
+  "allocation_subwork",
+  "allocation_area",
+  "allocation_shift",
+  "allocation_work_center",
+  "allocation_position",
+  "allocation_leader",
+  "allocation_supervisor",
 ] as const satisfies readonly (keyof EmployeeListRow)[];
 
 export type EmployeeSortKey = (typeof EMPLOYEE_SORT_KEYS)[number];
@@ -108,12 +153,14 @@ export function filterEmployees<T extends EmployeeListRow>(
     if (filters.status !== "ALL" && employee.status !== filters.status) return false;
     if (!matchesText(employee.registered_client, filters.registeredClient)) return false;
     if (!matchesText(employee.registered_function, filters.registeredFunction)) return false;
-    if (!matchesText(employee.location, filters.location)) return false;
-    if (!matchesText(employee.shift, filters.shift)) return false;
-    if (!matchesText(employee.area, filters.area)) return false;
-    if (!matchesText(employee.client, filters.client)) return false;
-    if (!matchesText(employee.responsible_1, filters.responsible1)) return false;
-    if (!matchesText(employee.responsible_2, filters.responsible2)) return false;
+    if (!matchesText(employee.allocation_work, filters.allocationWork)) return false;
+    if (!matchesText(employee.allocation_subwork, filters.allocationSubwork)) return false;
+    if (!matchesText(employee.allocation_area, filters.allocationArea)) return false;
+    if (!matchesText(employee.allocation_shift, filters.allocationShift)) return false;
+    if (!matchesText(employee.allocation_work_center, filters.allocationWorkCenter)) return false;
+    if (!matchesText(employee.allocation_position, filters.allocationPosition)) return false;
+    if (!matchesText(employee.allocation_leader, filters.allocationLeader)) return false;
+    if (!matchesText(employee.allocation_supervisor, filters.allocationSupervisor)) return false;
 
     const admission = employee.admission_date ?? "";
     if (filters.admissionFrom && (!admission || admission < filters.admissionFrom)) return false;
@@ -169,12 +216,14 @@ export function parseEmployeeListFilters(params: EmployeeSearchParams): Employee
     status: ["ATIVO", "INATIVO", "ALL"].includes(status) ? status : "ATIVO",
     registeredClient: paramValue(params, "registeredClient").trim(),
     registeredFunction: paramValue(params, "registeredFunction").trim(),
-    location: paramValue(params, "location").trim(),
-    shift: paramValue(params, "shift").trim(),
-    area: paramValue(params, "area").trim(),
-    client: paramValue(params, "client").trim(),
-    responsible1: paramValue(params, "responsible1").trim(),
-    responsible2: paramValue(params, "responsible2").trim(),
+    allocationWork: paramValue(params, "allocationWork").trim(),
+    allocationSubwork: paramValue(params, "allocationSubwork").trim(),
+    allocationArea: paramValue(params, "allocationArea").trim(),
+    allocationShift: paramValue(params, "allocationShift").trim(),
+    allocationWorkCenter: paramValue(params, "allocationWorkCenter").trim(),
+    allocationPosition: paramValue(params, "allocationPosition").trim(),
+    allocationLeader: paramValue(params, "allocationLeader").trim(),
+    allocationSupervisor: paramValue(params, "allocationSupervisor").trim(),
     admissionFrom: paramValue(params, "admissionFrom").trim() || null,
     admissionTo: paramValue(params, "admissionTo").trim() || null,
     dismissalFrom: paramValue(params, "dismissalFrom").trim() || null,

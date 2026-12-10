@@ -9,6 +9,7 @@ import { PROCESS_STATUS_SYMBOLS, WEIGHT_GRANULARITY_LABELS, type ProcessStatus }
 import type { ChildItemGroup, OrderSummary } from "@/lib/types/order";
 import type { RomaneioSummary, RomaneioView } from "@/lib/types/romaneio";
 import type { EmployeeRow } from "@/lib/types/database";
+import type { EmployeeListDataRow } from "@/lib/utils/employee-list";
 import {
   EMPLOYEE_BILLING_MODEL_LABELS,
   type EmployeeDismissalPlanSummary,
@@ -79,7 +80,7 @@ function dismissalRecommendationCell(
 
 /** Cadastro RH: mesmas colunas de dados exibidas na lista (sem ações). */
 export function employeesSheet(
-  employees: readonly EmployeeRow[],
+  employees: readonly EmployeeListDataRow[],
   {
     restricted = false,
     dismissalPlans = {},
@@ -98,8 +99,10 @@ export function employeesSheet(
         "Status",
         "Obra",
         "Sub-Obra",
-        "Turno",
         "Área",
+        "Turno",
+        "Centro de trabalho",
+        "Posição",
         "Líder",
         "Encarregado",
       ],
@@ -107,12 +110,14 @@ export function employeesSheet(
         employee.registration,
         employee.name,
         employee.status === "ATIVO" ? "Ativo" : "Inativo",
-        text(employee.client),
-        text(employee.location),
-        text(employee.shift),
-        text(employee.area),
-        text(employee.responsible_1),
-        text(employee.responsible_2),
+        text(employee.allocation_work),
+        text(employee.allocation_subwork),
+        text(employee.allocation_area),
+        text(employee.allocation_shift),
+        text(employee.allocation_work_center),
+        text(employee.allocation_position),
+        text(employee.allocation_leader),
+        text(employee.allocation_supervisor),
       ]),
       dateColumns: [],
     };
@@ -132,10 +137,12 @@ export function employeesSheet(
       "Status",
       "Cliente Cadastrado",
       "Função Cadastrada",
-      "Cliente",
-      "Local",
-      "Turno",
+      "Obra",
+      "Sub-Obra",
       "Área",
+      "Turno",
+      "Centro de trabalho",
+      "Posição",
       "Líder",
       "Encarregado",
     ],
@@ -152,12 +159,14 @@ export function employeesSheet(
       employee.status === "ATIVO" ? "Ativo" : "Inativo",
       text(employee.registered_client),
       text(employee.registered_function),
-      text(employee.client),
-      text(employee.location),
-      text(employee.shift),
-      text(employee.area),
-      text(employee.responsible_1),
-      text(employee.responsible_2),
+      text(employee.allocation_work),
+      text(employee.allocation_subwork),
+      text(employee.allocation_area),
+      text(employee.allocation_shift),
+      text(employee.allocation_work_center),
+      text(employee.allocation_position),
+      text(employee.allocation_leader),
+      text(employee.allocation_supervisor),
     ]),
     dateColumns: [5, 6, 8],
   };

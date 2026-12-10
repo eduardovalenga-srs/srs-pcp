@@ -645,6 +645,8 @@ export async function getActiveWorkforceAllocationAssignments(
       workCenterName:
         workCenter && workCenter.node_type === "WORK_CENTER" ? workCenter.name : null,
       positionName: position.name,
+      leaderName: area?.leader ?? null,
+      supervisorName: area?.supervisor ?? null,
       roleId: position.workforce_role_id,
     });
   }

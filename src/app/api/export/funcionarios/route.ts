@@ -4,6 +4,7 @@ import { employeesSheet } from "@/lib/export/columns";
 import { exportFileName, searchParamsRecord } from "@/lib/export/common";
 import { workbookResponse } from "@/lib/export/workbook";
 import { getEmployees, getEmployeeDismissalPlans } from "@/lib/repositories/employees.repository";
+import { getActiveWorkforceAllocationAssignments } from "@/lib/repositories/workforce-allocation.repository";
 import type { EmployeeDismissalPlanSummary } from "@/lib/types/employee";
 import { createClient } from "@/lib/supabase/server";
 import { errorMessage } from "@/lib/utils/supabase-result";
@@ -14,6 +15,7 @@ import {
   parseEmployeeListFilters,
   sortEmployees,
   type EmployeeSortDirection,
+  withWorkforceAllocations,
 } from "@/lib/utils/employee-list";
 
 /** GET /api/export/funcionarios — exporta todos os funcionários do recorte atual. */
@@ -51,12 +53,14 @@ export async function GET(request: Request) {
       "registration",
       "name",
       "status",
-      "client",
-      "location",
-      "shift",
-      "area",
-      "responsible_1",
-      "responsible_2",
+      "allocation_work",
+      "allocation_subwork",
+      "allocation_area",
+      "allocation_shift",
+      "allocation_work_center",
+      "allocation_position",
+      "allocation_leader",
+      "allocation_supervisor",
     ];
     const sortKey =
       typeof requestedSort === "string" &&
@@ -67,9 +71,13 @@ export async function GET(request: Request) {
     const direction: EmployeeSortDirection = params.sortDir === "desc" ? "desc" : "asc";
 
     const client = await createClient();
-    // getEmployees uses the session-bound Supabase client, so database RLS
-    // continues to enforce each external user's employee scope.
-    const employees = await getEmployees(client);
+    // Both reads use the session-bound Supabase client, preserving database
+    // RLS for each external user's employee and allocation scope.
+    const [employeeRows, allocationAssignments] = await Promise.all([
+      getEmployees(client),
+      getActiveWorkforceAllocationAssignments(client),
+    ]);
+    const employees = withWorkforceAllocations(employeeRows, allocationAssignments);
     const filtered = filterEmployees(employees, filters);
     const sorted = sortEmployees(filtered, { key: sortKey, direction });
 
