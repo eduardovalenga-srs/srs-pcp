@@ -616,15 +616,40 @@ export function WorkforceAllocationBoard({
         0,
       );
     const descendants = countDescendants(node.id);
-    const impact = descendants > 0
-      ? ` A exclusão também removerá permanentemente ${descendants} item(ns) abaixo.`
-      : "";
-    if (
-      !window.confirm(
-        `Excluir "${node.name}" permanentemente? Estruturas com funcionários alocados ou histórico impedem a exclusão.${impact}`,
-      )
-    ) {
-      return;
+    const countPositions = (nodeId: string): number =>
+      (childrenByParent.get(nodeId) ?? []).reduce(
+        (count, child) =>
+          count + (child.node_type === "POSITION" ? 1 : 0) + countPositions(child.id),
+        0,
+      );
+    const positionCount = node.node_type === "WORK_CENTER" ? countPositions(node.id) : 0;
+    if (node.node_type === "WORK_CENTER") {
+      const positionLabel = positionCount === 1 ? "posição" : "posições";
+      if (
+        !window.confirm(
+          `Excluir o centro de trabalho "${node.name}" permanentemente? Serão excluídas ${positionCount} ${positionLabel} e os vínculos históricos dessas posições. A exclusão só será permitida se não houver funcionários alocados.`,
+        )
+      ) {
+        return;
+      }
+      if (
+        !window.confirm(
+          `Confirmação final: excluir "${node.name}" e suas ${positionCount} ${positionLabel}? Esta ação não pode ser desfeita.`,
+        )
+      ) {
+        return;
+      }
+    } else {
+      const impact = descendants > 0
+        ? ` A exclusão também removerá permanentemente ${descendants} item(ns) abaixo.`
+        : "";
+      if (
+        !window.confirm(
+          `Excluir "${node.name}" permanentemente? Estruturas com funcionários alocados ou histórico impedem a exclusão.${impact}`,
+        )
+      ) {
+        return;
+      }
     }
 
     setPending(true);
@@ -634,7 +659,11 @@ export function WorkforceAllocationBoard({
         toast.error(result.message);
         return;
       }
-      toast.success(result.message);
+      toast.success(
+        node.node_type === "WORK_CENTER"
+          ? `Centro de trabalho excluído com sucesso; ${positionCount} ${positionCount === 1 ? "posição" : "posições"} e seus vínculos históricos também foram removidos.`
+          : result.message,
+      );
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível excluir o item.");
