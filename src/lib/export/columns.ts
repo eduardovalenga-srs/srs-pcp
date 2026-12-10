@@ -11,7 +11,7 @@ import type { RomaneioSummary, RomaneioView } from "@/lib/types/romaneio";
 import type { EmployeeRow } from "@/lib/types/database";
 import type { EmployeeListDataRow } from "@/lib/utils/employee-list";
 import {
-  EMPLOYEE_BILLING_MODEL_LABELS,
+  employeePayrollBasisLabel,
   type EmployeeDismissalPlanSummary,
 } from "@/lib/types/employee";
 import type {
@@ -129,7 +129,7 @@ export function employeesSheet(
       "Nome",
       "Telefone",
       "Empresa",
-      "Modelo de cobrança",
+      "Tipo de cobrança",
       "Admissão",
       "Demissão",
       "Fase de experiência",
@@ -151,7 +151,7 @@ export function employeesSheet(
       employee.name,
       text(employee.phone),
       employee.company_name,
-      EMPLOYEE_BILLING_MODEL_LABELS[employee.billing_model],
+      employeePayrollBasisLabel(employee.payroll_basis),
       dateCell(employee.admission_date),
       dateCell(employee.dismissal_date),
       experiencePhaseCell(employee, today),

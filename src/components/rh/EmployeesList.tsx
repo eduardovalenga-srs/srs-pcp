@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 import {
-  EMPLOYEE_BILLING_MODEL_LABELS,
+  employeePayrollBasisLabel,
   type EmployeeDismissalPlanSummary,
   type EmployeeRemunerationSummary,
 } from "@/lib/types/employee";
@@ -446,8 +446,8 @@ export function EmployeesList({
                 </TableHead>
               ) : null}
               {!restricted ? (
-                <TableHead aria-sort={ariaSort(sort, "billing_model")}>
-                  {sortHeader("billing_model", "Cob.", "Modelo de cobrança")}
+                <TableHead aria-sort={ariaSort(sort, "payroll_basis")}>
+                  {sortHeader("payroll_basis", "Cob.", "Tipo de cobrança")}
                 </TableHead>
               ) : null}
               {!restricted && canViewRemuneration ? (
@@ -589,7 +589,7 @@ export function EmployeesList({
                   {!restricted ? <TableCell>{`${employee.company_code} - SRS`}</TableCell> : null}
                   {!restricted ? (
                     <TableCell>
-                      {employee.billing_model ? EMPLOYEE_BILLING_MODEL_LABELS[employee.billing_model] : "—"}
+                      {employeePayrollBasisLabel(employee.payroll_basis)}
                     </TableCell>
                   ) : null}
                   {!restricted && canViewRemuneration ? (

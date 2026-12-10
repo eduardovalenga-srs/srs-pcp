@@ -8,14 +8,17 @@ import {
   getEmployees,
 } from "@/lib/repositories/employees.repository";
 import { getEmployeePhotoUrls } from "@/lib/repositories/employee-photos.repository";
+import { getEmployeePayrollBases } from "@/lib/repositories/employee-payroll-basis.repository";
 import { getEmployeeRemunerations } from "@/lib/repositories/employee-remunerations.repository";
 import { getActiveWorkforceAllocationAssignments } from "@/lib/repositories/workforce-allocation.repository";
 import type {
   EmployeeDismissalPlanSummary,
+  EmployeePayrollBasisSummary,
   EmployeeRemunerationSummary,
 } from "@/lib/types/employee";
 import {
   withWorkforceAllocations,
+  type EmployeeListDataRow,
   type EmployeeListRow,
 } from "@/lib/utils/employee-list";
 import { todayISODate } from "@/lib/utils/dates";
@@ -44,7 +47,8 @@ export default async function FuncionariosPage() {
   const canViewRemuneration =
     !external && hasPermission(sessionUser.access, "rh.employees.remuneration.view");
 
-  let employees: EmployeeListRow[];
+  let employees: EmployeeListDataRow[];
+  let payrollBases: EmployeePayrollBasisSummary[] = [];
   let remunerations: EmployeeRemunerationSummary[] = [];
   let dismissalPlans: EmployeeDismissalPlanSummary[] = [];
   let photoUrls: Record<string, string> = {};
@@ -55,6 +59,17 @@ export default async function FuncionariosPage() {
       getActiveWorkforceAllocationAssignments(client),
     ]);
     employees = withWorkforceAllocations(employeeRows, allocationAssignments);
+    if (!external) {
+      try {
+        payrollBases = await getEmployeePayrollBases(client);
+      } catch (error) {
+        // A lista permanece disponível sem a base, e nenhum valor salarial é lido aqui.
+        console.error(
+          "[funcionarios] Não foi possível carregar as bases da folha.",
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
     if (!external) {
       const photoPaths = employees
         .map((employee) => employee.photo_path)
@@ -109,6 +124,9 @@ export default async function FuncionariosPage() {
   const remunerationByEmployee = Object.fromEntries(
     remunerations.map((item) => [item.employee_id, item]),
   );
+  const payrollBasisByEmployee = Object.fromEntries(
+    payrollBases.map((item) => [item.employee_id, item.basis]),
+  );
   const dismissalPlanByEmployee = Object.fromEntries(
     dismissalPlans.map((item) => [item.employee_id, item]),
   );
@@ -120,10 +138,14 @@ export default async function FuncionariosPage() {
         void photo_path;
         return employee;
       })
-    : employees.map((employee) => ({
-        ...employee,
-        photo_url: employee.photo_path ? photoUrls[employee.photo_path] ?? null : null,
-      }));
+    : employees.map(({ billing_model, ...employee }) => {
+        void billing_model;
+        return {
+          ...employee,
+          payroll_basis: payrollBasisByEmployee[employee.id] ?? null,
+          photo_url: employee.photo_path ? photoUrls[employee.photo_path] ?? null : null,
+        };
+      });
 
   return (
     <ListPage>

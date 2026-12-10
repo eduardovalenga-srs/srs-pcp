@@ -3112,6 +3112,10 @@ export type Database = {
         Args: { p_rows: Json };
         Returns: Json;
       };
+      get_employee_payroll_bases: {
+        Args: Record<string, never>;
+        Returns: { employee_id: string; basis: string }[];
+      };
       claim_first_admin: {
         Args: Record<string, never>;
         Returns: { claimed: boolean; message: string };

@@ -10,6 +10,7 @@ const {
   getEmployeesMock,
   getEmployeeDismissalPlansMock,
   getActiveWorkforceAllocationAssignmentsMock,
+  getEmployeePayrollBasesMock,
   workbookResponseMock,
 } = vi.hoisted(() => ({
   hasPermissionMock: vi.fn(),
@@ -19,6 +20,7 @@ const {
   getEmployeesMock: vi.fn(),
   getEmployeeDismissalPlansMock: vi.fn(),
   getActiveWorkforceAllocationAssignmentsMock: vi.fn(),
+  getEmployeePayrollBasesMock: vi.fn(),
   workbookResponseMock: vi.fn(),
 }));
 
@@ -33,6 +35,9 @@ vi.mock("@/lib/repositories/employees.repository", () => ({
 }));
 vi.mock("@/lib/repositories/workforce-allocation.repository", () => ({
   getActiveWorkforceAllocationAssignments: getActiveWorkforceAllocationAssignmentsMock,
+}));
+vi.mock("@/lib/repositories/employee-payroll-basis.repository", () => ({
+  getEmployeePayrollBases: getEmployeePayrollBasesMock,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientMock }));
 vi.mock("@/lib/export/workbook", () => ({ workbookResponse: workbookResponseMock }));
@@ -104,6 +109,9 @@ beforeEach(() => {
   getEmployeesMock.mockReset().mockResolvedValue(employees);
   getEmployeeDismissalPlansMock.mockReset().mockResolvedValue([]);
   getActiveWorkforceAllocationAssignmentsMock.mockReset().mockResolvedValue([]);
+  getEmployeePayrollBasesMock.mockReset().mockResolvedValue([
+    { employee_id: "employee-b", basis: "MENSAL" },
+  ]);
   workbookResponseMock.mockReset().mockImplementation((_name, sheet) => {
     return new Response(JSON.stringify(sheet), {
       headers: { "Content-Type": "application/json" },
@@ -117,7 +125,7 @@ describe("GET /api/export/funcionarios", () => {
 
     const response = await GET(
       new Request(
-        "http://localhost/api/export/funcionarios?company=999&registeredClient=OBRA%20INTERNA&registeredFunction=FUN%C3%87%C3%83O%20INTERNA&admissionFrom=2021-01-01&sort=billing_model",
+        "http://localhost/api/export/funcionarios?company=999&registeredClient=OBRA%20INTERNA&registeredFunction=FUN%C3%87%C3%83O%20INTERNA&admissionFrom=2021-01-01&sort=payroll_basis",
       ),
     );
 
@@ -145,6 +153,7 @@ describe("GET /api/export/funcionarios", () => {
     expect(JSON.stringify(sheet)).not.toContain("FUNÇÃO INTERNA");
     expect(JSON.stringify(sheet)).not.toContain("2020-01-01");
     expect(getEmployeeDismissalPlansMock).not.toHaveBeenCalled();
+    expect(getEmployeePayrollBasesMock).not.toHaveBeenCalled();
   });
 
   it("inclui fase de experiência e recomendação na exportação interna", async () => {
@@ -171,11 +180,14 @@ describe("GET /api/export/funcionarios", () => {
     const sheet = await response.json();
 
     expect(sheet.headers).toContain("Fase de experiência");
+    expect(sheet.headers).toContain("Tipo de cobrança");
     expect(sheet.headers).toContain("Desligamento previsto");
     expect(sheet.rows[0][7]).toBe("45 dias · faltam 9 dia(s)");
     expect(sheet.rows[0][8]).toContain("2026-02-18");
+    expect(sheet.rows[0][4]).toBe("Mensal");
     expect(sheet.dateColumns).toEqual([5, 6, 8]);
     expect(getEmployeeDismissalPlansMock).toHaveBeenCalledTimes(1);
+    expect(getEmployeePayrollBasesMock).toHaveBeenCalledTimes(1);
   });
 
   it("continua exigindo a permissão de visualização", async () => {

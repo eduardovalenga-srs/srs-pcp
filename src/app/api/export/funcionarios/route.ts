@@ -4,8 +4,12 @@ import { employeesSheet } from "@/lib/export/columns";
 import { exportFileName, searchParamsRecord } from "@/lib/export/common";
 import { workbookResponse } from "@/lib/export/workbook";
 import { getEmployees, getEmployeeDismissalPlans } from "@/lib/repositories/employees.repository";
+import { getEmployeePayrollBases } from "@/lib/repositories/employee-payroll-basis.repository";
 import { getActiveWorkforceAllocationAssignments } from "@/lib/repositories/workforce-allocation.repository";
-import type { EmployeeDismissalPlanSummary } from "@/lib/types/employee";
+import type {
+  EmployeeDismissalPlanSummary,
+  EmployeePayrollBasisSummary,
+} from "@/lib/types/employee";
 import { createClient } from "@/lib/supabase/server";
 import { errorMessage } from "@/lib/utils/supabase-result";
 import { todayISODate } from "@/lib/utils/dates";
@@ -77,7 +81,25 @@ export async function GET(request: Request) {
       getEmployees(client),
       getActiveWorkforceAllocationAssignments(client),
     ]);
-    const employees = withWorkforceAllocations(employeeRows, allocationAssignments);
+    let payrollBases: EmployeePayrollBasisSummary[] = [];
+    if (!external) {
+      try {
+        payrollBases = await getEmployeePayrollBases(client);
+      } catch (error) {
+        // A exportação continua sem a base se a leitura segura falhar.
+        console.error(
+          "[export/funcionarios] Não foi possível carregar as bases da folha.",
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
+    const payrollBasisByEmployee = Object.fromEntries(
+      payrollBases.map((item) => [item.employee_id, item.basis]),
+    );
+    const employees = withWorkforceAllocations(employeeRows, allocationAssignments).map((employee) => ({
+      ...employee,
+      payroll_basis: external ? null : payrollBasisByEmployee[employee.id] ?? null,
+    }));
     const filtered = filterEmployees(employees, filters);
     const sorted = sortEmployees(filtered, { key: sortKey, direction });
 

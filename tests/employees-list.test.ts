@@ -78,6 +78,7 @@ function employee(overrides: Partial<EmployeeListDataRow> = {}): EmployeeListDat
     updated_by: null,
     allocation_position_id: null,
     last_allocation_position_id: null,
+    payroll_basis: "SALARIO HORA",
     allocation_work: "OBRA NOVA A",
     allocation_subwork: "SUB-OBRA NOVA",
     allocation_area: "ESTRUTURAS NOVA",
@@ -97,6 +98,7 @@ const second = employee({
   registration: "7",
   name: "JOAREZ DE OLIVEIRA",
   billing_model: "KG",
+  payroll_basis: "MENSAL",
   admission_date: "2024-01-10",
   dismissal_date: "2024-06-01",
   registered_client: "GERAL/FABRICA SRS",
@@ -225,6 +227,9 @@ describe("sortEmployees", () => {
     expect(
       sortEmployees(employees, { key: "dismissal_date", direction: "desc" }),
     ).toEqual([second, employees[0]]);
+    expect(
+      sortEmployees(employees, { key: "payroll_basis", direction: "asc" }),
+    ).toEqual([second, employees[0]]);
   });
 });
 
@@ -256,7 +261,7 @@ describe("employeesSheet", () => {
       "Nome",
       "Telefone",
       "Empresa",
-      "Modelo de cobrança",
+      "Tipo de cobrança",
       "Admissão",
       "Demissão",
       "Fase de experiência",
@@ -275,7 +280,7 @@ describe("employeesSheet", () => {
     ]);
     expect(sheet.rows[0]?.[3]).toBe("SRS DESENVOLVIMENTO LTDA");
     expect(sheet.rows[0]?.[4]).toBe("Hora");
-    expect(sheet.rows[1]?.[4]).toBe("KG");
+    expect(sheet.rows[1]?.[4]).toBe("Mensal");
     expect(sheet.rows[0]?.[7]).toBe("Fora da experiência");
     expect(sheet.rows[0]?.[8]).toBe("—");
     expect(sheet.rows[0]?.[9]).toBe("Ativo");
@@ -314,7 +319,7 @@ describe("employeesSheet", () => {
 });
 
 describe("EmployeesList", () => {
-  it("mantém a remuneração oculta por padrão e oferece controle no cabeçalho apenas a usuários autorizados", () => {
+  it("exibe somente a base da folha sem permissão salarial e mantém o valor protegido", () => {
     const remuneration = {
       employee_id: "employee-1",
       amount: 4200,
@@ -344,7 +349,16 @@ describe("EmployeesList", () => {
 
     expect(unauthorizedMarkup).not.toContain("Remuneração");
     expect(unauthorizedMarkup).not.toContain("Mostrar remunerações");
+    expect(unauthorizedMarkup).toContain(">Hora<");
     expect(unauthorizedMarkup).not.toContain("4.200");
+
+    const payrollOnlyMarkup = html(
+      createElement(EmployeesList, {
+        employees: [employee({ payroll_basis: "MENSAL" })],
+      }),
+    );
+    expect(payrollOnlyMarkup).toContain(">Mensal<");
+    expect(payrollOnlyMarkup).not.toContain("4.200");
   });
 
   it("inicia mostrando ativos, disponibiliza ordenação e exporta para Excel", () => {
@@ -361,7 +375,7 @@ describe("EmployeesList", () => {
     expect(markup).toContain("1 funcionário(s)");
     expect(markup).not.toContain("JOAREZ DE OLIVEIRA");
     expect(markup).toContain("Exportar Excel");
-    expect(markup).toContain("Modelo de cobrança");
+    expect(markup).toContain("Tipo de cobrança");
     expect(markup).toContain("Cob.");
     expect(markup).toContain("Função Cadastrada");
     expect(markup).toContain("752 - SRS");
@@ -414,7 +428,7 @@ describe("EmployeesList", () => {
     );
 
     expect(markup).toContain("Exportar Excel");
-    expect(markup).not.toContain("Modelo de cobrança");
+    expect(markup).not.toContain("Tipo de cobrança");
     expect(markup).not.toContain("Cob.");
     expect(markup).not.toContain(">Hora<");
     expect(markup).not.toContain(">KG<");
@@ -444,7 +458,7 @@ describe("EmployeesList", () => {
       "Líder",
       "Encarregado",
     ]);
-    expect(sheet.headers).not.toContain("Modelo de cobrança");
+    expect(sheet.headers).not.toContain("Tipo de cobrança");
     expect(sheet.headers).not.toContain("Empresa");
     expect(sheet.headers).not.toContain("Admissão");
     expect(sheet.headers).not.toContain("Demissão");

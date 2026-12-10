@@ -11,6 +11,28 @@ export const EMPLOYEE_BILLING_MODEL_LABELS: Record<EmployeeBillingModelValue, st
   KG: "KG",
 };
 
+/** Traduz apenas a base de pagamento importada da folha; não inclui o valor salarial. */
+export function employeePayrollBasisLabel(basis: string | null | undefined): string {
+  const value = basis?.trim();
+  if (!value) return "—";
+
+  const normalized = value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/\s+/g, " ")
+    .toLocaleUpperCase("pt-BR");
+
+  if (normalized === "MENSAL") return "Mensal";
+  if (normalized === "SALARIO HORA" || normalized === "HORA") return "Hora";
+  return value;
+}
+
+/** Base da folha isolada do valor da remuneração. */
+export type EmployeePayrollBasisSummary = {
+  employee_id: string;
+  basis: string;
+};
+
 export type EmployeeCompany = {
   code: string;
   name: string;

@@ -299,7 +299,10 @@ export function visibleEntries(
   const granted = new Set<PermissionKey>(permissions ?? roleDefaultPermissions(role));
 
   const isAllowed = (entry: NavItem | NavGroup): boolean => {
-    if (permissions && entry.permission) return granted.has(entry.permission);
+    if (permissions) {
+      const permission = entry.permission ?? entry.capability;
+      if (permission) return granted.has(permission);
+    }
     if (entry.capability) {
       return can(role, entry.capability);
     }

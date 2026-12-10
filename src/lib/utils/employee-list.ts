@@ -1,4 +1,4 @@
-import type { EmployeeBillingModelValue, EmployeeRow } from "@/lib/types/database";
+import type { EmployeeRow } from "@/lib/types/database";
 import type { WorkforceAllocationAssignment } from "@/lib/types/workforce-allocation";
 
 /** A visão externa omite campos internos de cobrança antes de chegar ao cliente. */
@@ -14,10 +14,13 @@ export type EmployeeListAllocationFields = {
   allocation_supervisor: string | null;
 };
 
-export type EmployeeListDataRow = EmployeeRow & EmployeeListAllocationFields;
+export type EmployeeListDataRow = EmployeeRow &
+  EmployeeListAllocationFields & {
+    /** Base da folha retornada pela RPC segura; nunca contém o valor da remuneração. */
+    payroll_basis?: string | null;
+  };
 
 export type EmployeeListRow = Omit<EmployeeListDataRow, "billing_model" | "phone" | "photo_path"> & {
-  billing_model?: EmployeeBillingModelValue;
   /** Telefone e caminho da foto existem apenas na visão interna. */
   phone?: string | null;
   photo_path?: string | null;
@@ -101,7 +104,7 @@ export const EMPLOYEE_SORT_KEYS = [
   "registration",
   "name",
   "company_name",
-  "billing_model",
+  "payroll_basis",
   "admission_date",
   "dismissal_date",
   "status",

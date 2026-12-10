@@ -15,6 +15,25 @@ import {
 } from "@/lib/auth/access";
 
 describe("per-screen access", () => {
+  it("uses explicit permissions for every factory menu item and hides an empty group", () => {
+    const entries = visibleEntries("GESTOR", ["rh.employees.view"]);
+
+    expect(entries.some((entry) => entry.type === "group" && entry.id === "fabrica")).toBe(
+      false,
+    );
+  });
+
+  it("shows only explicitly granted factory items for a customized user", () => {
+    const entries = visibleEntries("GESTOR", ["menu.fabrica1"]);
+    const factory = entries.find((entry) => entry.type === "group" && entry.id === "fabrica");
+
+    expect(factory?.type).toBe("group");
+    if (factory?.type !== "group") return;
+    expect(factory.items.map((item) => item.type === "item" && item.href)).toEqual([
+      "/fabrica-1",
+    ]);
+  });
+
   it("removes the legacy Romaneio menu grant when the screen is set to no access", () => {
     const romaneio = ACCESS_SCREENS.find((screen) => screen.id === "romaneio");
     expect(romaneio).toBeDefined();

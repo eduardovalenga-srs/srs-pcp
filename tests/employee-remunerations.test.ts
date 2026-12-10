@@ -73,7 +73,90 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("importação de remuneração (migration 133)", () => {
+describe("remuneração e base da folha (migrations 133/153)", () => {
+  it("expõe somente a base da folha a quem consulta funcionários, respeitando o escopo", async () => {
+    await asSuperUser(db);
+    const employee750 = await addEmployee("750", "BASIS-750", "FUNCIONÁRIO 750");
+    const employee752 = await addEmployee("752", "BASIS-752", "FUNCIONÁRIO 752");
+    await db.query(
+      `insert into public.employee_remunerations (employee_id, amount, basis)
+       values ($1, 4200, 'MENSAL'), ($2, 35, 'SALARIO HORA')`,
+      [employee750, employee752],
+    );
+
+    const viewerId = await createUser(db, "payroll-basis-viewer@test.local", "VISUALIZADOR");
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values
+         ($1, 'rh.employees.view', true),
+         ($1, 'rh.employees.remuneration.view', false)`,
+      [viewerId],
+    );
+    await db.query(
+      `insert into public.profile_company_access (profile_id, company_code)
+       values ($1, '750')`,
+      [viewerId],
+    );
+
+    await asUser(db, "authenticated", viewerId);
+    const { rows: bases } = await db.query<{ employee_id: string; basis: string }>(
+      `select * from public.get_employee_payroll_bases()`,
+    );
+    expect(bases).toEqual([{ employee_id: employee750, basis: "MENSAL" }]);
+    expect(Object.keys(bases[0] ?? {}).sort()).toEqual(["basis", "employee_id"]);
+
+    // A consulta direta continua sob RLS e não libera o valor nem a base.
+    const { rows: directRead } = await db.query(
+      `select amount, basis from public.employee_remunerations`,
+    );
+    expect(directRead).toEqual([]);
+
+    await asSuperUser(db);
+    const { rows: grants } = await db.query<{
+      anon_can_call: boolean;
+      authenticated_can_call: boolean;
+    }>(
+      `select
+         has_function_privilege('anon', 'public.get_employee_payroll_bases()', 'EXECUTE') as anon_can_call,
+         has_function_privilege('authenticated', 'public.get_employee_payroll_bases()', 'EXECUTE') as authenticated_can_call`,
+    );
+    expect(grants[0]).toEqual({ anon_can_call: false, authenticated_can_call: true });
+
+    const deniedViewerId = await createUser(db, "payroll-basis-denied@test.local", "VISUALIZADOR");
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'rh.employees.view', false)`,
+      [deniedViewerId],
+    );
+    await asUser(db, "authenticated", deniedViewerId);
+    const { rows: deniedRows } = await db.query(
+      `select * from public.get_employee_payroll_bases()`,
+    );
+    expect(deniedRows).toEqual([]);
+
+    await asSuperUser(db);
+    const externalId = await createUser(db, "payroll-basis-external@test.local", "ADMIN");
+    await db.query(`update public.profiles set account_type = 'EXTERNAL' where id = $1`, [
+      externalId,
+    ]);
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'rh.employees.view', true)`,
+      [externalId],
+    );
+    await asUser(db, "authenticated", externalId);
+    const { rows: externalRows } = await db.query(
+      `select * from public.get_employee_payroll_bases()`,
+    );
+    expect(externalRows).toEqual([]);
+
+    await asSuperUser(db);
+    await db.query(
+      `delete from public.employees where id in ($1, $2)`,
+      [employee750, employee752],
+    );
+  });
+
   it("grava a remuneração e preserva a vigência quando a nova data vem em branco", async () => {
     await asSuperUser(db);
     await addEmployee("750", "9001191", "MATHEUS BRIDI");
