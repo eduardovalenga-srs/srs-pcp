@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { NAV_ENTRIES } from "@/lib/navigation";
+import { NAV_ENTRIES, visibleEntries } from "@/lib/navigation";
 import {
   ACCESS_SCREENS,
   applyScreenSelection,
   defaultAccessConfig,
+  homePathForAccess,
   isPermissionKey,
   normalizeAccessConfig,
   permissionAllowedForAccountType,
@@ -14,6 +15,62 @@ import {
 } from "@/lib/auth/access";
 
 describe("per-screen access", () => {
+  it("removes the legacy Romaneio menu grant when the screen is set to no access", () => {
+    const romaneio = ACCESS_SCREENS.find((screen) => screen.id === "romaneio");
+    expect(romaneio).toBeDefined();
+    if (!romaneio) return;
+
+    const denied = applyScreenSelection(
+      roleDefaultPermissions("GESTOR"),
+      romaneio,
+      { view: false, operations: [] },
+      "INTERNAL",
+    );
+
+    expect(denied).not.toContain("romaneio.view");
+    expect(denied).not.toContain("romaneio.edit");
+    expect(denied).not.toContain("menu.romaneio");
+    expect(denied).toContain("production.view");
+
+    const factory = visibleEntries("GESTOR", denied).find(
+      (entry) => entry.type === "group" && entry.id === "fabrica",
+    );
+    expect(
+      factory?.type === "group" &&
+        factory.items.some((item) => item.type === "item" && item.href === "/romaneio"),
+    ).toBe(false);
+  });
+
+  it("uses the first permitted route as the initial page", () => {
+    expect(
+      homePathForAccess(
+        { accountType: "INTERNAL", permissions: ["rh.employees.view"] },
+        "GESTOR",
+      ),
+    ).toBe("/rh/funcionarios");
+
+    expect(
+      homePathForAccess(
+        {
+          accountType: "INTERNAL",
+          permissions: ["rh.recruitment.view", "rh.employees.view", "rh.allocations.view"],
+        },
+        "GESTOR",
+      ),
+    ).toBe("/rh/vagas");
+
+    expect(
+      homePathForAccess(
+        { accountType: "INTERNAL", permissions: ["fabrica2.view", "rh.employees.view"] },
+        "OPERADOR_F2",
+      ),
+    ).toBe("/fabrica-2");
+
+    expect(homePathForAccess({ accountType: "INTERNAL", permissions: [] }, "GESTOR")).toBe(
+      "/acesso-negado",
+    );
+  });
+
   it("keeps legacy roles as templates and expands RH operations", () => {
     const gestor = roleDefaultPermissions("GESTOR");
     expect(gestor).toContain("rh.allocations.view");

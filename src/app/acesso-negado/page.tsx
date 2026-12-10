@@ -18,12 +18,18 @@ export default async function AcessoNegadoPage() {
 
   // Estados que não devem parar aqui: segue o fluxo normal.
   if (sessionState.status === "anonimo") redirect("/login");
-  if (sessionState.status === "ok") redirect(homePathForAccess(sessionState.user.access, sessionState.user.role));
+  const homePath =
+    sessionState.status === "ok"
+      ? homePathForAccess(sessionState.user.access, sessionState.user.role)
+      : null;
+  if (homePath && homePath !== "/acesso-negado") redirect(homePath);
 
   const message =
-    sessionState.status === "inativo"
-      ? "Sua conta foi desativada. Contate o administrador do sistema."
-      : "Seu usuário não possui perfil cadastrado no sistema. Contate o administrador para solicitar o acesso.";
+    sessionState.status === "ok"
+      ? "Seu usuário não tem acesso a nenhuma tela do sistema. Contate o administrador para solicitar acesso."
+      : sessionState.status === "inativo"
+        ? "Sua conta foi desativada. Contate o administrador do sistema."
+        : "Seu usuário não possui perfil cadastrado no sistema. Contate o administrador para solicitar o acesso.";
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-white p-4">

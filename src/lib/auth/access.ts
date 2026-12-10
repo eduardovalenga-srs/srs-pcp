@@ -280,7 +280,9 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     menu: "Gestão de Fábrica",
     label: "Romaneio",
     description: "Expedição e conferência de carga.",
-    view: ["romaneio.view"],
+    // `menu.romaneio` é a chave legada dos perfis-modelo. Gerenciá-la junto
+    // com a permissão da tela evita que "Sem acesso" deixe o menu legado ativo.
+    view: ["romaneio.view", "menu.romaneio"],
     operations: [{ key: "romaneio.edit", label: "Criar/editar romaneio" }],
   },
   {
@@ -743,24 +745,67 @@ export function defaultAccessConfig(
   };
 }
 
-/** Primeira rota coerente com o acesso (externo cai no RH). */
+/** Rotas em ordem de navegação, para encontrar a primeira tela autorizada. */
+const HOME_ROUTES: readonly { permission: PermissionKey; href: string }[] = [
+  // Mantém a prioridade fabril histórica dos perfis internos.
+  { permission: "production.view", href: "/gestao-entregas" },
+  { permission: "fabrica2.view", href: "/fabrica-2" },
+  { permission: "menu.fabrica1", href: "/fabrica-1" },
+  { permission: "dashboard.view", href: "/dashboard" },
+  { permission: "romaneio.view", href: "/romaneio" },
+  { permission: "menu.recebimento_mp", href: "/recebimento-mp" },
+  { permission: "menu.sequenciamento", href: "/sequenciamento" },
+  { permission: "processes.view", href: "/processos" },
+  { permission: "menu.product_groups", href: "/grupos-produtos" },
+  // RH — mesma ordem dos itens visíveis no menu.
+  { permission: "rh.recruitment.view", href: "/rh/vagas" },
+  { permission: "rh.cargos.view", href: "/rh/cargos" },
+  { permission: "rh.epis.view", href: "/rh/epis" },
+  { permission: "rh.employees.view", href: "/rh/funcionarios" },
+  { permission: "rh.allocations.view", href: "/rh/alocacoes" },
+  // Gerencial e Cadastros.
+  { permission: "gerencial.dre.view", href: "/gerencial/dre" },
+  { permission: "gerencial.dre_costs.view", href: "/gerencial/dre-custos" },
+  { permission: "rh.obras.view", href: "/rh/clientes" },
+  { permission: "rh.subobras.view", href: "/rh/obras" },
+  { permission: "rh.encargos.view", href: "/rh/encargos" },
+  { permission: "rh.provisoes.view", href: "/rh/provisoes" },
+  { permission: "rh.beneficios.view", href: "/rh/beneficios" },
+  { permission: "rh.despesas.view", href: "/rh/outras-despesas" },
+  { permission: "rh.employees.import", href: "/rh/funcionarios/importacao" },
+  {
+    permission: "rh.employees.remuneration.import",
+    href: "/rh/funcionarios/remuneracao/importacao",
+  },
+  { permission: "import.access", href: "/importacao" },
+];
+
+const EXTERNAL_HOME_ROUTES: readonly { permission: PermissionKey; href: string }[] = [
+  { permission: "rh.recruitment.view", href: "/rh/vagas" },
+  { permission: "rh.employees.view", href: "/rh/funcionarios" },
+  { permission: "rh.allocations.view", href: "/rh/alocacoes" },
+];
+
+function firstPermittedHome(
+  permissions: readonly PermissionKey[],
+  routes: readonly { permission: PermissionKey; href: string }[],
+): string {
+  const granted = new Set(permissions);
+  return routes.find((route) => granted.has(route.permission))?.href ?? "/acesso-negado";
+}
+
+/** Primeira rota coerente com o acesso efetivo do usuário. */
 export function homePathForAccess(
   access: Pick<AccessContext, "accountType" | "permissions"> | null | undefined,
   role: Role | null | undefined,
 ): string {
   if (access?.accountType === "EXTERNAL") {
-    return hasPermission(access, "rh.employees.view") ? "/rh/funcionarios" : "/rh/alocacoes";
+    if (access.permissions) return firstPermittedHome(access.permissions, EXTERNAL_HOME_ROUTES);
+    return "/rh/alocacoes";
   }
-  const permissions = access?.permissions;
-  if (permissions) {
-    if (!permissions.includes("production.view") && permissions.includes("fabrica2.view")) {
-      return "/fabrica-2";
-    }
-    if (!permissions.includes("production.view") && permissions.includes("menu.fabrica1")) {
-      return "/fabrica-1";
-    }
-  }
-  // Fallback legado.
+  if (access?.permissions) return firstPermittedHome(access.permissions, HOME_ROUTES);
+
+  // Fallback para callers legados que ainda não fornecem o contexto de acesso.
   if (role && !roleDefaultPermissions(role).includes("production.view")) {
     return role === "OPERADOR_F2" ? "/fabrica-2" : "/fabrica-1";
   }
