@@ -103,6 +103,10 @@ describe("migrations", () => {
       "product_group_item_process_capacities",
       "order_process_schedules",
       "process_schedule_settings",
+      "workforce_allocation_simulations",
+      "workforce_allocation_simulation_subworks",
+      "workforce_allocation_simulation_nodes",
+      "workforce_allocation_simulation_assignments",
     ]) {
       expect(await tableExists(table), `tabela ${table}`).toBe(true);
     }
@@ -5037,5 +5041,132 @@ describe("146_workforce_allocation_table_assignments", () => {
       [subworkId],
     );
     expect(legacyAssignments[0]?.count).toBe(0);
+  });
+});
+
+describe("151_workforce_allocation_simulations", () => {
+  it("copia uma única obra e permite realocar funcionários sem alterar o vínculo oficial", async () => {
+    await asSuperUser(db);
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Obra para simulação 151')
+       returning id`,
+    );
+    const workId = workRows[0]?.id as string;
+    const { rows: subworkRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_subworks (work_id, name)
+       values ($1, 'Sub-obra para simulação 151')
+       returning id`,
+      [workId],
+    );
+    const subworkId = subworkRows[0]?.id as string;
+    const { rows: roleRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_roles (work_id, name, level, base_salary)
+       values ($1, 'Cargo simulação 151', 'I', 3000)
+       returning id`,
+      [workId],
+    );
+    const roleId = roleRows[0]?.id as string;
+    const { rows: areaRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, work_id, subwork_id, name)
+       values ('AREA', $1, $2, 'Área oficial 151')
+       returning id`,
+      [workId, subworkId],
+    );
+    const areaId = areaRows[0]?.id as string;
+    const { rows: shiftRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values ('SHIFT', $1, $2, $3, 'Turno oficial 151')
+       returning id`,
+      [areaId, workId, subworkId],
+    );
+    const { rows: centerRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values ('WORK_CENTER', $1, $2, $3, 'Centro oficial 151')
+       returning id`,
+      [shiftRows[0]?.id, workId, subworkId],
+    );
+    const { rows: positionRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name, workforce_role_id)
+       values
+         ('POSITION', $1, $2, $3, 'Posição oficial 151 A', $4),
+         ('POSITION', $1, $2, $3, 'Posição oficial 151 B', $4)
+       returning id`,
+      [centerRows[0]?.id, workId, subworkId, roleId],
+    );
+    const officialPositionId = positionRows[0]?.id as string;
+    const otherPositionId = positionRows[1]?.id as string;
+    const { rows: employeeRows } = await db.query<{ id: string }>(
+      `insert into public.employees (company_code, company_name, registration, name)
+       values ('752', 'SRS DESENVOLVIMENTO LTDA', 'SIM-151', 'Funcionário simulação 151')
+       returning id`,
+    );
+    const employeeId = employeeRows[0]?.id as string;
+    const adminId = await createUser(db, "allocation-simulation-151@test.local", "ADMIN");
+
+    await asUser(db, "authenticated", adminId);
+    await db.query(
+      `select public.transfer_employee_workforce_allocation($1::uuid, $2::uuid)`,
+      [employeeId, officialPositionId],
+    );
+    const { rows: simulationRows } = await db.query<{ id: string }>(
+      `select public.create_workforce_allocation_simulation($1::uuid) as id`,
+      [workId],
+    );
+    const simulationId = simulationRows[0]?.id as string;
+    const { rows: initialAssignments } = await db.query<{ employee_id: string; position_id: string }>(
+      `select employee_id, position_id
+         from public.workforce_allocation_simulation_assignments
+        where simulation_id = $1`,
+      [simulationId],
+    );
+    expect(initialAssignments).toEqual([
+      { employee_id: employeeId, position_id: officialPositionId },
+    ]);
+
+    await db.query(
+      `select public.assign_employee_workforce_allocation_simulation($1::uuid, $2::uuid, $3::uuid)`,
+      [simulationId, employeeId, otherPositionId],
+    );
+    const { rows: officialLink } = await db.query<{ position_id: string; ended_at: string | null }>(
+      `select position_id, ended_at
+         from public.workforce_allocation_links
+        where employee_id = $1 and ended_at is null`,
+      [employeeId],
+    );
+    expect(officialLink).toEqual([{ position_id: officialPositionId, ended_at: null }]);
+
+    const { rows: simulationAssignment } = await db.query<{ position_id: string }>(
+      `select position_id
+         from public.workforce_allocation_simulation_assignments
+        where simulation_id = $1 and employee_id = $2`,
+      [simulationId, employeeId],
+    );
+    expect(simulationAssignment).toEqual([{ position_id: otherPositionId }]);
+
+    await db.query(
+      `select public.update_workforce_allocation_simulation_node(
+         $1::uuid, 'Posição editada só na simulação', true, null, null, 'Cargo simulado', 'II'
+       )`,
+      [otherPositionId],
+    );
+    const { rows: sourceNode } = await db.query<{ name: string }>(
+      `select name from public.workforce_allocation_nodes where id = $1`,
+      [otherPositionId],
+    );
+    const { rows: copiedNode } = await db.query<{ name: string; role_level: string }>(
+      `select name, role_level
+         from public.workforce_allocation_simulation_nodes
+        where simulation_id = $1 and id = $2`,
+      [simulationId, otherPositionId],
+    );
+    expect(sourceNode[0]?.name).toBe("Cargo simulação 151");
+    expect(copiedNode).toEqual([
+      { name: "Posição editada só na simulação", role_level: "II" },
+    ]);
   });
 });

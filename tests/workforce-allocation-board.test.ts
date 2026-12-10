@@ -123,6 +123,55 @@ describe("WorkforceAllocationBoard — nova estrutura recolhida", () => {
     expect(html).not.toContain("Área Gama");
   });
 
+  it("mostra no cabeçalho da obra o total de posições e quantas estão ocupadas", () => {
+    const shift: WorkforceAllocationNode = {
+      ...area,
+      id: "shift-1",
+      node_type: "SHIFT",
+      parent_id: area.id,
+      name: "Turno 1",
+    };
+    const workCenter: WorkforceAllocationNode = {
+      ...shift,
+      id: "work-center-1",
+      node_type: "WORK_CENTER",
+      parent_id: shift.id,
+      name: "Centro 1",
+    };
+    const positions: WorkforceAllocationNode[] = [
+      {
+        ...workCenter,
+        id: "position-1",
+        node_type: "POSITION",
+        parent_id: workCenter.id,
+        name: "Posição 1",
+      },
+      {
+        ...workCenter,
+        id: "position-2",
+        node_type: "POSITION",
+        parent_id: workCenter.id,
+        name: "Posição 2",
+      },
+    ];
+    const html = renderBoard({
+      nodes: [area, shift, workCenter, ...positions],
+      employees: [
+        {
+          id: "employee-1",
+          name: "João da Silva",
+          registration: "001",
+          legacyPositionId: null,
+          workforcePositionId: "position-1",
+          workforceStartedAt: timestamp,
+        },
+      ],
+    });
+
+    expect(html).toContain("1/2 ocupadas");
+    expect(html).not.toContain("Subobra Beta");
+  });
+
   it("não exibe os conteúdos internos nem mensagens de vazio enquanto fechada", () => {
     const html = renderBoard();
 

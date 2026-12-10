@@ -235,6 +235,39 @@ describe("employeesSheet", () => {
 });
 
 describe("EmployeesList", () => {
+  it("mantém a remuneração oculta por padrão e oferece controle no cabeçalho apenas a usuários autorizados", () => {
+    const remuneration = {
+      employee_id: "employee-1",
+      amount: 4200,
+      basis: "MENSAL",
+      effective_date: "2026-01-01",
+    };
+    const authorizedMarkup = html(
+      createElement(EmployeesList, {
+        employees: [employees[0]],
+        canViewRemuneration: true,
+        remunerations: { "employee-1": remuneration },
+      }),
+    );
+    const unauthorizedMarkup = html(
+      createElement(EmployeesList, {
+        employees: [employees[0]],
+        remunerations: { "employee-1": remuneration },
+      }),
+    );
+
+    expect(authorizedMarkup).toContain("Remuneração");
+    expect(authorizedMarkup).toContain('aria-label="Mostrar remunerações"');
+    expect(authorizedMarkup).toContain('aria-pressed="false"');
+    expect(authorizedMarkup).toContain("••••••");
+    expect(authorizedMarkup).not.toContain("R$\u00a04.200,00");
+    expect(authorizedMarkup).not.toContain("Base: MENSAL");
+
+    expect(unauthorizedMarkup).not.toContain("Remuneração");
+    expect(unauthorizedMarkup).not.toContain("Mostrar remunerações");
+    expect(unauthorizedMarkup).not.toContain("4.200");
+  });
+
   it("inicia mostrando ativos, disponibiliza ordenação e exporta para Excel", () => {
     const markup = html(createElement(EmployeesList, { employees, canManage: false }));
 

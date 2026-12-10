@@ -2,7 +2,18 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, RotateCcw, Upload, UserRound } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Eye,
+  EyeOff,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Upload,
+  UserRound,
+} from "lucide-react";
 
 import {
   EMPLOYEE_BILLING_MODEL_LABELS,
@@ -130,10 +141,20 @@ function DismissalRecommendationCell({
 
 function RemunerationCell({
   remuneration,
+  visible,
 }: {
   remuneration?: EmployeeRemunerationSummary;
+  visible: boolean;
 }) {
   if (!remuneration) return <TableCell>—</TableCell>;
+  if (!visible) {
+    return (
+      <TableCell className="whitespace-nowrap text-right tabular-nums" aria-label="Remuneração oculta">
+        ••••••
+      </TableCell>
+    );
+  }
+
   const effective = remuneration.effective_date
     ? ` · Vigência: ${dateLabel(remuneration.effective_date)}`
     : "";
@@ -260,6 +281,7 @@ export function EmployeesList({
   const [filters, setFilters] = useState<EmployeeListFilters>(DEFAULT_EMPLOYEE_FILTERS);
   const [sort, setSort] = useState<EmployeeSortState>({ key: "name", direction: "asc" });
   const [page, setPage] = useState(1);
+  const [showRemuneration, setShowRemuneration] = useState(false);
   const filtered = useMemo(() => filterEmployees(employees, filters), [employees, filters]);
   const sorted = useMemo(() => sortEmployees(filtered, sort), [filtered, sort]);
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
@@ -423,7 +445,25 @@ export function EmployeesList({
                 </TableHead>
               ) : null}
               {!restricted && canViewRemuneration ? (
-                <TableHead className="text-right">Remuneração</TableHead>
+                <TableHead className="text-right">
+                  <span className="inline-flex items-center justify-end gap-1">
+                    <span>Remuneração</span>
+                    <button
+                      type="button"
+                      className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={showRemuneration ? "Ocultar remunerações" : "Mostrar remunerações"}
+                      aria-pressed={showRemuneration}
+                      title={showRemuneration ? "Ocultar remunerações" : "Mostrar remunerações"}
+                      onClick={() => setShowRemuneration((visible) => !visible)}
+                    >
+                      {showRemuneration ? (
+                        <EyeOff className="h-4 w-4" aria-hidden />
+                      ) : (
+                        <Eye className="h-4 w-4" aria-hidden />
+                      )}
+                    </button>
+                  </span>
+                </TableHead>
               ) : null}
               {!restricted ? (
                 <TableHead aria-sort={ariaSort(sort, "admission_date")}>
@@ -538,7 +578,10 @@ export function EmployeesList({
                     </TableCell>
                   ) : null}
                   {!restricted && canViewRemuneration ? (
-                    <RemunerationCell remuneration={remunerations[employee.id]} />
+                    <RemunerationCell
+                      remuneration={remunerations[employee.id]}
+                      visible={showRemuneration}
+                    />
                   ) : null}
                   {!restricted ? <TableCell>{dateLabel(employee.admission_date)}</TableCell> : null}
                   {!restricted ? <TableCell>{dateLabel(employee.dismissal_date)}</TableCell> : null}

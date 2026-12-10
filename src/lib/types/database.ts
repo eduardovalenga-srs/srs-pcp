@@ -289,6 +289,60 @@ export type WorkforceAllocationSubworkRow = WorkforceAllocationWorkRow & {
   work_id: string;
 };
 
+export type WorkforceAllocationSimulationRow = {
+  id: string;
+  source_work_id: string;
+  work_name: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceAllocationSimulationSubworkRow = {
+  id: string;
+  simulation_id: string;
+  source_subwork_id: string | null;
+  name: string;
+  active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceAllocationSimulationNodeRow = {
+  id: string;
+  simulation_id: string;
+  source_node_id: string | null;
+  subwork_id: string;
+  parent_id: string | null;
+  node_type: WorkforceAllocationNodeType;
+  name: string;
+  leader: string | null;
+  supervisor: string | null;
+  role_name: string | null;
+  role_level: string | null;
+  active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceAllocationSimulationAssignmentRow = {
+  id: string;
+  simulation_id: string;
+  employee_id: string;
+  position_id: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
 export type WorkforceAllocationRoleRow = {
   id: string;
   work_id: string;
@@ -1428,6 +1482,91 @@ export type Database = {
           name: string;
           active: boolean;
           sort_order: number;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_allocation_simulations: {
+        Row: WorkforceAllocationSimulationRow;
+        Insert: {
+          id?: string;
+          source_work_id: string;
+          work_name: string;
+          created_at?: string;
+          updated_at?: string;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          work_name: string;
+          updated_at: string;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_allocation_simulation_subworks: {
+        Row: WorkforceAllocationSimulationSubworkRow;
+        Insert: {
+          id: string;
+          simulation_id: string;
+          source_subwork_id?: string | null;
+          name: string;
+          active?: boolean;
+          sort_order?: number;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          name: string;
+          active: boolean;
+          sort_order: number;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_allocation_simulation_nodes: {
+        Row: WorkforceAllocationSimulationNodeRow;
+        Insert: {
+          id?: string;
+          simulation_id: string;
+          source_node_id?: string | null;
+          subwork_id: string;
+          parent_id?: string | null;
+          node_type: WorkforceAllocationNodeType;
+          name: string;
+          leader?: string | null;
+          supervisor?: string | null;
+          role_name?: string | null;
+          role_level?: string | null;
+          active?: boolean;
+          sort_order?: number;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          name: string;
+          leader: string | null;
+          supervisor: string | null;
+          role_name: string | null;
+          role_level: string | null;
+          active: boolean;
+          sort_order: number;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_allocation_simulation_assignments: {
+        Row: WorkforceAllocationSimulationAssignmentRow;
+        Insert: {
+          id?: string;
+          simulation_id: string;
+          employee_id: string;
+          position_id: string;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          position_id: string;
           updated_by: string | null;
         }>;
         Relationships: [];
@@ -2905,6 +3044,60 @@ export type Database = {
       };
       end_employee_workforce_allocation: {
         Args: { p_employee_id: string; p_reason?: string | null };
+        Returns: undefined;
+      };
+      create_workforce_allocation_simulation: {
+        Args: { p_work_id: string };
+        Returns: string;
+      };
+      create_workforce_allocation_simulation_subwork: {
+        Args: { p_simulation_id: string; p_name: string };
+        Returns: string;
+      };
+      update_workforce_allocation_simulation_subwork: {
+        Args: { p_subwork_id: string; p_name: string; p_active: boolean };
+        Returns: undefined;
+      };
+      delete_workforce_allocation_simulation_subwork: {
+        Args: { p_subwork_id: string };
+        Returns: undefined;
+      };
+      create_workforce_allocation_simulation_node: {
+        Args: {
+          p_simulation_id: string;
+          p_subwork_id: string;
+          p_parent_id: string | null;
+          p_node_type: WorkforceAllocationNodeType;
+          p_name: string;
+          p_leader?: string | null;
+          p_supervisor?: string | null;
+          p_role_name?: string | null;
+          p_role_level?: string | null;
+        };
+        Returns: string;
+      };
+      update_workforce_allocation_simulation_node: {
+        Args: {
+          p_node_id: string;
+          p_name: string;
+          p_active: boolean;
+          p_leader?: string | null;
+          p_supervisor?: string | null;
+          p_role_name?: string | null;
+          p_role_level?: string | null;
+        };
+        Returns: undefined;
+      };
+      delete_workforce_allocation_simulation_subtree: {
+        Args: { p_node_id: string };
+        Returns: undefined;
+      };
+      assign_employee_workforce_allocation_simulation: {
+        Args: { p_simulation_id: string; p_employee_id: string; p_position_id: string };
+        Returns: undefined;
+      };
+      end_employee_workforce_allocation_simulation: {
+        Args: { p_simulation_id: string; p_employee_id: string };
         Returns: undefined;
       };
       delete_workforce_allocation_subtree: {

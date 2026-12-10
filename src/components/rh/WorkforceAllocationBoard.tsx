@@ -254,7 +254,7 @@ export function WorkforceAllocationBoard({
     const summaries = new Map<string, NodeSummary>();
     const summarize = (node: WorkforceAllocationNode): NodeSummary => {
       if (node.node_type === "POSITION") {
-        const occupied = employeeByWorkforcePosition.has(node.id) ? 1 : 0;
+        const occupied = node.active && employeeByWorkforcePosition.has(node.id) ? 1 : 0;
         const summary = { positions: node.active ? 1 : 0, occupied };
         summaries.set(node.id, summary);
         return summary;
@@ -278,6 +278,53 @@ export function WorkforceAllocationBoard({
     }
     return summaries;
   }, [childrenByParent, employeeByWorkforcePosition, nodes]);
+
+  const summaryBySubwork = useMemo(() => {
+    const workById = new Map(works.map((work) => [work.id, work]));
+    const summaries = new Map<string, NodeSummary>();
+
+    for (const subwork of subworks) {
+      const work = workById.get(subwork.work_id);
+      const summary =
+        work?.active && subwork.active
+          ? (areasBySubwork.get(subwork.id) ?? []).reduce<NodeSummary>(
+              (total, area) => {
+                const areaSummary = summaryByNode.get(area.id) ?? EMPTY_SUMMARY;
+                return {
+                  positions: total.positions + areaSummary.positions,
+                  occupied: total.occupied + areaSummary.occupied,
+                };
+              },
+              EMPTY_SUMMARY,
+            )
+          : EMPTY_SUMMARY;
+      summaries.set(subwork.id, summary);
+    }
+
+    return summaries;
+  }, [areasBySubwork, summaryByNode, subworks, works]);
+
+  const summaryByWork = useMemo(() => {
+    const summaries = new Map<string, NodeSummary>();
+
+    for (const work of works) {
+      const summary = work.active
+        ? (subworksByWork.get(work.id) ?? []).reduce<NodeSummary>(
+            (total, subwork) => {
+              const subworkSummary = summaryBySubwork.get(subwork.id) ?? EMPTY_SUMMARY;
+              return {
+                positions: total.positions + subworkSummary.positions,
+                occupied: total.occupied + subworkSummary.occupied,
+              };
+            },
+            EMPTY_SUMMARY,
+          )
+        : EMPTY_SUMMARY;
+      summaries.set(work.id, summary);
+    }
+
+    return summaries;
+  }, [subworksByWork, summaryBySubwork, works]);
 
   const migratedCount = employees.filter((employee) => employee.workforcePositionId).length;
   const pendingLegacyCount = employees.filter(
@@ -1121,6 +1168,7 @@ export function WorkforceAllocationBoard({
           {works.map((work) => {
             const childSubworks = subworksByWork.get(work.id) ?? [];
             const isWorkOpen = expandedWorks.has(work.id);
+            const workSummary = summaryByWork.get(work.id) ?? EMPTY_SUMMARY;
             return (
               <section
                 key={work.id}
@@ -1152,6 +1200,9 @@ export function WorkforceAllocationBoard({
                   <h2 className="font-semibold">{work.name}</h2>
                   <span className="text-xs text-muted-foreground">
                     {childSubworks.length} sub-obra(s){work.active ? "" : " · obra inativa"}
+                  </span>
+                  <span className="whitespace-nowrap text-xs text-muted-foreground">
+                    {workSummary.occupied}/{workSummary.positions} ocupadas
                   </span>
                   {canManageWorks ? (
                     <>
@@ -1213,6 +1264,7 @@ export function WorkforceAllocationBoard({
                         const areas = areasBySubwork.get(subwork.id) ?? [];
                         const activeParent = work.active && subwork.active;
                         const isSubworkOpen = expandedSubworks.has(subwork.id);
+                        const subworkSummary = summaryBySubwork.get(subwork.id) ?? EMPTY_SUMMARY;
                         return (
                           <div
                             key={subwork.id}
@@ -1243,6 +1295,9 @@ export function WorkforceAllocationBoard({
                               <MapPin className="h-4 w-4 text-muted-foreground" aria-hidden />
                               <span className="font-medium">{subwork.name}</span>
                               <span className="text-xs text-muted-foreground">Sub-obra</span>
+                              <span className="whitespace-nowrap text-xs text-muted-foreground">
+                                {subworkSummary.occupied}/{subworkSummary.positions} ocupadas
+                              </span>
                               {!subwork.active ? (
                                 <span className="text-xs text-muted-foreground">· inativa</span>
                               ) : null}

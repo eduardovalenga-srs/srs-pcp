@@ -102,7 +102,16 @@ export const NAV_ENTRIES: NavEntry[] = [
       },
       { type: "item", href: "/fabrica-2", label: "Fábrica 2", icon: Warehouse, permission: "fabrica2.view" },
       { type: "item", href: "/fabrica-1", label: "Fábrica 1", icon: Boxes, capability: "menu.fabrica1" },
-      { type: "item", href: "/romaneio", label: "Romaneio", icon: Truck, capability: "menu.romaneio" },
+      {
+        type: "item",
+        href: "/romaneio",
+        label: "Romaneio",
+        icon: Truck,
+        // Acesso personalizado usa a permissão da tela. O papel legado
+        // OPERADOR_F1 mantém acesso por URL, sem exibir este item no menu.
+        capability: "menu.romaneio",
+        permission: "romaneio.view",
+      },
       // 056/057: recebimento de MP (kg por item filho, com o pai sem
       // filhos como fallback) — a coluna MP das listas é o espelho
       // deste fluxo (pai = agregado dos filhos).
@@ -283,10 +292,11 @@ export function visibleEntries(
   const granted = new Set<PermissionKey>(permissions ?? roleDefaultPermissions(role));
 
   const isAllowed = (entry: NavItem | NavGroup): boolean => {
-    if (entry.permission) return granted.has(entry.permission);
+    if (permissions && entry.permission) return granted.has(entry.permission);
     if (entry.capability) {
-      return permissions ? granted.has(entry.capability) : can(role, entry.capability);
+      return can(role, entry.capability);
     }
+    if (entry.permission) return granted.has(entry.permission);
     return true;
   };
 

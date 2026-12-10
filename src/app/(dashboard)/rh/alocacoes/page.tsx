@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import { EmployeeAllocationTree } from "@/components/rh/EmployeeAllocationTree";
 import { WorkforceAllocationBoard } from "@/components/rh/WorkforceAllocationBoard";
+import { WorkforceAllocationSimulation } from "@/components/rh/WorkforceAllocationSimulation";
 import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { Header } from "@/components/layout/Header";
@@ -18,6 +19,12 @@ import {
   getWorkforceAllocationWorks,
 } from "@/lib/repositories/workforce-allocation.repository";
 import {
+  getWorkforceAllocationSimulationAssignments,
+  getWorkforceAllocationSimulationNodes,
+  getWorkforceAllocationSimulations,
+  getWorkforceAllocationSimulationSubworks,
+} from "@/lib/repositories/workforce-allocation-simulation.repository";
+import {
   getOpenVacancyCountsByPosition,
   getWorkforceCostManagementData,
 } from "@/lib/repositories/workforce-cost.repository";
@@ -30,6 +37,10 @@ import type {
   WorkforceAllocationLinkRow,
   WorkforceAllocationNodeRow,
   WorkforceAllocationRoleOptionRow,
+  WorkforceAllocationSimulationAssignmentRow,
+  WorkforceAllocationSimulationNodeRow,
+  WorkforceAllocationSimulationRow,
+  WorkforceAllocationSimulationSubworkRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
 } from "@/lib/types/database";
@@ -75,6 +86,10 @@ export default async function EmployeeAllocationsPage() {
   let workforceRoles: WorkforceAllocationRoleOptionRow[] = [];
   let workforceWorks: WorkforceAllocationWorkRow[] = [];
   let workforceSubworks: WorkforceAllocationSubworkRow[] = [];
+  let simulations: WorkforceAllocationSimulationRow[] = [];
+  let simulationSubworks: WorkforceAllocationSimulationSubworkRow[] = [];
+  let simulationNodes: WorkforceAllocationSimulationNodeRow[] = [];
+  let simulationAssignments: WorkforceAllocationSimulationAssignmentRow[] = [];
   let costByNode: Record<string, AllocationCostSummary> = {};
   let roles: {
     id: string;
@@ -119,6 +134,20 @@ export default async function EmployeeAllocationsPage() {
       getWorkforceAllocationWorks(client),
       getWorkforceAllocationSubworks(client),
     ]);
+
+    if (!external) {
+      [
+        simulations,
+        simulationSubworks,
+        simulationNodes,
+        simulationAssignments,
+      ] = await Promise.all([
+        getWorkforceAllocationSimulations(client),
+        getWorkforceAllocationSimulationSubworks(client),
+        getWorkforceAllocationSimulationNodes(client),
+        getWorkforceAllocationSimulationAssignments(client),
+      ]);
+    }
 
     if (!external) {
       const photoPaths = employeeRows
@@ -284,6 +313,7 @@ export default async function EmployeeAllocationsPage() {
       <Tabs defaultValue="nova" className="space-y-4">
         <TabsList>
           <TabsTrigger value="nova">Nova estrutura</TabsTrigger>
+          {!external ? <TabsTrigger value="simulacao">Simulação</TabsTrigger> : null}
           <TabsTrigger value="anterior">Estrutura anterior</TabsTrigger>
         </TabsList>
         <TabsContent value="nova">
@@ -313,6 +343,28 @@ export default async function EmployeeAllocationsPage() {
             }
           />
         </TabsContent>
+        {!external ? (
+          <TabsContent value="simulacao">
+            <WorkforceAllocationSimulation
+              works={workforceWorks}
+              simulations={simulations}
+              subworks={simulationSubworks}
+              nodes={simulationNodes}
+              assignments={simulationAssignments}
+              employees={boardEmployees}
+              canAssign={hasPermission(access, "rh.allocations.assign")}
+              canCreateSubworks={
+                hasPermission(access, "rh.subobras.manage") ||
+                hasPermission(access, "rh.allocations.create_location")
+              }
+              canManageSubworks={hasPermission(access, "rh.subobras.manage")}
+              canCreate={canCreateWorkforce}
+              canEdit={hasPermission(access, "rh.allocations.edit")}
+              canDeactivate={hasPermission(access, "rh.allocations.deactivate")}
+              canDelete={hasPermission(access, "rh.allocations.delete")}
+            />
+          </TabsContent>
+        ) : null}
         <TabsContent value="anterior">
           <EmployeeAllocationTree
             nodes={nodes}

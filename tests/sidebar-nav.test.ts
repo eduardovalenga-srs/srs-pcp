@@ -288,6 +288,26 @@ describe("modo recolhido (trilha de ícones)", () => {
 });
 
 describe("helpers de navegação", () => {
+  it("oculta Romaneio quando o acesso à tela foi removido, mesmo com a chave legada do menu", () => {
+    const entries = visibleEntries("GESTOR", ["menu.romaneio"]);
+    const factory = entries.find((entry) => entry.type === "group" && entry.id === "fabrica");
+
+    expect(
+      factory?.type === "group" &&
+        factory.items.some((item) => item.type === "item" && item.href === "/romaneio"),
+    ).toBe(false);
+  });
+
+  it("mostra Romaneio quando o usuário tem permissão de visualização", () => {
+    const entries = visibleEntries("GESTOR", ["romaneio.view"]);
+    const factory = entries.find((entry) => entry.type === "group" && entry.id === "fabrica");
+
+    expect(
+      factory?.type === "group" &&
+        factory.items.some((item) => item.type === "item" && item.href === "/romaneio"),
+    ).toBe(true);
+  });
+
   it("filtra cada item de RH pela permissão específica da tela", () => {
     const employeesOnly = visibleEntries("GESTOR", ["rh.employees.view"]);
     const rh = employeesOnly.find((entry) => entry.type === "group" && entry.id === "rh");
