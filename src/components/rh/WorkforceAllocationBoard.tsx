@@ -41,6 +41,7 @@ import {
   updateWorkforceNodeAction,
 } from "@/lib/actions/workforce-allocation.actions";
 import { Button } from "@/components/ui/button";
+import { EmployeeAllocationPhoto } from "@/components/rh/EmployeeAllocationPhoto";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Combobox, type ComboboxOption } from "@/components/shared/combobox";
@@ -810,7 +811,11 @@ export function WorkforceAllocationBoard({
           </button>
           {isPosition ? (
             occupant ? (
-              <CircleUserRound className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden />
+              <EmployeeAllocationPhoto
+                employeeName={occupant.name}
+                photoUrl={occupant.photoUrl}
+                fallback={<CircleUserRound className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden />}
+              />
             ) : (
               <UserRoundPlus className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
             )

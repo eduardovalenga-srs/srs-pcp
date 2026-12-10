@@ -1,8 +1,13 @@
 import type { EmployeeBillingModelValue, EmployeeRow } from "@/lib/types/database";
 
 /** A visão externa omite campos internos de cobrança antes de chegar ao cliente. */
-export type EmployeeListRow = Omit<EmployeeRow, "billing_model"> & {
+export type EmployeeListRow = Omit<EmployeeRow, "billing_model" | "phone" | "photo_path"> & {
   billing_model?: EmployeeBillingModelValue;
+  /** Telefone e caminho da foto existem apenas na visão interna. */
+  phone?: string | null;
+  photo_path?: string | null;
+  /** URL assinada temporária da foto; nunca é persistida no banco. */
+  photo_url?: string | null;
 };
 
 export interface EmployeeListFilters {

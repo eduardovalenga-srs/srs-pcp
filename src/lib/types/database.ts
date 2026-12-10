@@ -107,6 +107,8 @@ export type EmployeeRow = {
   company_name: string;
   registration: string;
   name: string;
+  phone: string | null;
+  photo_path: string | null;
   billing_model: EmployeeBillingModelValue;
   admission_date: string | null;
   dismissal_date: string | null;
@@ -1275,6 +1277,8 @@ export type Database = {
           company_name: string;
           registration?: string;
           name: string;
+          phone?: string | null;
+          photo_path?: string | null;
           billing_model?: EmployeeBillingModelValue;
           admission_date?: string | null;
           dismissal_date?: string | null;
@@ -1296,6 +1300,8 @@ export type Database = {
           company_name: string;
           registration: string;
           name: string;
+          phone: string | null;
+          photo_path: string | null;
           billing_model?: EmployeeBillingModelValue;
           admission_date: string | null;
           dismissal_date: string | null;
@@ -2861,6 +2867,13 @@ export type Database = {
           p_note?: string | null;
         };
         Returns: EmployeeDismissalPlanRow;
+      };
+      set_employee_photo_path: {
+        Args: {
+          p_employee_id: string;
+          p_photo_path: string | null;
+        };
+        Returns: undefined;
       };
       current_system_has_admin: {
         Args: Record<string, never>;

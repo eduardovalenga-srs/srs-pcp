@@ -62,7 +62,7 @@ describe("getEmployees", () => {
       [1242, 2241],
     ]);
     expect(select).toHaveBeenCalledWith(
-      "id, company_code, company_name, registration, name, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, allocation_position_id, created_at, updated_at, created_by, updated_by",
+      "id, company_code, company_name, registration, name, phone, photo_path, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, allocation_position_id, created_at, updated_at, created_by, updated_by",
     );
   });
 
@@ -74,7 +74,7 @@ describe("getEmployees", () => {
     expect(order).toHaveBeenNthCalledWith(1, "name", { ascending: true });
     expect(order).toHaveBeenNthCalledWith(2, "id", { ascending: true });
     expect(select).toHaveBeenCalledWith(
-      "id, company_code, company_name, registration, name, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, allocation_position_id, created_at, updated_at, created_by, updated_by",
+      "id, company_code, company_name, registration, name, phone, photo_path, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, allocation_position_id, created_at, updated_at, created_by, updated_by",
     );
   });
 
@@ -93,7 +93,7 @@ describe("getEmployees", () => {
     await getAllocationEmployees(client);
 
     expect(select).toHaveBeenCalledWith(
-      "id, registration, name, dismissal_date, status, allocation_position_id",
+      "id, registration, name, dismissal_date, status, allocation_position_id, photo_path",
     );
     expect(select).not.toHaveBeenCalledWith(
       expect.anything(),

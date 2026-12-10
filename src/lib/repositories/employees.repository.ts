@@ -11,9 +11,9 @@ import { assertOk } from "@/lib/utils/supabase-result";
 import { generateEmployeeRegistration } from "@/lib/utils/employee-registration";
 
 const EMPLOYEE_COLUMNS =
-  "id, company_code, company_name, registration, name, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, allocation_position_id, created_at, updated_at, created_by, updated_by";
+  "id, company_code, company_name, registration, name, phone, photo_path, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, allocation_position_id, created_at, updated_at, created_by, updated_by";
 const ALLOCATION_EMPLOYEE_COLUMNS =
-  "id, registration, name, dismissal_date, status, allocation_position_id";
+  "id, registration, name, dismissal_date, status, allocation_position_id, photo_path";
 
 const EMPLOYEE_PAGE_SIZE = 1000;
 const SAVE_EMPLOYEE_ERROR = "Não foi possível salvar o funcionário";
@@ -114,6 +114,7 @@ export async function saveEmployee(
     billing_model: input.billingModel,
     admission_date: input.admissionDate || null,
     dismissal_date: input.dismissalDate || null,
+    ...(input.phone !== undefined ? { phone: input.phone || null } : {}),
     ...(input.location !== undefined ? { location: input.location || null } : {}),
     ...(input.shift !== undefined ? { shift: input.shift || null } : {}),
     ...(input.area !== undefined ? { area: input.area || null } : {}),

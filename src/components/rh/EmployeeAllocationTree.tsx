@@ -26,6 +26,7 @@ import {
   updateEmployeeAllocationNodeAction,
 } from "@/lib/actions/employee-allocation.actions";
 import { Button } from "@/components/ui/button";
+import { EmployeeAllocationPhoto } from "@/components/rh/EmployeeAllocationPhoto";
 import { Combobox, type ComboboxOption } from "@/components/shared/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -444,7 +445,13 @@ export function EmployeeAllocationTree({
             {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           </button>
           {isPosition ? (
-            occupant ? <CircleUserRound className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden /> :
+            occupant ? (
+              <EmployeeAllocationPhoto
+                employeeName={occupant.name}
+                photoUrl={occupant.photoUrl}
+                fallback={<CircleUserRound className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden />}
+              />
+            ) :
               <UserRoundPlus className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           ) : (
             <FolderTree className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />

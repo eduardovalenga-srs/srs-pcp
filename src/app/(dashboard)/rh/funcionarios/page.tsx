@@ -7,6 +7,7 @@ import {
   getEmployeeDismissalPlans,
   getEmployees,
 } from "@/lib/repositories/employees.repository";
+import { getEmployeePhotoUrls } from "@/lib/repositories/employee-photos.repository";
 import { getEmployeeRemunerations } from "@/lib/repositories/employee-remunerations.repository";
 import type {
   EmployeeDismissalPlanSummary,
@@ -42,9 +43,26 @@ export default async function FuncionariosPage() {
   let employees;
   let remunerations: EmployeeRemunerationSummary[] = [];
   let dismissalPlans: EmployeeDismissalPlanSummary[] = [];
+  let photoUrls: Record<string, string> = {};
   try {
     const client = await createClient();
     employees = await getEmployees(client);
+    if (!external) {
+      const photoPaths = employees
+        .map((employee) => employee.photo_path)
+        .filter((path): path is string => Boolean(path));
+      if (photoPaths.length > 0) {
+        try {
+          photoUrls = await getEmployeePhotoUrls(client, photoPaths);
+        } catch (error) {
+          // A lista continua disponível mesmo sem as miniaturas.
+          console.error(
+            "[funcionarios] Não foi possível gerar as URLs das fotos.",
+            error instanceof Error ? error.message : error,
+          );
+        }
+      }
+    }
     if (canViewRemuneration) {
       try {
         remunerations = await getEmployeeRemunerations(client);
@@ -88,11 +106,16 @@ export default async function FuncionariosPage() {
   );
 
   const visibleEmployees: EmployeeListRow[] = external
-    ? employees.map(({ billing_model, ...employee }) => {
+    ? employees.map(({ billing_model, phone, photo_path, ...employee }) => {
         void billing_model;
+        void phone;
+        void photo_path;
         return employee;
       })
-    : employees;
+    : employees.map((employee) => ({
+        ...employee,
+        photo_url: employee.photo_path ? photoUrls[employee.photo_path] ?? null : null,
+      }));
 
   return (
     <ListPage>

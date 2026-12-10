@@ -178,6 +178,8 @@ export type WorkforceBoardEmployee = {
   workforcePositionId: string | null;
   /** Início do vínculo atual na nova estrutura. */
   workforceStartedAt: string | null;
+  /** URL temporária da foto, ausente para perfis externos ou sem foto. */
+  photoUrl?: string | null;
 };
 
 /** Vínculo ativo enriquecido com o caminho na nova estrutura. */

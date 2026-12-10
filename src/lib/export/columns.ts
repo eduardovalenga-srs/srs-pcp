@@ -122,6 +122,7 @@ export function employeesSheet(
     headers: [
       "Matrícula",
       "Nome",
+      "Telefone",
       "Empresa",
       "Modelo de cobrança",
       "Admissão",
@@ -141,6 +142,7 @@ export function employeesSheet(
     rows: employees.map((employee) => [
       employee.registration,
       employee.name,
+      text(employee.phone),
       employee.company_name,
       EMPLOYEE_BILLING_MODEL_LABELS[employee.billing_model],
       dateCell(employee.admission_date),
@@ -157,7 +159,7 @@ export function employeesSheet(
       text(employee.responsible_1),
       text(employee.responsible_2),
     ]),
-    dateColumns: [4, 5, 7],
+    dateColumns: [5, 6, 8],
   };
 }
 

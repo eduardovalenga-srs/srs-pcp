@@ -164,9 +164,9 @@ describe("GET /api/export/funcionarios", () => {
 
     expect(sheet.headers).toContain("Fase de experiência");
     expect(sheet.headers).toContain("Desligamento previsto");
-    expect(sheet.rows[0][6]).toBe("45 dias · faltam 9 dia(s)");
-    expect(sheet.rows[0][7]).toContain("2026-02-18");
-    expect(sheet.dateColumns).toEqual([4, 5, 7]);
+    expect(sheet.rows[0][7]).toBe("45 dias · faltam 9 dia(s)");
+    expect(sheet.rows[0][8]).toContain("2026-02-18");
+    expect(sheet.dateColumns).toEqual([5, 6, 8]);
     expect(getEmployeeDismissalPlansMock).toHaveBeenCalledTimes(1);
   });
 

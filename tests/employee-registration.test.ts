@@ -69,3 +69,50 @@ describe("matrícula automática de funcionários", () => {
     expect(payloads).toHaveLength(1);
   });
 });
+
+describe("telefone do funcionário", () => {
+  it("aceita telefone opcional, remove espaços externos e mantém a formatação", () => {
+    expect(
+      saveEmployeeSchema.parse({
+        companyCode: "752",
+        companyName: "SRS DESENVOLVIMENTO LTDA",
+        name: "Funcionário de teste",
+        phone: "  +55 (11) 99999-1234  ",
+      }).phone,
+    ).toBe("+55 (11) 99999-1234");
+
+    expect(
+      saveEmployeeSchema.parse({
+        companyCode: "752",
+        companyName: "SRS DESENVOLVIMENTO LTDA",
+        name: "Funcionário sem telefone",
+        phone: "",
+      }).phone,
+    ).toBe("");
+  });
+
+  it("rejeita telefone acima do limite", () => {
+    const parsed = saveEmployeeSchema.safeParse({
+      companyCode: "752",
+      companyName: "SRS DESENVOLVIMENTO LTDA",
+      name: "Funcionário de teste",
+      phone: "1".repeat(41),
+    });
+
+    expect(parsed.success).toBe(false);
+  });
+
+  it("persiste o telefone enviado no cadastro manual", async () => {
+    const input = saveEmployeeSchema.parse({
+      companyCode: "752",
+      companyName: "SRS DESENVOLVIMENTO LTDA",
+      name: "Funcionário de teste",
+      phone: "(11) 99999-1234",
+    });
+    const { client, payloads } = fakeInsertClient([{ data: null, error: null }]);
+
+    await saveEmployee(client, input, "user-id");
+
+    expect(payloads[0]?.phone).toBe("(11) 99999-1234");
+  });
+});

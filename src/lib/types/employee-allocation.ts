@@ -12,6 +12,7 @@ export type AllocationEmployee = {
   name: string;
   status: "ATIVO" | "INATIVO";
   allocation_position_id: string | null;
+  photoUrl?: string | null;
 };
 
 export const ALLOCATION_CHILD_KIND: Record<

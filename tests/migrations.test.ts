@@ -121,6 +121,87 @@ describe("migrations", () => {
     expect(rows[0]?.exists).toBe(true);
   });
 
+  it("150 adiciona telefone e caminho da foto como dados opcionais", async () => {
+    const { rows } = await db.query<{ column_name: string; is_nullable: string }>(
+      `select column_name, is_nullable
+         from information_schema.columns
+        where table_schema = 'public'
+          and table_name = 'employees'
+          and column_name in ('phone', 'photo_path')
+        order by column_name`,
+    );
+
+    expect(rows).toEqual([
+      { column_name: "phone", is_nullable: "YES" },
+      { column_name: "photo_path", is_nullable: "YES" },
+    ]);
+
+    const { rows: functionRows } = await db.query<{ definition: string }>(
+      `select pg_get_functiondef('public.set_employee_photo_path(uuid,text)'::regprocedure) as definition`,
+    );
+    expect(functionRows[0]?.definition).toContain("rh.employees.edit");
+    expect(functionRows[0]?.definition).toContain("rh.employees.create");
+    expect(functionRows[0]?.definition).toContain("current_profile_company_allowed");
+
+    // O esquema de teste não traz Supabase Storage. Simule suas tabelas e
+    // reaplique a migration idempotente para validar o SQL das políticas.
+    await db.exec(`
+      create schema storage;
+      create table storage.buckets (
+        id text primary key,
+        name text not null,
+        public boolean not null default false,
+        file_size_limit bigint,
+        allowed_mime_types text[]
+      );
+      create table storage.objects (
+        id uuid primary key default gen_random_uuid(),
+        bucket_id text not null,
+        name text not null
+      );
+      alter table storage.objects enable row level security;
+    `);
+    await db.exec(
+      readFileSync(
+        path.join(process.cwd(), "supabase", "migrations", "150_employee_phone_photo.sql"),
+        "utf8",
+      ),
+    );
+
+    const { rows: bucketRows } = await db.query<{
+      id: string;
+      public: boolean;
+      file_size_limit: number;
+      allowed_mime_types: string[];
+    }>(
+      `select id, public, file_size_limit, allowed_mime_types
+         from storage.buckets
+        where id = 'employee-photos'`,
+    );
+    expect(bucketRows).toEqual([
+      {
+        id: "employee-photos",
+        public: false,
+        file_size_limit: 5242880,
+        allowed_mime_types: ["image/jpeg", "image/png", "image/webp"],
+      },
+    ]);
+
+    const { rows: policies } = await db.query<{ policyname: string; cmd: string }>(
+      `select policyname, cmd
+         from pg_policies
+        where schemaname = 'storage'
+          and tablename = 'objects'
+        order by policyname`,
+    );
+    expect(policies).toEqual([
+      { policyname: "employee_photos_delete", cmd: "DELETE" },
+      { policyname: "employee_photos_insert", cmd: "INSERT" },
+      { policyname: "employee_photos_select", cmd: "SELECT" },
+      { policyname: "employee_photos_update", cmd: "UPDATE" },
+    ]);
+  });
+
   it("112 reabre a vaga quando todos os candidatos são reprovados e preserva o histórico", async () => {
     await asSuperUser(db);
     const { rows: vacancies } = await db.query<{ id: string }>(

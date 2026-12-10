@@ -7,6 +7,7 @@ import { ErrorState } from "@/components/shared/ErrorState";
 import { Header } from "@/components/layout/Header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getAllocationEmployees } from "@/lib/repositories/employees.repository";
+import { getEmployeePhotoUrls } from "@/lib/repositories/employee-photos.repository";
 import { getEmployeeAllocationNodes } from "@/lib/repositories/employee-allocation.repository";
 import {
   getActiveWorkforceAllocationLinks,
@@ -86,6 +87,8 @@ export default async function EmployeeAllocationsPage() {
   const openVacancyIdByPosition: Record<string, string> = {};
   let loadError: unknown = null;
   const access = user.access;
+  const external = isExternalAccess(access);
+  let photoUrls: Record<string, string> = {};
   const canViewCosts =
     hasPermission(access, "rh.costs.view") ||
     hasPermission(access, "rh.costs.manage") ||
@@ -116,6 +119,23 @@ export default async function EmployeeAllocationsPage() {
       getWorkforceAllocationWorks(client),
       getWorkforceAllocationSubworks(client),
     ]);
+
+    if (!external) {
+      const photoPaths = employeeRows
+        .map((employee) => employee.photo_path)
+        .filter((path): path is string => Boolean(path));
+      if (photoPaths.length > 0) {
+        try {
+          photoUrls = await getEmployeePhotoUrls(client, photoPaths);
+        } catch (error) {
+          // A tela de alocação continua funcional se o Storage estiver indisponível.
+          console.error(
+            "[alocacoes] Não foi possível gerar as URLs das fotos dos funcionários.",
+            error instanceof Error ? error.message : error,
+          );
+        }
+      }
+    }
 
     if (canViewCosts) {
       const [costData, openVacancyCounts, openVacancyRows] = await Promise.all([
@@ -213,6 +233,7 @@ export default async function EmployeeAllocationsPage() {
     name: employee.name,
     status: employee.status,
     allocation_position_id: employee.allocation_position_id,
+    photoUrl: !external && employee.photo_path ? photoUrls[employee.photo_path] ?? null : null,
   }));
 
   const linkByEmployee = new Map(
@@ -231,10 +252,10 @@ export default async function EmployeeAllocationsPage() {
       legacyPositionId: employee.allocation_position_id,
       workforcePositionId: link?.position_id ?? null,
       workforceStartedAt: link?.started_at ?? null,
+      photoUrl: !external && employee.photo_path ? photoUrls[employee.photo_path] ?? null : null,
     };
   });
 
-  const external = isExternalAccess(access);
   const canCreate: Record<EmployeeAllocationKind, boolean> = {
     CLIENT: hasPermission(access, "rh.allocations.create_client"),
     LOCATION: hasPermission(access, "rh.allocations.create_location"),

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, RotateCcw, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, RotateCcw, Upload, UserRound } from "lucide-react";
 
 import {
   EMPLOYEE_BILLING_MODEL_LABELS,
@@ -25,6 +25,7 @@ import {
 } from "@/lib/utils/employee-experience";
 import { Button } from "@/components/ui/button";
 import { EmployeeDismissalPlanDialog } from "@/components/rh/EmployeeDismissalPlanDialog";
+import { EmployeePhotoViewer } from "@/components/rh/EmployeePhotoViewer";
 import { ListFooter, ListScroll } from "@/components/layout/ListPage";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ExportButton } from "@/components/shared/ExportButton";
@@ -146,6 +147,40 @@ function RemunerationCell({
   );
 }
 
+/** Miniatura da foto com um marcador neutro quando não há imagem. */
+function EmployeePhotoCell({ employee }: { employee: EmployeeListRow }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  return (
+    <TableCell>
+      {employee.photo_url && failedUrl !== employee.photo_url ? (
+        <EmployeePhotoViewer
+          src={employee.photo_url}
+          alt={`Foto de ${employee.name}`}
+          triggerClassName="h-10 w-10 cursor-zoom-in"
+        >
+          {/* URL assinada de curta duração servida pelo bucket privado. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={employee.photo_url}
+            alt=""
+            className="h-10 w-10 rounded-full border object-cover"
+            loading="lazy"
+            onError={() => setFailedUrl(employee.photo_url ?? null)}
+          />
+        </EmployeePhotoViewer>
+      ) : (
+        <span
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-muted text-muted-foreground"
+          title="Sem foto cadastrada"
+          aria-hidden="true"
+        >
+          <UserRound className="h-5 w-5" />
+        </span>
+      )}
+    </TableCell>
+  );
+}
+
 function hasActiveFilters(filters: EmployeeListFilters): boolean {
   return (
     filters.registration !== "" ||
@@ -235,7 +270,7 @@ export function EmployeesList({
 
   const columnCount =
     7 +
-    (restricted ? 2 : 9) +
+    (restricted ? 2 : 11) +
     (canEdit || (!restricted && canManageDismissalPlan) ? 1 : 0) +
     (!restricted && canViewRemuneration ? 1 : 0);
 
@@ -350,9 +385,11 @@ export function EmployeesList({
               <TableHead aria-sort={ariaSort(sort, "registration")}>
                 <HeaderLabel sort={sortHeader("registration", "Matrícula")} filter={textFilter("registration", "Matrícula", "matrícula")} />
               </TableHead>
+              {!restricted ? <TableHead className="w-14">Foto</TableHead> : null}
               <TableHead className="min-w-72" aria-sort={ariaSort(sort, "name")}>
                 <HeaderLabel sort={sortHeader("name", "Nome")} filter={textFilter("name", "Nome", "nome")} />
               </TableHead>
+              {!restricted ? <TableHead className="whitespace-nowrap">Telefone</TableHead> : null}
               {!restricted ? (
                 <TableHead aria-sort={ariaSort(sort, "registered_function")}>
                   <HeaderLabel
@@ -483,12 +520,16 @@ export function EmployeesList({
               return (
                 <TableRow key={employee.id}>
                   <TableCell className="font-medium">{employee.registration}</TableCell>
+                  {!restricted ? <EmployeePhotoCell employee={employee} /> : null}
                   <TableCell className="min-w-72 whitespace-nowrap">
                     <div className="flex flex-col gap-1">
                       <span>{employee.name}</span>
                       {!restricted ? <ExperienceBadge employee={employee} today={today} /> : null}
                     </div>
                   </TableCell>
+                  {!restricted ? (
+                    <TableCell className="whitespace-nowrap">{employee.phone ?? "—"}</TableCell>
+                  ) : null}
                   {!restricted ? <TableCell>{employee.registered_function ?? "—"}</TableCell> : null}
                   {!restricted ? <TableCell>{`${employee.company_code} - SRS`}</TableCell> : null}
                   {!restricted ? (

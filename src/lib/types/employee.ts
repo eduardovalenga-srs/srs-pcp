@@ -19,7 +19,13 @@ export type EmployeeCompany = {
 /** Campos de funcionário necessários às árvores e seletores de alocação. */
 export type EmployeeAllocationRow = Pick<
   EmployeeRow,
-  "id" | "registration" | "name" | "dismissal_date" | "status" | "allocation_position_id"
+  | "id"
+  | "registration"
+  | "name"
+  | "dismissal_date"
+  | "status"
+  | "allocation_position_id"
+  | "photo_path"
 >;
 
 export const EMPLOYEE_COMPANIES: EmployeeCompany[] = [

@@ -9,6 +9,13 @@ export const saveEmployeeSchema = z.object({
   // A matrícula não vem mais do formulário: cadastros manuais recebem uma
   // matrícula gerada no servidor e a importação mantém a numeração da folha.
   name: z.string().trim().min(1, "Informe o nome").max(180),
+  // O telefone é opcional e preserva o formato digitado (DDD, +55, etc.).
+  phone: z
+    .string()
+    .trim()
+    .max(40, "O telefone deve ter no máximo 40 caracteres.")
+    .nullable()
+    .optional(),
   billingModel: z.enum(EMPLOYEE_BILLING_MODELS).default("HORA"),
   admissionDate: z.string().date().nullable().optional(),
   dismissalDate: z.string().date().nullable().optional(),

@@ -3,6 +3,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("@/lib/actions/employees.actions", () => ({
+  saveEmployeeAction: vi.fn(),
   setEmployeeDismissalPlanAction: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
@@ -14,6 +15,7 @@ import {
   filterEmployees,
   type EmployeeListFilters,
 } from "@/components/rh/EmployeesList";
+import { EmployeeForm } from "@/components/rh/EmployeeForm";
 import { employeesSheet } from "@/lib/export/columns";
 import {
   DEFAULT_EMPLOYEE_FILTERS,
@@ -52,6 +54,8 @@ function employee(overrides: Partial<EmployeeRow> = {}): EmployeeRow {
     company_name: "SRS DESENVOLVIMENTO LTDA",
     registration: "2",
     name: "ADRIANO CARDOSO DE OLIVEIRA",
+    phone: null,
+    photo_path: null,
     billing_model: "HORA",
     admission_date: "2023-04-13",
     dismissal_date: null,
@@ -174,6 +178,7 @@ describe("employeesSheet", () => {
     expect(sheet.headers).toEqual([
       "Matrícula",
       "Nome",
+      "Telefone",
       "Empresa",
       "Modelo de cobrança",
       "Admissão",
@@ -190,18 +195,19 @@ describe("employeesSheet", () => {
       "Líder",
       "Encarregado",
     ]);
-    expect(sheet.rows[0]?.[3]).toBe("Hora");
-    expect(sheet.rows[1]?.[3]).toBe("KG");
-    expect(sheet.rows[0]?.[6]).toBe("Fora da experiência");
-    expect(sheet.rows[0]?.[7]).toBe("—");
-    expect(sheet.rows[0]?.[8]).toBe("Ativo");
-    expect(sheet.rows[0]?.[9]).toBe("GERAL/BRAFER");
-    expect(sheet.rows[0]?.[10]).toBe("AUXILIAR DE PRODUÇÃO I");
-    expect(sheet.rows[0]?.[11]).toBe("CLIENTE A");
-    expect(sheet.rows[0]?.[12]).toBe("UNIDADE A");
-    expect(sheet.rows[0]?.[4]).toBeInstanceOf(Date);
-    expect(sheet.rows[0]?.[5]).toBe("—");
-    expect(sheet.dateColumns).toEqual([4, 5, 7]);
+    expect(sheet.rows[0]?.[3]).toBe("SRS DESENVOLVIMENTO LTDA");
+    expect(sheet.rows[0]?.[4]).toBe("Hora");
+    expect(sheet.rows[1]?.[4]).toBe("KG");
+    expect(sheet.rows[0]?.[7]).toBe("Fora da experiência");
+    expect(sheet.rows[0]?.[8]).toBe("—");
+    expect(sheet.rows[0]?.[9]).toBe("Ativo");
+    expect(sheet.rows[0]?.[10]).toBe("GERAL/BRAFER");
+    expect(sheet.rows[0]?.[11]).toBe("AUXILIAR DE PRODUÇÃO I");
+    expect(sheet.rows[0]?.[12]).toBe("CLIENTE A");
+    expect(sheet.rows[0]?.[13]).toBe("UNIDADE A");
+    expect(sheet.rows[0]?.[5]).toBeInstanceOf(Date);
+    expect(sheet.rows[0]?.[6]).toBe("—");
+    expect(sheet.dateColumns).toEqual([5, 6, 8]);
   });
 
   it("exporta a fase de experiência e a recomendação somente para marcados", () => {
@@ -222,9 +228,9 @@ describe("employeesSheet", () => {
       },
     });
 
-    expect(sheet.rows[0]?.[6]).toBe("45 dias · faltam 9 dia(s)");
-    expect(sheet.rows[0]?.[7]).toBeInstanceOf(Date);
-    expect((sheet.rows[0]?.[7] as Date).getDate()).toBe(18);
+    expect(sheet.rows[0]?.[7]).toBe("45 dias · faltam 9 dia(s)");
+    expect(sheet.rows[0]?.[8]).toBeInstanceOf(Date);
+    expect((sheet.rows[0]?.[8] as Date).getDate()).toBe(18);
   });
 });
 
@@ -244,12 +250,46 @@ describe("EmployeesList", () => {
     expect(markup).toContain("Função Cadastrada");
     expect(markup).toContain("752 - SRS");
     expect(markup).toContain("min-w-72 whitespace-nowrap");
+    expect(markup.indexOf("Matrícula")).toBeLessThan(markup.indexOf("Foto"));
+    expect(markup.indexOf("Foto")).toBeLessThan(markup.indexOf("Nome"));
+    expect(markup.indexOf("Nome")).toBeLessThan(markup.indexOf("Telefone"));
+    expect(markup.indexOf("Telefone")).toBeLessThan(markup.indexOf("Função Cadastrada"));
     expect(markup.indexOf("Nome")).toBeLessThan(markup.indexOf("Função Cadastrada"));
     expect(markup.indexOf("Função Cadastrada")).toBeLessThan(markup.indexOf("Empresa"));
     expect(markup.indexOf("Empresa")).toBeLessThan(markup.indexOf("Cob."));
     expect(markup).toContain("Hora");
+    expect(markup).toContain("Sem foto cadastrada");
     expect(markup).toContain("Ordenar por Matrícula");
     expect(markup).toContain('aria-sort="ascending"');
+  });
+
+  it("mostra a miniatura e o telefone quando cadastrados", () => {
+    const withPhoto = {
+      ...employee({
+      id: "employee-photo",
+      phone: "(11) 99999-0000",
+      }),
+      photo_url: "https://example.com/foto-assinada.jpg",
+    };
+    const markup = html(createElement(EmployeesList, { employees: [withPhoto] }));
+
+    expect(markup).toContain("(11) 99999-0000");
+    expect(markup).toContain('aria-label="Ampliar Foto de ADRIANO CARDOSO DE OLIVEIRA"');
+    expect(markup).toContain("https://example.com/foto-assinada.jpg");
+    expect(markup).not.toContain("Sem foto cadastrada");
+  });
+
+  it("mostra a foto maior nos detalhes e permite ampliá-la", () => {
+    const markup = html(
+      createElement(EmployeeForm, {
+        employee: employee({ photo_path: "employee-1/photo.jpg" }),
+        photoUrl: "https://example.com/foto-assinada.jpg",
+      }),
+    );
+
+    expect(markup).toContain("h-40 w-40");
+    expect(markup).toContain('aria-label="Ampliar Foto de ADRIANO CARDOSO DE OLIVEIRA"');
+    expect(markup).toContain("https://example.com/foto-assinada.jpg");
   });
 
   it("não envia o modelo de cobrança na visão externa restrita", () => {
@@ -262,6 +302,8 @@ describe("EmployeesList", () => {
     expect(markup).not.toContain("Cob.");
     expect(markup).not.toContain(">Hora<");
     expect(markup).not.toContain(">KG<");
+    expect(markup).not.toContain("Telefone");
+    expect(markup).not.toContain(">Foto<");
     expect(markup).toContain("Líder");
     expect(markup).toContain("Encarregado");
     expect(markup).toContain("JOÃO LÍDER");
