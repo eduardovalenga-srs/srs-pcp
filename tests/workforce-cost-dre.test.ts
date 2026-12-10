@@ -399,6 +399,119 @@ describe("Projeção DRE", () => {
       employeeCount: 1,
       missingSalaryCount: 0,
       payroll: 750,
+      charges: null,
+      chargesIncomplete: true,
+      provisions: null,
+      provisionsIncomplete: true,
+      benefits: null,
+      benefitsIncomplete: true,
+      total: 750,
+      totalIncomplete: true,
+    });
+  });
+
+  it("aplica aos não alocados as tabelas vigentes de Brafer / Expedição", () => {
+    const result = buildWorkforceCostDre({
+      works: [work("brafer", "Brafer - Araucária")],
+      subworks: [subwork("expedition", "brafer", "Expedição")],
+      employees: [
+        { id: "with-salary", name: "Com remuneração", workforce_assignment: null },
+        { id: "without-salary", name: "Sem remuneração", workforce_assignment: null },
+      ],
+      remunerations: [
+        {
+          employee_id: "with-salary",
+          amount: 1000,
+          basis: "MENSAL",
+          effective_date: "2026-01-01",
+        },
+      ],
+      taxTables: [
+        {
+          id: "charge-table",
+          table_kind: "ENCARGOS",
+          name: "Encargos Brafer",
+          description: null,
+          active: true,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          created_by: null,
+          updated_by: null,
+        },
+        {
+          id: "provision-table",
+          table_kind: "PROVISOES",
+          name: "Provisões Brafer",
+          description: null,
+          active: true,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          created_by: null,
+          updated_by: null,
+        },
+      ],
+      taxTableItems: [
+        taxItem("charge-item", "ENCARGOS", 10, "2026-01-01", {
+          tax_table_id: "charge-table",
+        }),
+        taxItem("provision-item", "PROVISOES", 5, "2026-01-01", {
+          tax_table_id: "provision-table",
+        }),
+        taxItem("fixed-provision", "FIXO", 20, "2026-01-01", {
+          tax_table_id: "provision-table",
+          value_type: "FIXO",
+        }),
+      ],
+      taxAssignments: [
+        {
+          id: "charge-assignment",
+          client_id: "brafer",
+          location_id: "expedition",
+          tax_table_id: "charge-table",
+          valid_from: "2026-01-01",
+          valid_to: null,
+          updated_at: "2026-01-01T00:00:00Z",
+          updated_by: null,
+        },
+        {
+          id: "provision-assignment",
+          client_id: "brafer",
+          location_id: "expedition",
+          tax_table_id: "provision-table",
+          valid_from: "2026-01-01",
+          valid_to: null,
+          updated_at: "2026-01-01T00:00:00Z",
+          updated_by: null,
+        },
+      ],
+      benefitTables: [benefitTable],
+      benefitAssignments: [
+        {
+          id: "benefit-assignment",
+          client_id: "brafer",
+          location_id: "expedition",
+          benefit_table_id: "benefit-table",
+          valid_from: "2026-01-01",
+          valid_to: null,
+          updated_at: "2026-01-01T00:00:00Z",
+          updated_by: null,
+        },
+      ],
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.unallocatedTotals).toMatchObject({
+      employeeCount: 2,
+      missingSalaryCount: 1,
+      payroll: 1000,
+      charges: 100,
+      chargesIncomplete: true,
+      provisions: 90,
+      provisionsIncomplete: true,
+      benefits: 250,
+      benefitsIncomplete: false,
+      total: 1440,
+      totalIncomplete: true,
     });
   });
 

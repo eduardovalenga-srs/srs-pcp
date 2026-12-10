@@ -206,8 +206,8 @@ export default async function WorkforceCostDrePage({
         ) : null}
         {showUnallocated && result.unallocatedEmployees.length > 0 ? (
           <Notice>
-            No subtotal de funcionários não alocados, o Total considera somente as remunerações
-            vigentes; encargos, provisões e benefícios não são apurados sem uma sub-obra.
+            Funcionários não alocados usam as tabelas vigentes de encargos, provisões e benefícios
+            da sub-obra Expedição da obra Brafer. O EPI não é estimado sem cargo/alocação.
           </Notice>
         ) : null}
         {filteredTotals.epiIncomplete ? (
@@ -436,6 +436,14 @@ function UnallocatedSubtotalRow({
     employeeCount: number;
     missingSalaryCount: number;
     payroll: number;
+    charges: number | null;
+    chargesIncomplete: boolean;
+    provisions: number | null;
+    provisionsIncomplete: boolean;
+    benefits: number | null;
+    benefitsIncomplete: boolean;
+    total: number;
+    totalIncomplete: boolean;
   };
 }) {
   return (
@@ -446,11 +454,23 @@ function UnallocatedSubtotalRow({
       <td className="px-3 py-2 text-right">
         {formatPartialMoney(totals.payroll, totals.missingSalaryCount > 0)}
       </td>
+      <td className="px-3 py-2 text-right">
+        {totals.charges === null ? "—" : formatPartialMoney(totals.charges, totals.chargesIncomplete)}
+      </td>
+      <td className="px-3 py-2 text-right">
+        {totals.provisions === null
+          ? "—"
+          : formatPartialMoney(totals.provisions, totals.provisionsIncomplete)}
+      </td>
+      <td className="px-3 py-2 text-right">
+        {totals.benefits === null
+          ? "—"
+          : formatPartialMoney(totals.benefits, totals.benefitsIncomplete)}
+      </td>
       <td className="px-3 py-2 text-right">—</td>
-      <td className="px-3 py-2 text-right">—</td>
-      <td className="px-3 py-2 text-right">—</td>
-      <td className="px-3 py-2 text-right">—</td>
-      <td className="px-3 py-2 text-right">{formatPartialMoney(totals.payroll, true)}</td>
+      <td className="px-3 py-2 text-right">
+        {formatPartialMoney(totals.total, totals.totalIncomplete)}
+      </td>
       <td className="px-3 py-2 text-right">—</td>
       <td className="px-3 py-2 text-right">—</td>
       <td className="px-3 py-2 text-right">—</td>

@@ -109,6 +109,14 @@ export type WorkforceCostDreResult = {
     employeeCount: number;
     missingSalaryCount: number;
     payroll: number;
+    charges: number | null;
+    chargesIncomplete: boolean;
+    provisions: number | null;
+    provisionsIncomplete: boolean;
+    benefits: number | null;
+    benefitsIncomplete: boolean;
+    total: number;
+    totalIncomplete: boolean;
   };
   referenceDate: string;
 };
@@ -299,6 +307,13 @@ function calculateLocationBenefits(input: {
   return { tableName: table.name, perEmployee: sumBenefitTableValues(table) };
 }
 
+function normalizeLocationName(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase("pt-BR");
+}
+
 function balanceEmployeeCostComponent(
   employees: WorkforceCostDreEmployee[],
   component: "charges" | "provisions" | "benefits" | "epi",
@@ -341,6 +356,28 @@ export function buildWorkforceCostDre(input: {
       const client = worksById.get(location.work_id);
       return client?.active ? [{ location, client }] : [];
     });
+  const unallocatedCostLocation = locations.find(
+    ({ location, client }) =>
+      normalizeLocationName(client.name).includes("brafer") &&
+      normalizeLocationName(location.name).includes("expedicao"),
+  );
+  const unallocatedTax = unallocatedCostLocation
+    ? calculateLocationChargeAndProvisionRates({
+        locationId: unallocatedCostLocation.location.id,
+        referenceDate: input.referenceDate,
+        tables: input.taxTables,
+        items: input.taxTableItems,
+        assignments: input.taxAssignments,
+      })
+    : null;
+  const unallocatedBenefitsConfig = unallocatedCostLocation
+    ? calculateLocationBenefits({
+        locationId: unallocatedCostLocation.location.id,
+        referenceDate: input.referenceDate,
+        tables: input.benefitTables,
+        assignments: input.benefitAssignments,
+      })
+    : null;
   const activeLocationIds = new Set(locations.map(({ location }) => location.id));
   const remunerationByEmployee = new Map(
     input.remunerations.map((remuneration) => [remuneration.employee_id, remuneration]),
@@ -360,40 +397,87 @@ export function buildWorkforceCostDre(input: {
     if (!assignment || !activeLocationIds.has(assignment.locationId)) {
       employeesWithoutActiveLocation += 1;
       const remuneration = remunerationByEmployee.get(employee.id);
+      const salary = remuneration
+        ? monthlyRemuneration({
+            amount: remuneration.amount,
+            basis: remuneration.basis,
+            effectiveDate: remuneration.effective_date,
+            referenceDate: input.referenceDate,
+          })
+        : null;
+      const charges =
+        unallocatedTax?.chargeRatePercent === null || !unallocatedTax
+          ? null
+          : roundMoney(((salary ?? 0) * unallocatedTax.chargeRatePercent) / 100);
+      const provisions =
+        unallocatedTax?.provisionRatePercent === null ||
+        unallocatedTax?.provisionFixedPerEmployee === null ||
+        !unallocatedTax
+          ? null
+          : roundMoney(
+              ((salary ?? 0) * unallocatedTax.provisionRatePercent) / 100 +
+                unallocatedTax.provisionFixedPerEmployee,
+            );
+      const benefits = unallocatedBenefitsConfig?.perEmployee ?? null;
       unallocatedEmployees.push({
         id: employee.id,
         name: employee.name,
         registeredFunction: employee.registered_function ?? null,
-        salary: remuneration
-          ? monthlyRemuneration({
-              amount: remuneration.amount,
-              basis: remuneration.basis,
-              effectiveDate: remuneration.effective_date,
-              referenceDate: input.referenceDate,
-            })
-          : null,
+        salary,
         sourceAmount: remuneration ? toNumber(remuneration.amount) : null,
         basis: remuneration?.basis ?? null,
-        charges: null,
-        provisions: null,
-        benefits: null,
+        charges,
+        provisions,
+        benefits,
         epi: 0,
         epiIncomplete: false,
-        total: remuneration
-          ? (monthlyRemuneration({
-              amount: remuneration.amount,
-              basis: remuneration.basis,
-              effectiveDate: remuneration.effective_date,
-              referenceDate: input.referenceDate,
-            }) ?? 0)
-          : 0,
-        totalIncomplete: true,
+        total: roundMoney(
+          (salary ?? 0) + (charges ?? 0) + (provisions ?? 0) + (benefits ?? 0),
+        ),
+        totalIncomplete:
+          salary === null ||
+          charges === null ||
+          provisions === null ||
+          (unallocatedTax?.provisionRatePercent !== null &&
+            unallocatedTax?.chargeRatePercent === null) ||
+          benefits === null,
       });
       continue;
     }
     const assigned = employeesByLocation.get(assignment.locationId) ?? [];
     assigned.push(employee);
     employeesByLocation.set(assignment.locationId, assigned);
+  }
+
+  const unallocatedPayroll = roundMoney(
+    unallocatedEmployees.reduce((sum, employee) => sum + (employee.salary ?? 0), 0),
+  );
+  const unallocatedCharges =
+    unallocatedTax?.chargeRatePercent == null
+      ? null
+      : roundMoney((unallocatedPayroll * unallocatedTax.chargeRatePercent) / 100);
+  const unallocatedProvisions =
+    unallocatedTax?.provisionRatePercent == null ||
+    unallocatedTax.provisionFixedPerEmployee == null
+      ? null
+      : roundMoney(
+          (unallocatedPayroll * unallocatedTax.provisionRatePercent) / 100 +
+            unallocatedTax.provisionFixedPerEmployee * unallocatedEmployees.length,
+        );
+  const unallocatedBenefits =
+    unallocatedBenefitsConfig?.perEmployee == null
+      ? null
+      : roundMoney(unallocatedBenefitsConfig.perEmployee * unallocatedEmployees.length);
+  balanceEmployeeCostComponent(unallocatedEmployees, "charges", unallocatedCharges);
+  balanceEmployeeCostComponent(unallocatedEmployees, "provisions", unallocatedProvisions);
+  balanceEmployeeCostComponent(unallocatedEmployees, "benefits", unallocatedBenefits);
+  for (const employee of unallocatedEmployees) {
+    employee.total = roundMoney(
+      (employee.salary ?? 0) +
+        (employee.charges ?? 0) +
+        (employee.provisions ?? 0) +
+        (employee.benefits ?? 0),
+    );
   }
 
   const rows = locations
@@ -571,9 +655,25 @@ export function buildWorkforceCostDre(input: {
   const unallocatedTotals = {
     employeeCount: unallocatedEmployees.length,
     missingSalaryCount: unallocatedEmployees.filter((employee) => employee.salary === null).length,
-    payroll: roundMoney(
-      unallocatedEmployees.reduce((sum, employee) => sum + (employee.salary ?? 0), 0),
-    ),
+    payroll: unallocatedPayroll,
+    charges: unallocatedCharges,
+    chargesIncomplete:
+      unallocatedEmployees.length > 0 &&
+      (unallocatedTax?.chargeRatePercent == null ||
+        unallocatedEmployees.some((employee) => employee.salary === null)),
+    provisions: unallocatedProvisions,
+    provisionsIncomplete:
+      unallocatedEmployees.length > 0 &&
+      (unallocatedTax?.provisionRatePercent == null ||
+        unallocatedTax.provisionFixedPerEmployee == null ||
+        (unallocatedTax.provisionRatePercent !== null &&
+          unallocatedTax.chargeRatePercent === null) ||
+        unallocatedEmployees.some((employee) => employee.salary === null)),
+    benefits: unallocatedBenefits,
+    benefitsIncomplete:
+      unallocatedEmployees.length > 0 && unallocatedBenefitsConfig?.perEmployee == null,
+    total: roundMoney(unallocatedEmployees.reduce((sum, employee) => sum + employee.total, 0)),
+    totalIncomplete: unallocatedEmployees.some((employee) => employee.totalIncomplete),
   };
   const totals: WorkforceCostDreTotals = {
     employeeCount: rows.reduce((sum, row) => sum + row.employeeCount, 0),
