@@ -209,6 +209,13 @@ export const NAV_ENTRIES: NavEntry[] = [
         permission: "gerencial.dre_costs.view",
       },
       {
+        type: "item",
+        href: "/gerencial/custo-fun-sal-base",
+        label: "Custo Fun Sal Base",
+        icon: CircleDollarSign,
+        permission: "gerencial.dre_costs.view",
+      },
+      {
         type: "group",
         id: "cadastros",
         label: "Cadastros",

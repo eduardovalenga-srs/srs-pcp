@@ -9,6 +9,7 @@ import { getWorkforceCostDreData } from "@/lib/repositories/workforce-cost.repos
 import { createClient } from "@/lib/supabase/server";
 import {
   buildWorkforceCostDre,
+  filterWorkforceCostDreRows,
   type WorkforceCostDreRow,
   type WorkforceCostDreTotals,
 } from "@/lib/workforce-cost-dre";
@@ -16,7 +17,11 @@ import { formatCurrency } from "@/lib/workforce-costs";
 
 export const metadata = { title: "Projeção DRE" };
 
-export default async function WorkforceCostDrePage() {
+export default async function WorkforceCostDrePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ workId?: string | string[]; subworkId?: string | string[] }>;
+}) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
   if (!hasPermission(user.access, "gerencial.dre_costs.view")) {
@@ -29,10 +34,18 @@ export default async function WorkforceCostDrePage() {
   }
 
   let result: ReturnType<typeof buildWorkforceCostDre> | null = null;
+  let workOptions: { id: string; name: string }[] = [];
+  let subworkOptions: { id: string; work_id: string; name: string }[] = [];
   let loadError: unknown = null;
   try {
     const client = await createClient();
     const data = await getWorkforceCostDreData(client);
+    workOptions = data.works
+      .filter((work) => work.active)
+      .map(({ id, name }) => ({ id, name }));
+    subworkOptions = data.subworks
+      .filter((subwork) => subwork.active)
+      .map(({ id, work_id, name }) => ({ id, work_id, name }));
     result = buildWorkforceCostDre({
       ...data,
       referenceDate: new Date().toISOString().slice(0, 10),
@@ -53,15 +66,35 @@ export default async function WorkforceCostDrePage() {
     );
   }
 
-  const groups = [...new Set(result.rows.map((row) => row.clientId))].map((clientId) => {
-    const rows = result.rows.filter((row) => row.clientId === clientId);
+  const params = await searchParams;
+  const requestedWorkId = typeof params.workId === "string" ? params.workId : "";
+  const selectedWorkId = workOptions.some((work) => work.id === requestedWorkId)
+    ? requestedWorkId
+    : "";
+  const requestedSubworkId = typeof params.subworkId === "string" ? params.subworkId : "";
+  const selectedSubworkId =
+    selectedWorkId &&
+    subworkOptions.some(
+      (subwork) => subwork.id === requestedSubworkId && subwork.work_id === selectedWorkId,
+    )
+      ? requestedSubworkId
+      : "";
+  const filteredRows = filterWorkforceCostDreRows(result.rows, {
+    workId: selectedWorkId,
+    subworkId: selectedSubworkId,
+  });
+  const filteredTotals = summarizeRows(filteredRows);
+  const showUnallocated = !selectedWorkId && !selectedSubworkId;
+  const groups = [...new Set(filteredRows.map((row) => row.clientId))].map((clientId) => {
+    const rows = filteredRows.filter((row) => row.clientId === clientId);
     return {
       clientName: rows[0]?.clientName ?? "Obra",
       rows,
       totals: summarizeRows(rows),
     };
   });
-  const hasDreContent = groups.length > 0 || result.unallocatedEmployees.length > 0;
+  const hasDreContent =
+    groups.length > 0 || (showUnallocated && result.unallocatedEmployees.length > 0);
   return (
     <>
       <Header
@@ -70,56 +103,114 @@ export default async function WorkforceCostDrePage() {
       />
 
       <section className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          <SummaryCard label="Funcionários alocados" value={String(result.totals.employeeCount)} />
+        <form
+          method="get"
+          className="flex flex-wrap items-end gap-3 rounded-lg border bg-card p-4"
+        >
+          <label className="grid gap-1 text-sm">
+            <span className="font-medium">Obra</span>
+            <select
+              name="workId"
+              defaultValue={selectedWorkId}
+              className="h-10 min-w-56 rounded-md border bg-background px-3"
+            >
+              <option value="">Todas as obras</option>
+              {workOptions.map((work) => (
+                <option key={work.id} value={work.id}>
+                  {work.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">
+            <span className="font-medium">Sub-obra</span>
+            <select
+              name="subworkId"
+              defaultValue={selectedSubworkId}
+              disabled={!selectedWorkId}
+              className="h-10 min-w-56 rounded-md border bg-background px-3 disabled:opacity-60"
+            >
+              <option value="">Todas as sub-obras</option>
+              {subworkOptions
+                .filter((subwork) => subwork.work_id === selectedWorkId)
+                .map((subwork) => (
+                  <option key={subwork.id} value={subwork.id}>
+                    {subwork.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button
+            type="submit"
+            className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+          >
+            Filtrar
+          </button>
+          {selectedWorkId || selectedSubworkId ? (
+            <a
+              href="/gerencial/dre-custos"
+              className="h-10 content-center px-2 text-sm text-muted-foreground underline"
+            >
+              Limpar filtros
+            </a>
+          ) : null}
+        </form>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
+          <SummaryCard label="Funcionários alocados" value={String(filteredTotals.employeeCount)} />
           <SummaryCard
             label="R$ folha"
-            value={formatCurrency(result.totals.payroll)}
-            warning={result.totals.missingSalaryCount > 0}
+            value={formatCurrency(filteredTotals.payroll)}
+            warning={filteredTotals.missingSalaryCount > 0}
           />
           <SummaryCard
             label="Encargos"
-            value={formatCurrency(result.totals.charges)}
-            warning={result.totals.chargesIncomplete || result.totals.missingSalaryCount > 0}
+            value={formatCurrency(filteredTotals.charges)}
+            warning={filteredTotals.chargesIncomplete || filteredTotals.missingSalaryCount > 0}
           />
           <SummaryCard
             label="Provisões"
-            value={formatCurrency(result.totals.provisions)}
-            warning={result.totals.provisionsIncomplete || result.totals.missingSalaryCount > 0}
+            value={formatCurrency(filteredTotals.provisions)}
+            warning={filteredTotals.provisionsIncomplete || filteredTotals.missingSalaryCount > 0}
           />
           <SummaryCard
             label="Benefícios"
-            value={formatCurrency(result.totals.benefits)}
-            warning={result.totals.benefitsIncomplete}
+            value={formatCurrency(filteredTotals.benefits)}
+            warning={filteredTotals.benefitsIncomplete}
           />
           <SummaryCard
             label="EPIs"
-            value={formatCurrency(result.totals.epi)}
-            warning={result.totals.epiIncomplete}
+            value={formatCurrency(filteredTotals.epi)}
+            warning={filteredTotals.epiIncomplete}
+          />
+          <SummaryCard
+            label="Total geral"
+            value={formatCurrency(filteredTotals.total)}
+            warning={filteredTotals.totalIncomplete}
           />
         </div>
 
-        {result.totals.missingSalaryCount > 0 ? (
+        {filteredTotals.missingSalaryCount > 0 ? (
           <Notice>
-            {result.totals.missingSalaryCount} funcionário(s) alocado(s) sem remuneração vigente.
+            {filteredTotals.missingSalaryCount} funcionário(s) alocado(s) sem remuneração vigente.
             Os valores de folha, encargos e provisões são parciais.
           </Notice>
         ) : null}
-        {result.totals.chargesIncomplete ||
-        result.totals.provisionsIncomplete ||
-        result.totals.benefitsIncomplete ? (
+        {filteredTotals.chargesIncomplete ||
+        filteredTotals.provisionsIncomplete ||
+        filteredTotals.benefitsIncomplete ? (
           <Notice>
             Há sub-obra(s) sem tabela vigente de encargos, provisões ou benefícios. Os totais
             exibem apenas os valores calculáveis.
           </Notice>
         ) : null}
-        {result.unallocatedEmployees.length > 0 ? (
+        {showUnallocated && result.unallocatedEmployees.length > 0 ? (
           <Notice>
             No subtotal de funcionários não alocados, o Total considera somente as remunerações
             vigentes; encargos, provisões e benefícios não são apurados sem uma sub-obra.
           </Notice>
         ) : null}
-        {result.totals.epiIncomplete ? (
+        {filteredTotals.epiIncomplete ? (
           <Notice>
             Há EPIs vinculados a cargos sem valor estimado. Eles foram excluídos do total até que o
             preço seja preenchido no cadastro. A estimativa mensal usa o valor por troca e a
@@ -154,7 +245,7 @@ export default async function WorkforceCostDrePage() {
               <tbody>
                 <tr>
                   <td colSpan={12} className="px-3 py-8 text-center text-muted-foreground">
-                    Nenhuma sub-obra ativa vinculada a uma obra ativa.
+                    Nenhuma sub-obra ativa encontrada para os filtros selecionados.
                   </td>
                 </tr>
               </tbody>
@@ -175,13 +266,13 @@ export default async function WorkforceCostDrePage() {
             )}
             {hasDreContent ? (
               <tfoot className="border-t bg-muted/40 font-semibold">
-                {result.unallocatedEmployees.length > 0 ? (
+                {showUnallocated && result.unallocatedEmployees.length > 0 ? (
                   <UnallocatedSubtotalRow totals={result.unallocatedTotals} />
                 ) : null}
                 <SubtotalRow
                   label="TOTAL GERAL"
-                  rows={result.rows}
-                  totals={result.totals}
+                  rows={filteredRows}
+                  totals={filteredTotals}
                 />
               </tfoot>
             ) : null}

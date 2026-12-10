@@ -334,6 +334,8 @@ async function loadIndependentWorkforceCostData(client: SupabaseServer) {
   })) as WorkforceCostSettingsRow[];
   return {
     nodes: virtualAllocationNodes(works, subworks),
+    works,
+    subworks,
     roles: roles.map(allocationRoleAsRecruitmentRole),
     items: costItems.map(allocationCostItemAsLegacyItem),
     settings: mappedSettings,
@@ -667,31 +669,25 @@ export async function getWorkforceCostDreData(
   client: SupabaseServer,
 ): Promise<WorkforceCostDreData> {
   const [
-    nodes,
     employeeResult,
     remunerations,
     taxTableResult,
     taxTableItemResult,
-    taxAssignmentResult,
     benefitTableResult,
-    benefitAssignmentResult,
     workforceAssignments,
     independentCostData,
     epiResult,
     roleEpiResult,
   ] = await Promise.all([
-    getEmployeeAllocationNodes(client),
     client
       .from("employees")
-      .select("id, name, allocation_position_id")
+      .select("id, name, registered_function")
       .eq("status", "ATIVO")
       .order("name", { ascending: true }),
     getEmployeeRemunerations(client),
     client.from("workforce_tax_tables").select(TAX_TABLE_COLUMNS),
     client.from("workforce_tax_table_items").select(TAX_TABLE_ITEM_COLUMNS),
-    client.from("workforce_tax_table_assignments").select(TAX_ASSIGNMENT_COLUMNS),
     client.from("workforce_benefit_tables").select(BENEFIT_TABLE_COLUMNS),
-    client.from("workforce_benefit_table_assignments").select(BENEFIT_ASSIGNMENT_COLUMNS),
     getActiveWorkforceAllocationAssignments(client),
     loadIndependentWorkforceCostData(client),
     client
@@ -705,32 +701,25 @@ export async function getWorkforceCostDreData(
   assertOk(employeeResult.error, "Não foi possível carregar os funcionários alocados");
   assertOk(taxTableResult.error, "Não foi possível carregar as tabelas tributárias");
   assertOk(taxTableItemResult.error, "Não foi possível carregar os itens tributários");
-  assertOk(taxAssignmentResult.error, "Não foi possível carregar os vínculos tributários");
   assertOk(benefitTableResult.error, "Não foi possível carregar as tabelas de benefícios");
-  assertOk(benefitAssignmentResult.error, "Não foi possível carregar os vínculos de benefícios");
   assertOk(epiResult.error, "Não foi possível carregar o catálogo de EPIs");
   assertOk(roleEpiResult.error, "Não foi possível carregar os vínculos de EPIs dos cargos");
   const assignmentsByEmployee = workforceAssignmentsByEmployee(workforceAssignments);
   return {
-    nodes: [...nodes, ...independentCostData.nodes],
+    works: independentCostData.works,
+    subworks: independentCostData.subworks,
     employees: (employeeResult.data ?? []).map((employee) => ({
       id: employee.id,
       name: employee.name,
-      allocation_position_id: employee.allocation_position_id,
+      registered_function: employee.registered_function,
       workforce_assignment: assignmentsByEmployee.get(employee.id) ?? null,
     })),
     remunerations,
     taxTables: (taxTableResult.data ?? []) as unknown as WorkforceTaxTableRow[],
     taxTableItems: (taxTableItemResult.data ?? []) as unknown as WorkforceTaxTableItemRow[],
-    taxAssignments: [
-      ...((taxAssignmentResult.data ?? []) as unknown as WorkforceTaxTableAssignmentRow[]),
-      ...independentCostData.taxAssignments,
-    ],
+    taxAssignments: independentCostData.taxAssignments,
     benefitTables: (benefitTableResult.data ?? []) as unknown as WorkforceBenefitTableRow[],
-    benefitAssignments: [
-      ...((benefitAssignmentResult.data ?? []) as unknown as WorkforceBenefitTableAssignmentRow[]),
-      ...independentCostData.benefitAssignments,
-    ],
+    benefitAssignments: independentCostData.benefitAssignments,
     epis: (epiResult.data ?? []) as unknown as WorkforceEpiRow[],
     roleEpis: (roleEpiResult.data ?? []) as unknown as WorkforceRoleEpiRow[],
   };

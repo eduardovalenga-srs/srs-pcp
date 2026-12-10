@@ -92,11 +92,7 @@ export type WorkforceDreData = {
   hoursByClient: Record<string, number>;
 };
 
-/**
- * 140: visão resumida do vínculo na nova estrutura para os consumidores de
- * custo/DRE. A obra e a sub-obra continuam sendo nós da árvore anterior,
- * apenas referenciados (somente leitura).
- */
+/** Visão resumida do vínculo vigente na nova estrutura para consumidores de custo/DRE. */
 export type WorkforceDreAssignment = {
   clientId: string;
   locationId: string;
@@ -108,13 +104,13 @@ export type WorkforceDreAssignment = {
 
 /** Dados autorizados e usados na nova DRE baseada na remuneração importada. */
 export type WorkforceCostDreData = {
-  nodes: EmployeeAllocationNodeRow[];
+  works: WorkforceAllocationWorkRow[];
+  subworks: WorkforceAllocationSubworkRow[];
   employees: {
     id: string;
     name: string;
-    allocation_position_id: string | null;
-    /** 140: vínculo ativo na nova estrutura, quando houver. */
-    workforce_assignment?: WorkforceDreAssignment | null;
+    registered_function: string | null;
+    workforce_assignment: WorkforceDreAssignment | null;
   }[];
   remunerations: Pick<EmployeeRemunerationRow, "employee_id" | "amount" | "basis" | "effective_date">[];
   taxTables: WorkforceTaxTableRow[];

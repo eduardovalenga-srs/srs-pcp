@@ -127,6 +127,23 @@ describe("per-screen access", () => {
     ).toBe(true);
   });
 
+  it("expõe o custo individual por funcionário no submenu Gerencial", () => {
+    const group = NAV_ENTRIES.find((entry) => entry.type === "group" && entry.id === "gerencial");
+    const item =
+      group?.type === "group"
+        ? group.items.find(
+            (entry) =>
+              entry.type === "item" && entry.href === "/gerencial/custo-fun-sal-base",
+          )
+        : undefined;
+
+    expect(item).toMatchObject({
+      type: "item",
+      label: "Custo Fun Sal Base",
+      permission: "gerencial.dre_costs.view",
+    });
+  });
+
   it("não confunde o menu legado RH com acesso à lista de funcionários", () => {
     const employees = ACCESS_SCREENS.find((screen) => screen.id === "employees");
     expect(employees).toBeDefined();

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type {
-  EmployeeAllocationNodeRow,
+  WorkforceAllocationSubworkRow,
+  WorkforceAllocationWorkRow,
   WorkforceEpiRow,
   WorkforceRoleEpiRow,
   WorkforceBenefitTableRow,
@@ -9,27 +10,17 @@ import type {
 } from "@/lib/types/database";
 import {
   buildWorkforceCostDre,
+  calculateCostPerHour,
+  filterWorkforceCostDreRows,
   monthlyRemuneration,
 } from "@/lib/workforce-cost-dre";
 
 const REFERENCE_DATE = "2026-12-03";
 
-function node(
-  id: string,
-  node_type: EmployeeAllocationNodeRow["node_type"],
-  name: string,
-  parent_id: string | null,
-): EmployeeAllocationNodeRow {
+function work(id: string, name: string): WorkforceAllocationWorkRow {
   return {
     id,
-    company_code: "750",
-    company_name: "SRS",
-    parent_id,
-    node_type,
     name,
-    location_leader: null,
-    location_supervisor: null,
-    role_id: null,
     active: true,
     sort_order: 0,
     created_at: "2026-01-01T00:00:00Z",
@@ -37,6 +28,14 @@ function node(
     created_by: null,
     updated_by: null,
   };
+}
+
+function subwork(
+  id: string,
+  work_id: string,
+  name: string,
+): WorkforceAllocationSubworkRow {
+  return { ...work(id, name), work_id };
 }
 
 function taxItem(
@@ -87,18 +86,24 @@ const benefitTable: WorkforceBenefitTableRow = {
 };
 
 function fixture() {
-  const nodes = [
-    node("client", "CLIENT", "Obra A", null),
-    node("location", "LOCATION", "Sub-obra 1", "client"),
-    node("area", "AREA", "Área", "location"),
-    node("position-1", "POSITION", "Posição 1", "area"),
-    node("position-2", "POSITION", "Posição 2", "area"),
-  ];
   return buildWorkforceCostDre({
-    nodes,
+    works: [work("client", "Obra A")],
+    subworks: [subwork("location", "client", "Sub-obra 1")],
     employees: [
-      { id: "employee-1", name: "Ana", allocation_position_id: "position-1" },
-      { id: "employee-2", name: "Bruno", allocation_position_id: "position-2" },
+      {
+        id: "employee-1",
+        name: "Ana",
+        registered_function: "Soldador",
+        workforce_assignment: {
+          clientId: "client",
+          locationId: "location",
+        },
+      },
+      {
+        id: "employee-2",
+        name: "Bruno",
+        workforce_assignment: { clientId: "client", locationId: "location" },
+      },
     ],
     remunerations: [
       {
@@ -190,6 +195,61 @@ function fixture() {
 }
 
 describe("Projeção DRE", () => {
+  it("calcula o custo por hora com o divisor padrão ou informado", () => {
+    expect(calculateCostPerHour(3200, 160)).toBe(20);
+    expect(calculateCostPerHour(3200, 200)).toBe(16);
+    expect(calculateCostPerHour(100, 0)).toBeNull();
+  });
+
+  it("filtra linhas e subtotais por obra e sub-obra", () => {
+    const row = fixture().rows[0]!;
+    const otherWorkRow = {
+      ...row,
+      clientId: "other-work",
+      clientName: "Obra B",
+      locationId: "other-subwork",
+      locationName: "Sub-obra 2",
+    };
+
+    expect(filterWorkforceCostDreRows([row, otherWorkRow], { workId: "client" })).toEqual([row]);
+    expect(
+      filterWorkforceCostDreRows([row, otherWorkRow], {
+        workId: "client",
+        subworkId: "location",
+      }),
+    ).toEqual([row]);
+    expect(
+      filterWorkforceCostDreRows([row, otherWorkRow], { workId: "other-work" }),
+    ).toEqual([otherWorkRow]);
+  });
+
+  it("não associa funcionário a sub-obra de outra obra ou a obra inativa", () => {
+    const result = buildWorkforceCostDre({
+      works: [work("work-a", "Obra A"), { ...work("work-b", "Obra B"), active: false }],
+      subworks: [
+        subwork("subwork-a", "work-a", "Sub-obra A"),
+        subwork("subwork-b", "work-b", "Sub-obra B"),
+      ],
+      employees: [
+        {
+          id: "worker",
+          name: "Funcionário",
+          workforce_assignment: { clientId: "work-a", locationId: "subwork-b" },
+        },
+      ],
+      remunerations: [],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows.map((row) => row.locationId)).toEqual(["subwork-a"]);
+    expect(result.unallocatedEmployees.map((employee) => employee.id)).toEqual(["worker"]);
+  });
+
   it("usa o valor importado da remuneração e respeita sua vigência", () => {
     expect(
       monthlyRemuneration({
@@ -235,6 +295,29 @@ describe("Projeção DRE", () => {
       total: 3827.6,
       totalIncomplete: false,
     });
+    expect(row.employees).toMatchObject([
+      {
+        name: "Ana",
+        registeredFunction: "Soldador",
+        salary: 2500,
+        charges: 700,
+        provisions: 300,
+        benefits: 125,
+        epi: 0,
+        total: 3625,
+        totalIncomplete: false,
+      },
+      {
+        name: "Bruno",
+        salary: 20,
+        charges: 5.6,
+        provisions: 52,
+        benefits: 125,
+        epi: 0,
+        total: 202.6,
+        totalIncomplete: false,
+      },
+    ]);
     expect(result.totals).toMatchObject({
       employeeCount: 2,
       payroll: 2520,
@@ -250,14 +333,15 @@ describe("Projeção DRE", () => {
   it("marca valores sem tabela e despesas sem fonte como não apurados", () => {
     const result = buildWorkforceCostDre({
       ...{
-        nodes: [
-          node("client", "CLIENT", "Obra A", null),
-          node("location", "LOCATION", "Sub-obra 1", "client"),
-          node("position", "POSITION", "Posição", "location"),
-        ],
+        works: [work("client", "Obra A")],
+        subworks: [subwork("location", "client", "Sub-obra 1")],
         employees: [
-          { id: "without-salary", name: "Sem salário", allocation_position_id: "position" },
-          { id: "unallocated", name: "Sem alocação", allocation_position_id: null },
+          {
+            id: "without-salary",
+            name: "Sem salário",
+            workforce_assignment: { clientId: "client", locationId: "location" },
+          },
+          { id: "unallocated", name: "Sem alocação", workforce_assignment: null },
         ],
         remunerations: [
           {
@@ -298,9 +382,17 @@ describe("Projeção DRE", () => {
       {
         id: "unallocated",
         name: "Sem alocação",
+        registeredFunction: null,
         salary: 750,
         sourceAmount: 750,
         basis: "MENSAL",
+        charges: null,
+        provisions: null,
+        benefits: null,
+        epi: 0,
+        epiIncomplete: false,
+        total: 750,
+        totalIncomplete: true,
       },
     ]);
     expect(result.unallocatedTotals).toEqual({
@@ -351,15 +443,12 @@ describe("Projeção DRE", () => {
       },
     ];
     const result = buildWorkforceCostDre({
-      nodes: [
-        node("client", "CLIENT", "Obra A", null),
-        node("location", "LOCATION", "Sub-obra 1", "client"),
-      ],
+      works: [work("client", "Obra A")],
+      subworks: [subwork("location", "client", "Sub-obra 1")],
       employees: [
         {
           id: "worker",
           name: "Funcionário",
-          allocation_position_id: null,
           workforce_assignment: { clientId: "client", locationId: "location", roleId: "role" },
         },
       ],
@@ -375,6 +464,12 @@ describe("Projeção DRE", () => {
     });
 
     expect(result.rows[0]).toMatchObject({
+      epi: 30,
+      epiIncomplete: true,
+      total: 30,
+      totalIncomplete: true,
+    });
+    expect(result.rows[0]?.employees[0]).toMatchObject({
       epi: 30,
       epiIncomplete: true,
       total: 30,
