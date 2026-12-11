@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import Form from "next/form";
+import Link from "next/link";
 
 import { Header } from "@/components/layout/Header";
 import { AccessDenied } from "@/components/shared/AccessDenied";
@@ -9,7 +11,11 @@ import { getWorkforceCostDreData } from "@/lib/repositories/workforce-cost.repos
 import { createClient } from "@/lib/supabase/server";
 import {
   buildWorkforceCostDre,
+  DEFAULT_ADMINISTRATIVE_ALLOCATION,
   filterWorkforceCostDreRows,
+  formatAdministrativeAllocationAmount,
+  includeUnallocatedWorkforceCostDreTotals,
+  parseAdministrativeAllocationAmount,
   type WorkforceCostDreRow,
   type WorkforceCostDreTotals,
 } from "@/lib/workforce-cost-dre";
@@ -17,10 +23,16 @@ import { formatCurrency } from "@/lib/workforce-costs";
 
 export const metadata = { title: "Projeção DRE" };
 
+const UNALLOCATED_WORK_FILTER = "__unallocated__";
+
 export default async function WorkforceCostDrePage({
   searchParams,
 }: {
-  searchParams: Promise<{ workId?: string | string[]; subworkId?: string | string[] }>;
+  searchParams: Promise<{
+    workId?: string | string[];
+    subworkId?: string | string[];
+    administrativeAllocation?: string | string[];
+  }>;
 }) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
@@ -33,6 +45,10 @@ export default async function WorkforceCostDrePage({
     );
   }
 
+  const params = await searchParams;
+  const administrativeAllocationAmount = parseAdministrativeAllocationAmount(
+    params.administrativeAllocation,
+  );
   let result: ReturnType<typeof buildWorkforceCostDre> | null = null;
   let workOptions: { id: string; name: string }[] = [];
   let subworkOptions: { id: string; work_id: string; name: string }[] = [];
@@ -48,6 +64,7 @@ export default async function WorkforceCostDrePage({
       .map(({ id, work_id, name }) => ({ id, work_id, name }));
     result = buildWorkforceCostDre({
       ...data,
+      administrativeAllocationAmount,
       referenceDate: new Date().toISOString().slice(0, 10),
     });
   } catch (error) {
@@ -66,11 +83,12 @@ export default async function WorkforceCostDrePage({
     );
   }
 
-  const params = await searchParams;
   const requestedWorkId = typeof params.workId === "string" ? params.workId : "";
-  const selectedWorkId = workOptions.some((work) => work.id === requestedWorkId)
-    ? requestedWorkId
-    : "";
+  const selectedUnallocated = requestedWorkId === UNALLOCATED_WORK_FILTER;
+  const selectedWorkId =
+    !selectedUnallocated && workOptions.some((work) => work.id === requestedWorkId)
+      ? requestedWorkId
+      : "";
   const requestedSubworkId = typeof params.subworkId === "string" ? params.subworkId : "";
   const selectedSubworkId =
     selectedWorkId &&
@@ -79,12 +97,18 @@ export default async function WorkforceCostDrePage({
     )
       ? requestedSubworkId
       : "";
-  const filteredRows = filterWorkforceCostDreRows(result.rows, {
-    workId: selectedWorkId,
-    subworkId: selectedSubworkId,
-  });
+  const filteredRows = selectedUnallocated
+    ? []
+    : filterWorkforceCostDreRows(result.rows, {
+        workId: selectedWorkId,
+        subworkId: selectedSubworkId,
+      });
   const filteredTotals = summarizeRows(filteredRows);
-  const showUnallocated = !selectedWorkId && !selectedSubworkId;
+  const showUnallocated = selectedUnallocated || (!selectedWorkId && !selectedSubworkId);
+  const summaryTotals =
+    showUnallocated && result.unallocatedEmployees.length > 0
+      ? includeUnallocatedWorkforceCostDreTotals(filteredTotals, result.unallocatedTotals)
+      : filteredTotals;
   const groups = [...new Set(filteredRows.map((row) => row.clientId))].map((clientId) => {
     const rows = filteredRows.filter((row) => row.clientId === clientId);
     return {
@@ -93,8 +117,8 @@ export default async function WorkforceCostDrePage({
       totals: summarizeRows(rows),
     };
   });
-  const hasDreContent =
-    groups.length > 0 || (showUnallocated && result.unallocatedEmployees.length > 0);
+  const hasUnallocatedRows = showUnallocated && result.unallocatedEmployees.length > 0;
+  const hasDreContent = groups.length > 0 || hasUnallocatedRows;
   return (
     <>
       <Header
@@ -103,18 +127,20 @@ export default async function WorkforceCostDrePage({
       />
 
       <section className="space-y-4">
-        <form
-          method="get"
+        <Form
+          action="/gerencial/dre-custos"
+          scroll={false}
           className="flex flex-wrap items-end gap-3 rounded-lg border bg-card p-4"
         >
           <label className="grid gap-1 text-sm">
             <span className="font-medium">Obra</span>
             <select
               name="workId"
-              defaultValue={selectedWorkId}
+              defaultValue={selectedUnallocated ? UNALLOCATED_WORK_FILTER : selectedWorkId}
               className="h-10 min-w-56 rounded-md border bg-background px-3"
             >
               <option value="">Todas as obras</option>
+              <option value={UNALLOCATED_WORK_FILTER}>Não alocados</option>
               {workOptions.map((work) => (
                 <option key={work.id} value={work.id}>
                   {work.name}
@@ -137,8 +163,21 @@ export default async function WorkforceCostDrePage({
                   <option key={subwork.id} value={subwork.id}>
                     {subwork.name}
                   </option>
-                ))}
+              ))}
             </select>
+          </label>
+          <label className="grid gap-1 text-sm">
+            <span className="font-medium">Rateio adm. (R$)</span>
+            <input
+              type="text"
+              name="administrativeAllocation"
+              inputMode="decimal"
+              defaultValue={formatAdministrativeAllocationAmount(
+                administrativeAllocationAmount,
+              )}
+              aria-label="Valor total do rateio administrativo"
+              className="h-10 w-48 rounded-md border bg-background px-3"
+            />
           </label>
           <button
             type="submit"
@@ -146,59 +185,64 @@ export default async function WorkforceCostDrePage({
           >
             Filtrar
           </button>
-          {selectedWorkId || selectedSubworkId ? (
-            <a
-              href="/gerencial/dre-custos"
+          {selectedWorkId ||
+          selectedSubworkId ||
+          selectedUnallocated ||
+          administrativeAllocationAmount !== DEFAULT_ADMINISTRATIVE_ALLOCATION ? (
+            <Link
+              href={`/gerencial/dre-custos?administrativeAllocation=${encodeURIComponent(
+                String(administrativeAllocationAmount),
+              )}`}
               className="h-10 content-center px-2 text-sm text-muted-foreground underline"
             >
               Limpar filtros
-            </a>
+            </Link>
           ) : null}
-        </form>
+        </Form>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
-          <SummaryCard label="Funcionários alocados" value={String(filteredTotals.employeeCount)} />
+          <SummaryCard label="Funcionários" value={String(summaryTotals.employeeCount)} />
           <SummaryCard
             label="R$ folha"
-            value={formatCurrency(filteredTotals.payroll)}
-            warning={filteredTotals.missingSalaryCount > 0}
+            value={formatCurrency(summaryTotals.payroll)}
+            warning={summaryTotals.missingSalaryCount > 0}
           />
           <SummaryCard
             label="Encargos"
-            value={formatCurrency(filteredTotals.charges)}
-            warning={filteredTotals.chargesIncomplete || filteredTotals.missingSalaryCount > 0}
+            value={formatCurrency(summaryTotals.charges)}
+            warning={summaryTotals.chargesIncomplete || summaryTotals.missingSalaryCount > 0}
           />
           <SummaryCard
             label="Provisões"
-            value={formatCurrency(filteredTotals.provisions)}
-            warning={filteredTotals.provisionsIncomplete || filteredTotals.missingSalaryCount > 0}
+            value={formatCurrency(summaryTotals.provisions)}
+            warning={summaryTotals.provisionsIncomplete || summaryTotals.missingSalaryCount > 0}
           />
           <SummaryCard
             label="Benefícios"
-            value={formatCurrency(filteredTotals.benefits)}
-            warning={filteredTotals.benefitsIncomplete}
+            value={formatCurrency(summaryTotals.benefits)}
+            warning={summaryTotals.benefitsIncomplete}
           />
           <SummaryCard
             label="EPIs"
-            value={formatCurrency(filteredTotals.epi)}
-            warning={filteredTotals.epiIncomplete}
+            value={formatCurrency(summaryTotals.epi)}
+            warning={summaryTotals.epiIncomplete}
           />
           <SummaryCard
             label="Total geral"
-            value={formatCurrency(filteredTotals.total)}
-            warning={filteredTotals.totalIncomplete}
+            value={formatCurrency(summaryTotals.total)}
+            warning={summaryTotals.totalIncomplete}
           />
         </div>
 
-        {filteredTotals.missingSalaryCount > 0 ? (
+        {summaryTotals.missingSalaryCount > 0 ? (
           <Notice>
-            {filteredTotals.missingSalaryCount} funcionário(s) alocado(s) sem remuneração vigente.
+            {summaryTotals.missingSalaryCount} funcionário(s) sem remuneração vigente.
             Os valores de folha, encargos e provisões são parciais.
           </Notice>
         ) : null}
-        {filteredTotals.chargesIncomplete ||
-        filteredTotals.provisionsIncomplete ||
-        filteredTotals.benefitsIncomplete ? (
+        {summaryTotals.chargesIncomplete ||
+        summaryTotals.provisionsIncomplete ||
+        summaryTotals.benefitsIncomplete ? (
           <Notice>
             Há sub-obra(s) sem tabela vigente de encargos, provisões ou benefícios. Os totais
             exibem apenas os valores calculáveis.
@@ -230,7 +274,7 @@ export default async function WorkforceCostDrePage({
                 </th>
                 <th rowSpan={2} className="px-3 py-2 text-right font-medium">Gastos com Aluguel</th>
                 <th rowSpan={2} className="px-3 py-2 text-right font-medium">Gastos com Serviços</th>
-                <th rowSpan={2} className="px-3 py-2 text-right font-medium">Rateio Administrativo</th>
+                <th rowSpan={2} className="px-3 py-2 text-right font-medium">Rateio Adm.</th>
               </tr>
               <tr className="border-t">
                 <th className="px-3 py-2 text-right font-medium">R$ Folha</th>
@@ -241,7 +285,7 @@ export default async function WorkforceCostDrePage({
                 <th className="px-3 py-2 text-right font-medium">Total</th>
               </tr>
             </thead>
-            {groups.length === 0 ? (
+            {groups.length === 0 && !hasUnallocatedRows ? (
               <tbody>
                 <tr>
                   <td colSpan={12} className="px-3 py-8 text-center text-muted-foreground">
@@ -257,7 +301,6 @@ export default async function WorkforceCostDrePage({
                   ))}
                   <SubtotalRow
                     label={group.clientName}
-                    rows={group.rows}
                     totals={group.totals}
                     subtotal
                   />
@@ -271,8 +314,7 @@ export default async function WorkforceCostDrePage({
                 ) : null}
                 <SubtotalRow
                   label="TOTAL GERAL"
-                  rows={filteredRows}
-                  totals={filteredTotals}
+                  totals={summaryTotals}
                 />
               </tfoot>
             ) : null}
@@ -286,7 +328,9 @@ export default async function WorkforceCostDrePage({
             provisões = folha × percentual efetivo da tabela de provisões + valores fixos por
             funcionário; benefícios = valor mensal somado da tabela da sub-obra × funcionários
             alocados. O Total de Despesas com Mão de Obra soma folha, encargos, provisões,
-            benefícios e EPI. O custo de EPI é o valor por troca convertido para mês:
+            benefícios e EPI. O rateio administrativo divide o valor informado entre os funcionários
+            ativos, exceto os vinculados à obra SRS / sub-obra SRS-ADM RATEIO; funcionários não
+            alocados aparecem em subtotal próprio. O custo de EPI é o valor por troca convertido para mês:
             diária = 30 trocas/mês; semanal = 52/12; mensal = 1; trimestral = 1/3; semestral = 1/6.
           </p>
           <p className="mt-1">
@@ -384,23 +428,23 @@ function DreCostRow({ row }: { row: WorkforceCostDreRow }) {
       </td>
       <td className="px-3 py-2 text-right align-top">—</td>
       <td className="px-3 py-2 text-right align-top">—</td>
-      <td className="px-3 py-2 text-right align-top">—</td>
+      <td className="px-3 py-2 text-right align-top">
+        {formatCurrency(row.administrativeAllocation)}
+      </td>
     </tr>
   );
 }
 
 function SubtotalRow({
   label,
-  rows,
   totals,
   subtotal = false,
 }: {
   label: string;
-  rows: readonly WorkforceCostDreRow[];
   totals: WorkforceCostDreTotals;
   subtotal?: boolean;
 }) {
-  const missingSalary = rows.some((row) => row.missingSalaryCount > 0);
+  const missingSalary = totals.missingSalaryCount > 0;
   return (
     <tr className={subtotal ? "border-t bg-muted/20 font-medium" : ""}>
       <td className="px-3 py-2">{subtotal ? label : "TOTAL GERAL"}</td>
@@ -424,7 +468,9 @@ function SubtotalRow({
       </td>
       <td className="px-3 py-2 text-right">—</td>
       <td className="px-3 py-2 text-right">—</td>
-      <td className="px-3 py-2 text-right">—</td>
+      <td className="px-3 py-2 text-right">
+        {formatCurrency(totals.administrativeAllocation)}
+      </td>
     </tr>
   );
 }
@@ -444,6 +490,7 @@ function UnallocatedSubtotalRow({
     benefitsIncomplete: boolean;
     total: number;
     totalIncomplete: boolean;
+    administrativeAllocation: number;
   };
 }) {
   return (
@@ -473,7 +520,9 @@ function UnallocatedSubtotalRow({
       </td>
       <td className="px-3 py-2 text-right">—</td>
       <td className="px-3 py-2 text-right">—</td>
-      <td className="px-3 py-2 text-right">—</td>
+      <td className="px-3 py-2 text-right">
+        {formatCurrency(totals.administrativeAllocation)}
+      </td>
     </tr>
   );
 }
@@ -502,7 +551,10 @@ function summarizeRows(rows: readonly WorkforceCostDreRow[]): WorkforceCostDreTo
     epiIncomplete: rows.some((row) => row.employeeCount > 0 && row.epiIncomplete),
     rent: null,
     services: null,
-    administrativeAllocation: null,
+    administrativeAllocation: rows.reduce(
+      (sum, row) => sum + row.administrativeAllocation,
+      0,
+    ),
   };
 }
 

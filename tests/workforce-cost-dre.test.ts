@@ -11,8 +11,12 @@ import type {
 import {
   buildWorkforceCostDre,
   calculateCostPerHour,
+  DEFAULT_ADMINISTRATIVE_ALLOCATION,
   filterWorkforceCostDreRows,
+  formatAdministrativeAllocationAmount,
+  includeUnallocatedWorkforceCostDreTotals,
   monthlyRemuneration,
+  parseAdministrativeAllocationAmount,
 } from "@/lib/workforce-cost-dre";
 
 const REFERENCE_DATE = "2026-12-03";
@@ -195,6 +199,15 @@ function fixture() {
 }
 
 describe("Projeção DRE", () => {
+  it("usa R$ 140.000,00 como padrão e aceita valores de rateio em formato brasileiro", () => {
+    expect(DEFAULT_ADMINISTRATIVE_ALLOCATION).toBe(140_000);
+    expect(parseAdministrativeAllocationAmount(undefined)).toBe(140_000);
+    expect(parseAdministrativeAllocationAmount("R$ 140.000,00")).toBe(140_000);
+    expect(parseAdministrativeAllocationAmount("1.250,50")).toBe(1250.5);
+    expect(parseAdministrativeAllocationAmount("invalid")).toBe(140_000);
+    expect(formatAdministrativeAllocationAmount(140_000)).toBe("140.000,00");
+  });
+
   it("calcula o custo por hora com o divisor padrão ou informado", () => {
     expect(calculateCostPerHour(3200, 160)).toBe(20);
     expect(calculateCostPerHour(3200, 200)).toBe(16);
@@ -221,6 +234,138 @@ describe("Projeção DRE", () => {
     expect(
       filterWorkforceCostDreRows([row, otherWorkRow], { workId: "other-work" }),
     ).toEqual([otherWorkRow]);
+  });
+
+  it("inclui funcionários não alocados nos totais gerais e propaga dados incompletos", () => {
+    const totals = includeUnallocatedWorkforceCostDreTotals(
+      {
+        employeeCount: 2,
+        missingSalaryCount: 0,
+        payroll: 2520,
+        charges: 705.6,
+        chargesIncomplete: false,
+        provisions: 352,
+        provisionsIncomplete: false,
+        benefits: 250,
+        benefitsIncomplete: false,
+        total: 3827.6,
+        totalIncomplete: false,
+        epi: 100,
+        epiIncomplete: true,
+        rent: null,
+        services: null,
+        administrativeAllocation: 200,
+      },
+      {
+        employeeCount: 1,
+        missingSalaryCount: 1,
+        payroll: 750,
+        charges: null,
+        chargesIncomplete: true,
+        provisions: 90,
+        provisionsIncomplete: false,
+        benefits: null,
+        benefitsIncomplete: true,
+        total: 840,
+        totalIncomplete: true,
+        administrativeAllocation: 50,
+      },
+    );
+
+    expect(totals).toEqual({
+      employeeCount: 3,
+      missingSalaryCount: 1,
+      payroll: 3270,
+      charges: 705.6,
+      chargesIncomplete: true,
+      provisions: 442,
+      provisionsIncomplete: false,
+      benefits: 250,
+      benefitsIncomplete: true,
+      total: 4667.6,
+      totalIncomplete: true,
+      epi: 100,
+      epiIncomplete: true,
+      rent: null,
+      services: null,
+      administrativeAllocation: 250,
+    });
+  });
+
+  it("distribui o valor informado entre ativos, incluindo não alocados e excluindo SRS-ADM RATEIO", () => {
+    const result = buildWorkforceCostDre({
+      works: [work("srs", "SRS"), work("other", "Outra obra")],
+      subworks: [
+        subwork("srs-admin", "srs", "SRS-ADM RATEIO"),
+        subwork("other-subwork", "other", "Sub-obra operacional"),
+      ],
+      employees: [
+        {
+          id: "worker-admin",
+          name: "Funcionário administrativo",
+          workforce_assignment: { clientId: "srs", locationId: "srs-admin" },
+        },
+        {
+          id: "worker-allocated",
+          name: "Funcionário alocado",
+          workforce_assignment: { clientId: "other", locationId: "other-subwork" },
+        },
+        { id: "worker-unallocated", name: "Funcionário sem alocação", workforce_assignment: null },
+      ],
+      remunerations: [],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      administrativeAllocationAmount: 100,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    const employees = result.rows.flatMap((row) => row.employees);
+    const adminEmployee = employees.find((employee) => employee.id === "worker-admin");
+    const allocatedEmployee = employees.find((employee) => employee.id === "worker-allocated");
+    const unallocatedEmployee = result.unallocatedEmployees.find(
+      (employee) => employee.id === "worker-unallocated",
+    );
+
+    expect(adminEmployee?.administrativeAllocation).toBe(0);
+    expect(allocatedEmployee?.administrativeAllocation).toBe(50);
+    expect(unallocatedEmployee?.administrativeAllocation).toBe(50);
+    expect(result.rows.find((row) => row.locationId === "srs-admin")?.administrativeAllocation).toBe(0);
+    expect(
+      result.rows.find((row) => row.locationId === "other-subwork")?.administrativeAllocation,
+    ).toBe(50);
+    expect(result.unallocatedTotals.administrativeAllocation).toBe(50);
+    expect(
+      includeUnallocatedWorkforceCostDreTotals(result.totals, result.unallocatedTotals)
+        .administrativeAllocation,
+    ).toBe(100);
+  });
+
+  it("reconcilia o rateio em centavos quando a divisão não é exata", () => {
+    const result = buildWorkforceCostDre({
+      works: [],
+      subworks: [],
+      employees: [
+        { id: "worker-c", name: "C", workforce_assignment: null },
+        { id: "worker-a", name: "A", workforce_assignment: null },
+        { id: "worker-b", name: "B", workforce_assignment: null },
+      ],
+      remunerations: [],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      administrativeAllocationAmount: 10,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(
+      result.unallocatedEmployees.map((employee) => employee.administrativeAllocation),
+    ).toEqual([3.33, 3.34, 3.33]);
+    expect(result.unallocatedTotals.administrativeAllocation).toBe(10);
   });
 
   it("não associa funcionário a sub-obra de outra obra ou a obra inativa", () => {
@@ -372,7 +517,7 @@ describe("Projeção DRE", () => {
       epiIncomplete: false,
       rent: null,
       services: null,
-      administrativeAllocation: null,
+      administrativeAllocation: 70_000,
     });
     expect(result.totals.chargesIncomplete).toBe(true);
     expect(result.totals.provisionsIncomplete).toBe(true);
@@ -391,6 +536,7 @@ describe("Projeção DRE", () => {
         benefits: null,
         epi: 0,
         epiIncomplete: false,
+        administrativeAllocation: 70_000,
         total: 750,
         totalIncomplete: true,
       },
@@ -407,6 +553,7 @@ describe("Projeção DRE", () => {
       benefitsIncomplete: true,
       total: 750,
       totalIncomplete: true,
+      administrativeAllocation: 70_000,
     });
   });
 

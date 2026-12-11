@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import Form from "next/form";
+import Link from "next/link";
 
 import { Header } from "@/components/layout/Header";
 import { AccessDenied } from "@/components/shared/AccessDenied";
@@ -15,6 +17,9 @@ import { getWorkforceCostDreData } from "@/lib/repositories/workforce-cost.repos
 import { createClient } from "@/lib/supabase/server";
 import {
   buildWorkforceCostDre,
+  DEFAULT_ADMINISTRATIVE_ALLOCATION,
+  formatAdministrativeAllocationAmount,
+  parseAdministrativeAllocationAmount,
   type WorkforceCostDreEmployee,
 } from "@/lib/workforce-cost-dre";
 import { formatCurrency } from "@/lib/workforce-costs";
@@ -41,6 +46,7 @@ export default async function EmployeeCostPage({
     subworkId?: string | string[];
     q?: string | string[];
     monthlyHours?: string | string[];
+    administrativeAllocation?: string | string[];
   }>;
 }) {
   const user = await getSessionUser();
@@ -54,6 +60,10 @@ export default async function EmployeeCostPage({
     );
   }
 
+  const params = await searchParams;
+  const administrativeAllocationAmount = parseAdministrativeAllocationAmount(
+    params.administrativeAllocation,
+  );
   let result: ReturnType<typeof buildWorkforceCostDre> | null = null;
   let workOptions: { id: string; name: string }[] = [];
   let subworkOptions: { id: string; work_id: string; name: string }[] = [];
@@ -69,6 +79,7 @@ export default async function EmployeeCostPage({
       .map(({ id, work_id, name }) => ({ id, work_id, name }));
     result = buildWorkforceCostDre({
       ...data,
+      administrativeAllocationAmount,
       referenceDate: new Date().toISOString().slice(0, 10),
     });
   } catch (error) {
@@ -87,7 +98,6 @@ export default async function EmployeeCostPage({
     );
   }
 
-  const params = await searchParams;
   const requestedWorkId = typeof params.workId === "string" ? params.workId : "";
   const selectedUnallocated = requestedWorkId === UNALLOCATED_WORK_FILTER;
   const selectedWorkId = workOptions.some((work) => work.id === requestedWorkId)
@@ -190,8 +200,9 @@ export default async function EmployeeCostPage({
             description={`Custo mensal por funcionário com base salarial e tabelas da sub-obra · referência ${formatReferenceDate(result.referenceDate)}.`}
           />
 
-          <form
-            method="get"
+          <Form
+            action="/gerencial/custo-fun-sal-base"
+            scroll={false}
             className="flex flex-wrap items-end gap-3 rounded-lg border bg-card p-4"
           >
             <label className="grid gap-1 text-sm">
@@ -238,6 +249,19 @@ export default async function EmployeeCostPage({
                 className="h-10 min-w-56 rounded-md border bg-background px-3"
               />
             </label>
+            <label className="grid gap-1 text-sm">
+              <span className="font-medium">Rateio adm. (R$)</span>
+              <input
+                type="text"
+                name="administrativeAllocation"
+                inputMode="decimal"
+                defaultValue={formatAdministrativeAllocationAmount(
+                  administrativeAllocationAmount,
+                )}
+                aria-label="Valor total do rateio administrativo"
+                className="h-10 w-48 rounded-md border bg-background px-3"
+              />
+            </label>
             <button
               type="submit"
               className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
@@ -245,15 +269,20 @@ export default async function EmployeeCostPage({
               Filtrar
             </button>
             <MonthlyHoursInput />
-            {selectedWorkFilterValue || selectedSubworkId || query ? (
-              <a
-                href="/gerencial/custo-fun-sal-base"
+            {selectedWorkFilterValue ||
+            selectedSubworkId ||
+            query ||
+            administrativeAllocationAmount !== DEFAULT_ADMINISTRATIVE_ALLOCATION ? (
+              <Link
+                href={`/gerencial/custo-fun-sal-base?administrativeAllocation=${encodeURIComponent(
+                  String(administrativeAllocationAmount),
+                )}`}
                 className="h-10 content-center px-2 text-sm text-muted-foreground underline"
               >
                 Limpar filtros
-              </a>
+              </Link>
             ) : null}
-          </form>
+          </Form>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
             <SummaryCard label="Funcionários" value={String(employees.length)} />

@@ -19,6 +19,8 @@ import {
 } from "@/lib/workforce-costs";
 import { calculateRoleEpiMonthlyCosts } from "@/lib/workforce-epis";
 
+export const DEFAULT_ADMINISTRATIVE_ALLOCATION = 140_000;
+
 type DREEmployee = {
   id: string;
   name: string;
@@ -47,6 +49,7 @@ export type WorkforceCostDreEmployee = {
   benefits: number | null;
   epi: number;
   epiIncomplete: boolean;
+  administrativeAllocation: number;
   total: number;
   totalIncomplete: boolean;
 };
@@ -78,7 +81,7 @@ export type WorkforceCostDreRow = {
   epiIncomplete: boolean;
   rent: null;
   services: null;
-  administrativeAllocation: null;
+  administrativeAllocation: number;
 };
 
 export type WorkforceCostDreTotals = {
@@ -97,7 +100,7 @@ export type WorkforceCostDreTotals = {
   epiIncomplete: boolean;
   rent: null;
   services: null;
-  administrativeAllocation: null;
+  administrativeAllocation: number;
 };
 
 export type WorkforceCostDreResult = {
@@ -117,9 +120,33 @@ export type WorkforceCostDreResult = {
     benefitsIncomplete: boolean;
     total: number;
     totalIncomplete: boolean;
+    administrativeAllocation: number;
   };
   referenceDate: string;
 };
+
+export function includeUnallocatedWorkforceCostDreTotals(
+  totals: WorkforceCostDreTotals,
+  unallocatedTotals: WorkforceCostDreResult["unallocatedTotals"],
+): WorkforceCostDreTotals {
+  return {
+    ...totals,
+    employeeCount: totals.employeeCount + unallocatedTotals.employeeCount,
+    missingSalaryCount: totals.missingSalaryCount + unallocatedTotals.missingSalaryCount,
+    payroll: roundMoney(totals.payroll + unallocatedTotals.payroll),
+    charges: roundMoney(totals.charges + (unallocatedTotals.charges ?? 0)),
+    chargesIncomplete: totals.chargesIncomplete || unallocatedTotals.chargesIncomplete,
+    provisions: roundMoney(totals.provisions + (unallocatedTotals.provisions ?? 0)),
+    provisionsIncomplete: totals.provisionsIncomplete || unallocatedTotals.provisionsIncomplete,
+    benefits: roundMoney(totals.benefits + (unallocatedTotals.benefits ?? 0)),
+    benefitsIncomplete: totals.benefitsIncomplete || unallocatedTotals.benefitsIncomplete,
+    administrativeAllocation: roundMoney(
+      totals.administrativeAllocation + unallocatedTotals.administrativeAllocation,
+    ),
+    total: roundMoney(totals.total + unallocatedTotals.total),
+    totalIncomplete: totals.totalIncomplete || unallocatedTotals.totalIncomplete,
+  };
+}
 
 export function monthlyRemuneration(input: {
   amount: number | string | null | undefined;
@@ -311,7 +338,35 @@ function normalizeLocationName(value: string): string {
   return value
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("pt-BR");
+    .toLocaleLowerCase("pt-BR")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+export function parseAdministrativeAllocationAmount(
+  value: string | string[] | undefined,
+): number {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (!raw?.trim()) return DEFAULT_ADMINISTRATIVE_ALLOCATION;
+
+  let normalized = raw.trim().replace(/^R\$\s*/i, "").replace(/\s/g, "");
+  if (normalized.includes(",")) {
+    normalized = normalized.replace(/\./g, "").replace(",", ".");
+  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(normalized)) {
+    normalized = normalized.replace(/\./g, "");
+  }
+
+  const amount = Number(normalized);
+  return Number.isFinite(amount) && amount >= 0
+    ? roundMoney(amount)
+    : DEFAULT_ADMINISTRATIVE_ALLOCATION;
+}
+
+export function formatAdministrativeAllocationAmount(value: number): string {
+  return value.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 function balanceEmployeeCostComponent(
@@ -330,6 +385,47 @@ function balanceEmployeeCostComponent(
   last[component] = roundMoney((last[component] ?? 0) + roundMoney(target - current));
 }
 
+function administrativeAllocationByEmployee(input: {
+  employees: readonly DREEmployee[];
+  worksById: ReadonlyMap<string, WorkforceAllocationWorkRow>;
+  subworksById: ReadonlyMap<string, WorkforceAllocationSubworkRow>;
+  amount: number;
+}): Map<string, number> {
+  const allocations = new Map(input.employees.map((employee) => [employee.id, 0]));
+  const eligible = input.employees
+    .filter((employee) => {
+      const assignment = employee.workforce_assignment
+        ? resolveWorkforceAssignment(
+            employee.workforce_assignment,
+            input.worksById,
+            input.subworksById,
+          )
+        : null;
+      if (!assignment) return true;
+
+      const work = input.worksById.get(assignment.clientId);
+      const subwork = input.subworksById.get(assignment.locationId);
+      return !(
+        normalizeLocationName(work?.name ?? "") === "srs" &&
+        normalizeLocationName(subwork?.name ?? "") === "srs-adm rateio"
+      );
+    })
+    .sort((left, right) => left.id.localeCompare(right.id));
+
+  if (eligible.length === 0) return allocations;
+
+  const totalCents = Math.max(0, Math.round(roundMoney(input.amount) * 100));
+  const baseCents = Math.floor(totalCents / eligible.length);
+  const remainingCents = totalCents % eligible.length;
+  eligible.forEach((employee, index) => {
+    allocations.set(
+      employee.id,
+      (baseCents + (index < remainingCents ? 1 : 0)) / 100,
+    );
+  });
+  return allocations;
+}
+
 export function buildWorkforceCostDre(input: {
   works: readonly WorkforceAllocationWorkRow[];
   subworks: readonly WorkforceAllocationSubworkRow[];
@@ -342,6 +438,7 @@ export function buildWorkforceCostDre(input: {
   benefitAssignments: readonly WorkforceBenefitTableAssignmentRow[];
   epis?: readonly WorkforceEpiRow[];
   roleEpis?: readonly WorkforceRoleEpiRow[];
+  administrativeAllocationAmount?: number;
   referenceDate: string;
 }): WorkforceCostDreResult {
   const epiCosts = calculateRoleEpiMonthlyCosts({
@@ -350,6 +447,18 @@ export function buildWorkforceCostDre(input: {
   });
   const worksById = new Map(input.works.map((work) => [work.id, work]));
   const subworksById = new Map(input.subworks.map((subwork) => [subwork.id, subwork]));
+  const allocationAmount =
+    input.administrativeAllocationAmount === undefined ||
+    !Number.isFinite(input.administrativeAllocationAmount) ||
+    input.administrativeAllocationAmount < 0
+      ? DEFAULT_ADMINISTRATIVE_ALLOCATION
+      : roundMoney(input.administrativeAllocationAmount);
+  const administrativeAllocationByEmployeeId = administrativeAllocationByEmployee({
+    employees: input.employees,
+    worksById,
+    subworksById,
+    amount: allocationAmount,
+  });
   const locations = input.subworks
     .filter((subwork) => subwork.active)
     .flatMap((location) => {
@@ -431,6 +540,8 @@ export function buildWorkforceCostDre(input: {
         benefits,
         epi: 0,
         epiIncomplete: false,
+        administrativeAllocation:
+          administrativeAllocationByEmployeeId.get(employee.id) ?? 0,
         total: roundMoney(
           (salary ?? 0) + (charges ?? 0) + (provisions ?? 0) + (benefits ?? 0),
         ),
@@ -533,6 +644,8 @@ export function buildWorkforceCostDre(input: {
               : roundMoney(benefitsConfig.perEmployee),
           epi,
           epiIncomplete,
+          administrativeAllocation:
+            administrativeAllocationByEmployeeId.get(employee.id) ?? 0,
           total: 0,
           totalIncomplete: false,
         };
@@ -629,7 +742,12 @@ export function buildWorkforceCostDre(input: {
         epiIncomplete,
         rent: null,
         services: null,
-        administrativeAllocation: null,
+        administrativeAllocation: roundMoney(
+          employeesWithSalary.reduce(
+            (sum, employee) => sum + employee.administrativeAllocation,
+            0,
+          ),
+        ),
       } satisfies WorkforceCostDreRow;
     })
     .sort((left, right) =>
@@ -672,6 +790,12 @@ export function buildWorkforceCostDre(input: {
     benefits: unallocatedBenefits,
     benefitsIncomplete:
       unallocatedEmployees.length > 0 && unallocatedBenefitsConfig?.perEmployee == null,
+    administrativeAllocation: roundMoney(
+      unallocatedEmployees.reduce(
+        (sum, employee) => sum + employee.administrativeAllocation,
+        0,
+      ),
+    ),
     total: roundMoney(unallocatedEmployees.reduce((sum, employee) => sum + employee.total, 0)),
     totalIncomplete: unallocatedEmployees.some((employee) => employee.totalIncomplete),
   };
@@ -691,7 +815,9 @@ export function buildWorkforceCostDre(input: {
     epiIncomplete: rows.some((row) => row.employeeCount > 0 && row.epiIncomplete),
     rent: null,
     services: null,
-    administrativeAllocation: null,
+    administrativeAllocation: roundMoney(
+      rows.reduce((sum, row) => sum + row.administrativeAllocation, 0),
+    ),
   };
 
   return {

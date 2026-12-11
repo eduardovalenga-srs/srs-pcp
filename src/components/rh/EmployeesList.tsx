@@ -24,6 +24,7 @@ import {
   DEFAULT_EMPLOYEE_FILTERS,
   filterEmployees,
   sortEmployees,
+  type EmployeeExperienceFilter,
   type EmployeeListRow,
   type EmployeeListFilters,
   type EmployeeSortKey,
@@ -210,6 +211,7 @@ function hasActiveFilters(filters: EmployeeListFilters): boolean {
     filters.name !== "" ||
     filters.company !== "" ||
     filters.status !== "ATIVO" ||
+    filters.experience !== "ALL" ||
     filters.registeredClient !== "" ||
     filters.registeredFunction !== "" ||
     filters.allocationWork !== "" ||
@@ -251,6 +253,21 @@ function ariaSort(
   return sort.direction === "asc" ? "ascending" : "descending";
 }
 
+function toggleExperiencePhase(
+  current: EmployeeExperienceFilter,
+  phase: "FIRST_45" | "SECOND_90",
+): EmployeeExperienceFilter {
+  const includesFirst45 = current === "FIRST_45" || current === "IN_EXPERIENCE";
+  const includesSecond90 = current === "SECOND_90" || current === "IN_EXPERIENCE";
+  const nextIncludesFirst45 = phase === "FIRST_45" ? !includesFirst45 : includesFirst45;
+  const nextIncludesSecond90 = phase === "SECOND_90" ? !includesSecond90 : includesSecond90;
+
+  if (nextIncludesFirst45 && nextIncludesSecond90) return "IN_EXPERIENCE";
+  if (nextIncludesFirst45) return "FIRST_45";
+  if (nextIncludesSecond90) return "SECOND_90";
+  return "ALL";
+}
+
 export function EmployeesList({
   employees,
   canManage = false,
@@ -286,7 +303,10 @@ export function EmployeesList({
   const [sort, setSort] = useState<EmployeeSortState>({ key: "name", direction: "asc" });
   const [page, setPage] = useState(1);
   const [showRemuneration, setShowRemuneration] = useState(false);
-  const filtered = useMemo(() => filterEmployees(employees, filters), [employees, filters]);
+  const filtered = useMemo(
+    () => filterEmployees(employees, filters, today),
+    [employees, filters, today],
+  );
   const sorted = useMemo(() => sortEmployees(filtered, sort), [filtered, sort]);
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const pageRows = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -370,6 +390,7 @@ export function EmployeesList({
               registration: filters.registration,
               name: filters.name,
               status: filters.status,
+              ...(!restricted ? { experience: filters.experience } : {}),
               allocationWork: filters.allocationWork,
               allocationSubwork: filters.allocationSubwork,
               allocationArea: filters.allocationArea,
@@ -476,14 +497,66 @@ export function EmployeesList({
                   <HeaderLabel
                     sort={sortHeader("admission_date", "Admissão")}
                     filter={
-                      <DeliveryPeriodPopover
-                        context="admissão"
-                        idPrefix="funcionarios-admissao"
-                        from={filters.admissionFrom}
-                        to={filters.admissionTo}
-                        active={filters.admissionFrom !== null || filters.admissionTo !== null}
-                        onApply={(from, to) => apply({ admissionFrom: from, admissionTo: to })}
-                      />
+                      <>
+                        <DeliveryPeriodPopover
+                          context="admissão"
+                          idPrefix="funcionarios-admissao"
+                          from={filters.admissionFrom}
+                          to={filters.admissionTo}
+                          active={filters.admissionFrom !== null || filters.admissionTo !== null}
+                          onApply={(from, to) => apply({ admissionFrom: from, admissionTo: to })}
+                        />
+                        <span className="inline-flex items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={
+                              filters.experience === "FIRST_45" ||
+                              filters.experience === "IN_EXPERIENCE"
+                                ? "default"
+                                : "outline"
+                            }
+                            aria-label="Filtrar primeiros 45 dias de experiência"
+                            aria-pressed={
+                              filters.experience === "FIRST_45" ||
+                              filters.experience === "IN_EXPERIENCE"
+                            }
+                            title="Primeiros 45 dias de experiência"
+                            className="h-7 min-w-8 px-2"
+                            onClick={() =>
+                              apply({
+                                experience: toggleExperiencePhase(filters.experience, "FIRST_45"),
+                              })
+                            }
+                          >
+                            45
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={
+                              filters.experience === "SECOND_90" ||
+                              filters.experience === "IN_EXPERIENCE"
+                                ? "default"
+                                : "outline"
+                            }
+                            aria-label="Filtrar de 46 a 90 dias de experiência"
+                            aria-pressed={
+                              filters.experience === "SECOND_90" ||
+                              filters.experience === "IN_EXPERIENCE"
+                            }
+                            title="De 46 a 90 dias de experiência"
+                            className="h-7 min-w-8 px-2"
+                            onClick={() =>
+                              apply({
+                                experience: toggleExperiencePhase(filters.experience, "SECOND_90"),
+                              })
+                            }
+                          >
+                            90
+                          </Button>
+                        </span>
+                      </>
                     }
                   />
                 </TableHead>

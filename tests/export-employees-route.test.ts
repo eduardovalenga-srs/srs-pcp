@@ -122,10 +122,14 @@ beforeEach(() => {
 describe("GET /api/export/funcionarios", () => {
   it("permite a exportação externa sem aceitar filtros ou ordenação por campos internos", async () => {
     isExternalAccessMock.mockReturnValue(true);
+    getEmployeesMock.mockResolvedValue([
+      { ...employees[0], admission_date: "2026-02-01" },
+      employees[1],
+    ]);
 
     const response = await GET(
       new Request(
-        "http://localhost/api/export/funcionarios?company=999&registeredClient=OBRA%20INTERNA&registeredFunction=FUN%C3%87%C3%83O%20INTERNA&admissionFrom=2021-01-01&sort=payroll_basis",
+        "http://localhost/api/export/funcionarios?company=999&registeredClient=OBRA%20INTERNA&registeredFunction=FUN%C3%87%C3%83O%20INTERNA&admissionFrom=2021-01-01&experience=FIRST_45&sort=payroll_basis",
       ),
     );
 
@@ -175,7 +179,7 @@ describe("GET /api/export/funcionarios", () => {
     ]);
 
     const response = await GET(
-      new Request("http://localhost/api/export/funcionarios"),
+      new Request("http://localhost/api/export/funcionarios?experience=FIRST_45"),
     );
     const sheet = await response.json();
 

@@ -35,6 +35,7 @@ const emptyFilters: EmployeeListFilters = {
   name: "",
   company: "",
   status: "ALL",
+  experience: "ALL",
   registeredClient: "",
   registeredFunction: "",
   allocationWork: "",
@@ -134,6 +135,40 @@ describe("filterEmployees", () => {
     expect(filterEmployees(employees, { ...emptyFilters, status: "ATIVO" })).toEqual([employees[0]]);
     expect(filterEmployees(employees, { ...emptyFilters, status: "INATIVO" })).toEqual([second]);
     expect(filterEmployees(employees, { ...emptyFilters, status: "ALL" })).toHaveLength(2);
+  });
+
+  it("filtra as fases de experiência usando a data corrente informada", () => {
+    const first45 = employee({
+      id: "experience-first-45",
+      admission_date: "2026-01-10",
+      status: "ATIVO",
+    });
+    const second90 = employee({
+      id: "experience-second-90",
+      admission_date: "2026-01-01",
+      status: "ATIVO",
+    });
+    const completed = employee({
+      id: "experience-completed",
+      admission_date: "2025-11-01",
+      status: "ATIVO",
+    });
+    const inactive = employee({
+      id: "experience-inactive",
+      admission_date: "2026-01-10",
+      status: "INATIVO",
+    });
+    const list = [first45, second90, completed, inactive];
+
+    expect(
+      filterEmployees(list, { ...emptyFilters, experience: "IN_EXPERIENCE" }, "2026-02-20"),
+    ).toEqual([first45, second90]);
+    expect(
+      filterEmployees(list, { ...emptyFilters, experience: "FIRST_45" }, "2026-02-20"),
+    ).toEqual([first45]);
+    expect(
+      filterEmployees(list, { ...emptyFilters, experience: "SECOND_90" }, "2026-02-20"),
+    ).toEqual([second90]);
   });
 
   it("filtra os campos cadastrados e os níveis da nova estrutura de alocação", () => {
@@ -238,6 +273,8 @@ describe("parseEmployeeListFilters", () => {
     expect(parseEmployeeListFilters({})).toEqual(DEFAULT_EMPLOYEE_FILTERS);
     expect(parseEmployeeListFilters({ status: "ALL" }).status).toBe("ALL");
     expect(parseEmployeeListFilters({ status: "invalid" }).status).toBe("ATIVO");
+    expect(parseEmployeeListFilters({ experience: "FIRST_45" }).experience).toBe("FIRST_45");
+    expect(parseEmployeeListFilters({ experience: "invalid" }).experience).toBe("ALL");
     expect(
       parseEmployeeListFilters({
         allocationWork: "Obra A",
@@ -375,6 +412,10 @@ describe("EmployeesList", () => {
     expect(markup).toContain("1 funcionário(s)");
     expect(markup).not.toContain("JOAREZ DE OLIVEIRA");
     expect(markup).toContain("Exportar Excel");
+    expect(markup).toContain('aria-label="Filtrar primeiros 45 dias de experiência"');
+    expect(markup).toContain('aria-label="Filtrar de 46 a 90 dias de experiência"');
+    expect(markup).toContain(">45</button>");
+    expect(markup).toContain(">90</button>");
     expect(markup).toContain("Tipo de cobrança");
     expect(markup).toContain("Cob.");
     expect(markup).toContain("Função Cadastrada");
@@ -434,6 +475,8 @@ describe("EmployeesList", () => {
     expect(markup).not.toContain(">KG<");
     expect(markup).not.toContain("Telefone");
     expect(markup).not.toContain(">Foto<");
+    expect(markup).not.toContain("Filtrar primeiros 45 dias de experiência");
+    expect(markup).not.toContain("Filtrar de 46 a 90 dias de experiência");
     expect(markup).toContain("Líder");
     expect(markup).toContain("Encarregado");
     expect(markup).toContain("NOVO LÍDER");

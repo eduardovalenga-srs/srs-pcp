@@ -46,6 +46,7 @@ export async function GET(request: Request) {
       filters.company = "";
       filters.registeredClient = "";
       filters.registeredFunction = "";
+      filters.experience = "ALL";
       filters.admissionFrom = null;
       filters.admissionTo = null;
       filters.dismissalFrom = null;
@@ -100,7 +101,8 @@ export async function GET(request: Request) {
       ...employee,
       payroll_basis: external ? null : payrollBasisByEmployee[employee.id] ?? null,
     }));
-    const filtered = filterEmployees(employees, filters);
+    const today = todayISODate();
+    const filtered = filterEmployees(employees, filters, today);
     const sorted = sortEmployees(filtered, { key: sortKey, direction });
 
     let dismissalPlans: Record<string, EmployeeDismissalPlanSummary> = {};
@@ -122,7 +124,7 @@ export async function GET(request: Request) {
       employeesSheet(sorted, {
         restricted: external,
         dismissalPlans,
-        today: todayISODate(),
+        today,
       }),
     );
   } catch (error) {

@@ -1,5 +1,7 @@
 import type { EmployeeRow } from "@/lib/types/database";
 import type { WorkforceAllocationAssignment } from "@/lib/types/workforce-allocation";
+import { todayISODate } from "@/lib/utils/dates";
+import { experiencePhaseFor } from "@/lib/utils/employee-experience";
 
 /** A visão externa omite campos internos de cobrança antes de chegar ao cliente. */
 export type EmployeeListAllocationFields = {
@@ -57,6 +59,7 @@ export interface EmployeeListFilters {
   name: string;
   company: string;
   status: string;
+  experience: EmployeeExperienceFilter;
   registeredClient: string;
   registeredFunction: string;
   allocationWork: string;
@@ -73,11 +76,14 @@ export interface EmployeeListFilters {
   dismissalTo: string | null;
 }
 
+export type EmployeeExperienceFilter = "ALL" | "IN_EXPERIENCE" | "FIRST_45" | "SECOND_90";
+
 export const EMPTY_EMPLOYEE_FILTERS: EmployeeListFilters = {
   registration: "",
   name: "",
   company: "",
   status: "ALL",
+  experience: "ALL",
   registeredClient: "",
   registeredFunction: "",
   allocationWork: "",
@@ -148,12 +154,19 @@ function matchesText(value: string | null | undefined, query: string): boolean {
 export function filterEmployees<T extends EmployeeListRow>(
   employees: readonly T[],
   filters: EmployeeListFilters,
+  today: string = todayISODate(),
 ): T[] {
   return employees.filter((employee) => {
     if (!matchesText(employee.registration, filters.registration)) return false;
     if (!matchesText(employee.name, filters.name)) return false;
     if (filters.company && employee.company_code !== filters.company) return false;
     if (filters.status !== "ALL" && employee.status !== filters.status) return false;
+    if (filters.experience !== "ALL") {
+      const phase = experiencePhaseFor(employee.admission_date, employee.status, today);
+      if (!phase || phase.kind === "COMPLETED") return false;
+      if (filters.experience === "FIRST_45" && phase.kind !== "FIRST_45") return false;
+      if (filters.experience === "SECOND_90" && phase.kind !== "SECOND_90") return false;
+    }
     if (!matchesText(employee.registered_client, filters.registeredClient)) return false;
     if (!matchesText(employee.registered_function, filters.registeredFunction)) return false;
     if (!matchesText(employee.allocation_work, filters.allocationWork)) return false;
@@ -212,11 +225,15 @@ function paramValue(params: EmployeeSearchParams, key: string): string {
 /** Lê os filtros de coluna enviados pelo botão de exportação. */
 export function parseEmployeeListFilters(params: EmployeeSearchParams): EmployeeListFilters {
   const status = paramValue(params, "status").toUpperCase();
+  const experience = paramValue(params, "experience").toUpperCase();
   return {
     registration: paramValue(params, "registration").trim(),
     name: paramValue(params, "name").trim(),
     company: paramValue(params, "company").trim(),
     status: ["ATIVO", "INATIVO", "ALL"].includes(status) ? status : "ATIVO",
+    experience: ["ALL", "IN_EXPERIENCE", "FIRST_45", "SECOND_90"].includes(experience)
+      ? (experience as EmployeeExperienceFilter)
+      : "ALL",
     registeredClient: paramValue(params, "registeredClient").trim(),
     registeredFunction: paramValue(params, "registeredFunction").trim(),
     allocationWork: paramValue(params, "allocationWork").trim(),
