@@ -146,6 +146,24 @@ describe("per-screen access", () => {
     ).toBe(true);
   });
 
+  it("expõe a DRE por nível do cargo como tela separada", () => {
+    const group = NAV_ENTRIES.find((entry) => entry.type === "group" && entry.id === "gerencial");
+    const item =
+      group?.type === "group"
+        ? group.items.find(
+            (entry) =>
+              entry.type === "item" &&
+              entry.href === "/gerencial/dre-projecao-custo-func-cargo",
+          )
+        : undefined;
+
+    expect(item).toMatchObject({
+      type: "item",
+      label: "DRE Projeção Custo Func Cargo",
+      permission: "gerencial.dre_costs.view",
+    });
+  });
+
   it("expõe o custo individual por funcionário no submenu Gerencial", () => {
     const group = NAV_ENTRIES.find((entry) => entry.type === "group" && entry.id === "gerencial");
     const item =

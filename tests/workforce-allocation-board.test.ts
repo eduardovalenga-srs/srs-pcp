@@ -32,6 +32,11 @@ vi.mock("@/lib/actions/workforce-allocation.actions", () => ({
   updateWorkforceNodeAction: vi.fn(),
 }));
 
+vi.mock("@/lib/actions/workforce-allocation-simulation.actions", () => ({
+  copyWorkforceAllocationSimulationScopeAction: vi.fn(),
+  createWorkforceAllocationSimulationAction: vi.fn(),
+}));
+
 import {
   WorkforceAllocationBoard,
   workforceEmployeeComboboxOptions,
@@ -106,6 +111,7 @@ function renderBoard(overrides: Partial<Parameters<typeof WorkforceAllocationBoa
       canAssign: false,
       canManageExceptions: false,
       ...overrides,
+      simulatedWorkIds: overrides.simulatedWorkIds ?? [],
     }),
   );
 }

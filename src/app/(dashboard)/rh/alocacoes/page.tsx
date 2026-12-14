@@ -338,6 +338,7 @@ export default async function EmployeeAllocationsPage() {
             canAssign={
               hasPermission(access, "rh.allocations.assign") && !external
             }
+            simulatedWorkIds={simulations.map((simulation) => simulation.source_work_id)}
             canManageExceptions={
               hasPermission(access, "rh.allocations.manage_exceptions") && !external
             }

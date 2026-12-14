@@ -64,6 +64,93 @@ type Props = {
   canDelete: boolean;
 };
 
+type AllocationSummary = { positions: number; allocated: number };
+
+const EMPTY_SUMMARY: AllocationSummary = { positions: 0, allocated: 0 };
+
+export function summarizeWorkforceAllocationSimulation(
+  subworks: WorkforceAllocationSimulationSubworkRow[],
+  nodes: WorkforceAllocationSimulationNodeRow[],
+  assignments: WorkforceAllocationSimulationAssignmentRow[],
+) {
+  const childrenByParent = new Map<string, WorkforceAllocationSimulationNodeRow[]>();
+  const rootsBySubwork = new Map<string, WorkforceAllocationSimulationNodeRow[]>();
+  for (const node of nodes) {
+    if (node.parent_id) {
+      const children = childrenByParent.get(node.parent_id) ?? [];
+      children.push(node);
+      childrenByParent.set(node.parent_id, children);
+    } else {
+      const roots = rootsBySubwork.get(node.subwork_id) ?? [];
+      roots.push(node);
+      rootsBySubwork.set(node.subwork_id, roots);
+    }
+  }
+
+  const assignedPositionIds = new Set(assignments.map((assignment) => assignment.position_id));
+  const byNode = new Map<string, AllocationSummary>();
+  const summarizeNode = (
+    node: WorkforceAllocationSimulationNodeRow,
+    ancestorsActive = true,
+  ): AllocationSummary => {
+    const effectiveActive = ancestorsActive && node.active;
+    let summary: AllocationSummary;
+    if (node.node_type === "POSITION") {
+      summary = {
+        positions: effectiveActive ? 1 : 0,
+        allocated: effectiveActive && assignedPositionIds.has(node.id) ? 1 : 0,
+      };
+    } else {
+      const childSummary = (childrenByParent.get(node.id) ?? []).reduce<AllocationSummary>(
+        (total, child) => {
+          const childResult = summarizeNode(child, effectiveActive);
+          return {
+            positions: total.positions + childResult.positions,
+            allocated: total.allocated + childResult.allocated,
+          };
+        },
+        EMPTY_SUMMARY,
+      );
+      summary = effectiveActive ? childSummary : EMPTY_SUMMARY;
+    }
+    byNode.set(node.id, summary);
+    return summary;
+  };
+
+  const subworkById = new Map(subworks.map((subwork) => [subwork.id, subwork]));
+  for (const [subworkId, roots] of rootsBySubwork) {
+    const subworkActive = subworkById.get(subworkId)?.active ?? false;
+    for (const root of roots) summarizeNode(root, subworkActive);
+  }
+
+  const bySubwork = new Map<string, AllocationSummary>();
+  for (const subwork of subworks) {
+    const summary = subwork.active
+      ? (rootsBySubwork.get(subwork.id) ?? []).reduce<AllocationSummary>(
+          (total, root) => {
+            const rootSummary = byNode.get(root.id) ?? EMPTY_SUMMARY;
+            return {
+              positions: total.positions + rootSummary.positions,
+              allocated: total.allocated + rootSummary.allocated,
+            };
+          },
+          EMPTY_SUMMARY,
+        )
+      : EMPTY_SUMMARY;
+    bySubwork.set(subwork.id, summary);
+  }
+
+  const total = [...bySubwork.values()].reduce<AllocationSummary>(
+    (sum, summary) => ({
+      positions: sum.positions + summary.positions,
+      allocated: sum.allocated + summary.allocated,
+    }),
+    EMPTY_SUMMARY,
+  );
+
+  return { byNode, bySubwork, total };
+}
+
 export function WorkforceAllocationSimulation({
   works,
   simulations,
@@ -106,6 +193,15 @@ export function WorkforceAllocationSimulation({
   const simulationAssignments = useMemo(
     () => assignments.filter((assignment) => assignment.simulation_id === simulation?.id),
     [assignments, simulation?.id],
+  );
+  const allocationSummaries = useMemo(
+    () =>
+      summarizeWorkforceAllocationSimulation(
+        simulationSubworks,
+        simulationNodes,
+        simulationAssignments,
+      ),
+    [simulationAssignments, simulationNodes, simulationSubworks],
   );
   const anyExpanded = expandedSubworks.size > 0 || expandedNodes.size > 0;
   const employeeById = useMemo(
@@ -370,6 +466,9 @@ export function WorkforceAllocationSimulation({
     const children = childrenByParent.get(node.id) ?? [];
     const isOpen = expandedNodes.has(node.id);
     const effectiveActive = ancestorsActive && node.active;
+    const summary = effectiveActive
+      ? allocationSummaries.byNode.get(node.id) ?? EMPTY_SUMMARY
+      : EMPTY_SUMMARY;
 
     return (
       <li key={node.id} className="space-y-1">
@@ -405,11 +504,9 @@ export function WorkforceAllocationSimulation({
               </span>
             ) : null}
           </span>
-          {node.node_type === "POSITION" ? (
-            <span className={`rounded-full px-2 py-0.5 text-xs ${employee ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
-              {employee ? "Ocupada na simulação" : "Vaga"}
-            </span>
-          ) : null}
+          <span className="whitespace-nowrap text-xs text-muted-foreground">
+            {summary.allocated}/{summary.positions} ocupadas
+          </span>
           {!node.active ? <span className="text-xs">Inativa</span> : null}
           {childType && canCreate[childType] && effectiveActive ? (
             <Button type="button" size="sm" variant="outline" onClick={() => addNode(node.subwork_id, node, childType)} disabled={pending}>
@@ -531,7 +628,8 @@ export function WorkforceAllocationSimulation({
             <div>
               <h2 className="font-semibold">Simulação — {simulation.work_name}</h2>
               <p className="text-sm text-muted-foreground">
-                Cenário independente · {simulationAssignments.length} funcionário(s) alocado(s) na simulação
+                Cenário independente · {allocationSummaries.total.allocated}/
+                {allocationSummaries.total.positions} posições ocupadas
               </p>
             </div>
             {canCreateSubworks ? (
@@ -567,6 +665,7 @@ export function WorkforceAllocationSimulation({
               {simulationSubworks.map((subwork) => {
                 const roots = (nodesBySubwork.get(subwork.id) ?? []).filter((node) => !node.parent_id);
                 const isSubworkOpen = expandedSubworks.has(subwork.id);
+                const summary = allocationSummaries.bySubwork.get(subwork.id) ?? EMPTY_SUMMARY;
                 return (
                   <section key={subwork.id} className="space-y-2 rounded-md border p-3">
                     <div className={`flex flex-wrap items-center gap-2 ${subwork.active ? "" : "text-muted-foreground"}`}>
@@ -585,6 +684,9 @@ export function WorkforceAllocationSimulation({
                       </button>
                       <h3 className="min-w-0 flex-1 font-medium">{subwork.name}</h3>
                       <span className="text-xs text-muted-foreground">Sub-obra</span>
+                      <span className="whitespace-nowrap text-xs text-muted-foreground">
+                        {summary.allocated}/{summary.positions} ocupadas
+                      </span>
                       {!subwork.active ? <span className="text-xs">Inativa</span> : null}
                       {canCreate.AREA && subwork.active ? (
                         <Button type="button" size="sm" variant="outline" onClick={() => addNode(subwork.id, null, "AREA")} disabled={pending}>

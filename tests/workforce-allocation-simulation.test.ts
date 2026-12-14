@@ -22,7 +22,10 @@ vi.mock("@/lib/actions/workforce-allocation-simulation.actions", () => ({
   updateWorkforceAllocationSimulationSubworkAction: vi.fn(),
 }));
 
-import { WorkforceAllocationSimulation } from "@/components/rh/WorkforceAllocationSimulation";
+import {
+  summarizeWorkforceAllocationSimulation,
+  WorkforceAllocationSimulation,
+} from "@/components/rh/WorkforceAllocationSimulation";
 import type {
   WorkforceAllocationSimulationAssignmentRow,
   WorkforceAllocationSimulationNodeRow,
@@ -134,6 +137,66 @@ function render(overrides: Partial<Parameters<typeof WorkforceAllocationSimulati
 }
 
 describe("simulação da estrutura de alocação", () => {
+  it("mostra as contagens gerais e da sub-obra mesmo com a árvore recolhida", () => {
+    const markup = render();
+
+    expect(markup).toContain("1/1 posições ocupadas");
+    expect(markup).toContain("1/1 ocupadas");
+  });
+
+  it("calcula posições e alocações em todos os níveis da árvore", () => {
+    const shift: WorkforceAllocationSimulationNodeRow = {
+      ...position,
+      id: "shift-1",
+      parent_id: area.id,
+      node_type: "SHIFT",
+      name: "Turno A",
+    };
+    const workCenter: WorkforceAllocationSimulationNodeRow = {
+      ...position,
+      id: "center-1",
+      parent_id: shift.id,
+      node_type: "WORK_CENTER",
+      name: "Centro de Solda",
+    };
+    const treePosition = { ...position, parent_id: workCenter.id };
+    const summaries = summarizeWorkforceAllocationSimulation(
+      [subwork],
+      [area, shift, workCenter, treePosition],
+      [assignment],
+    );
+
+    for (const id of [area.id, shift.id, workCenter.id, treePosition.id]) {
+      expect(summaries.byNode.get(id)).toEqual({ positions: 1, allocated: 1 });
+    }
+    expect(summaries.bySubwork.get(subwork.id)).toEqual({ positions: 1, allocated: 1 });
+    expect(summaries.total).toEqual({ positions: 1, allocated: 1 });
+  });
+
+  it("não conta posições nem alocações em subárvores inativas", () => {
+    const inactiveSubwork = { ...subwork, active: false };
+    const inactiveSubworkSummaries = summarizeWorkforceAllocationSimulation(
+      [inactiveSubwork],
+      [area, { ...position, parent_id: area.id }],
+      [assignment],
+    );
+
+    expect(inactiveSubworkSummaries.byNode.get(area.id)).toEqual({ positions: 0, allocated: 0 });
+    expect(inactiveSubworkSummaries.byNode.get(position.id)).toEqual({ positions: 0, allocated: 0 });
+    expect(inactiveSubworkSummaries.bySubwork.get(subwork.id)).toEqual({ positions: 0, allocated: 0 });
+    expect(inactiveSubworkSummaries.total).toEqual({ positions: 0, allocated: 0 });
+
+    const inactiveArea = { ...area, active: false };
+    const inactiveNodeSummaries = summarizeWorkforceAllocationSimulation(
+      [subwork],
+      [inactiveArea, { ...position, parent_id: inactiveArea.id }],
+      [assignment],
+    );
+    expect(inactiveNodeSummaries.byNode.get(inactiveArea.id)).toEqual({ positions: 0, allocated: 0 });
+    expect(inactiveNodeSummaries.byNode.get(position.id)).toEqual({ positions: 0, allocated: 0 });
+    expect(inactiveNodeSummaries.bySubwork.get(subwork.id)).toEqual({ positions: 0, allocated: 0 });
+  });
+
   it("inicia a árvore recolhida e sinaliza que a simulação é uma cópia independente", () => {
     const markup = render();
 

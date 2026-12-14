@@ -210,6 +210,13 @@ export const NAV_ENTRIES: NavEntry[] = [
       },
       {
         type: "item",
+        href: "/gerencial/dre-projecao-custo-func-cargo",
+        label: "DRE Projeção Custo Func Cargo",
+        icon: ChartColumn,
+        permission: "gerencial.dre_costs.view",
+      },
+      {
+        type: "item",
         href: "/gerencial/custo-fun-sal-base",
         label: "Custo Fun Sal Base",
         icon: CircleDollarSign,

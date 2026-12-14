@@ -5432,3 +5432,179 @@ describe("151_workforce_allocation_simulations", () => {
     ]);
   });
 });
+
+describe("156_workforce_allocation_simulation_scope_copy", () => {
+  it("copia sub-obra e subárvores em qualquer nível, preservando o restante da simulação", async () => {
+    await asSuperUser(db);
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Obra para cópia parcial 156')
+       returning id`,
+    );
+    const workId = workRows[0]?.id as string;
+    const { rows: subworkRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_subworks (work_id, name)
+       values ($1, 'Sub-obra para cópia parcial 156')
+       returning id`,
+      [workId],
+    );
+    const subworkId = subworkRows[0]?.id as string;
+    const { rows: roleRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_roles (work_id, name, level, base_salary)
+       values ($1, 'Cargo para cópia 156', 'I-A', 3000)
+       returning id`,
+      [workId],
+    );
+    const roleId = roleRows[0]?.id as string;
+    const { rows: areaRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, work_id, subwork_id, name)
+       values ('AREA', $1, $2, 'Área oficial 156')
+       returning id`,
+      [workId, subworkId],
+    );
+    const areaId = areaRows[0]?.id as string;
+    const { rows: shiftRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values ('SHIFT', $1, $2, $3, 'Turno oficial 156')
+       returning id`,
+      [areaId, workId, subworkId],
+    );
+    const shiftId = shiftRows[0]?.id as string;
+    const { rows: centerRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values ('WORK_CENTER', $1, $2, $3, 'Centro oficial 156')
+       returning id`,
+      [shiftId, workId, subworkId],
+    );
+    const centerId = centerRows[0]?.id as string;
+    const { rows: positionRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name, workforce_role_id)
+       values ('POSITION', $1, $2, $3, 'Posição oficial 156', $4)
+       returning id`,
+      [centerId, workId, subworkId, roleId],
+    );
+    const positionId = positionRows[0]?.id as string;
+    const { rows: employeeRows } = await db.query<{ id: string }>(
+      `insert into public.employees (company_code, company_name, registration, name)
+       values ('752', 'SRS DESENVOLVIMENTO LTDA', 'SIM-156', 'Funcionário simulação 156')
+       returning id`,
+    );
+    const employeeId = employeeRows[0]?.id as string;
+    const adminId = await createUser(db, "allocation-simulation-scope-156@test.local", "ADMIN");
+
+    await asUser(db, "authenticated", adminId);
+    await db.query(
+      `select public.transfer_employee_workforce_allocation($1::uuid, $2::uuid)`,
+      [employeeId, positionId],
+    );
+
+    const { rows: simulationRows } = await db.query<{ id: string }>(
+      `select public.copy_workforce_allocation_simulation_scope($1::uuid, 'NODE', $2::uuid) as id`,
+      [workId, positionId],
+    );
+    const simulationId = simulationRows[0]?.id as string;
+    const { rows: initialTree } = await db.query<{
+      node_type: string;
+      source_node_id: string;
+      parent_id: string | null;
+    }>(
+      `select node_type, source_node_id, parent_id
+         from public.workforce_allocation_simulation_nodes
+        where simulation_id = $1
+        order by case node_type when 'AREA' then 1 when 'SHIFT' then 2
+                  when 'WORK_CENTER' then 3 else 4 end`,
+      [simulationId],
+    );
+    expect(initialTree).toEqual([
+      { node_type: "AREA", source_node_id: areaId, parent_id: null },
+      { node_type: "SHIFT", source_node_id: shiftId, parent_id: areaId },
+      { node_type: "WORK_CENTER", source_node_id: centerId, parent_id: shiftId },
+      { node_type: "POSITION", source_node_id: positionId, parent_id: centerId },
+    ]);
+
+    await asSuperUser(db);
+    await db.query(
+      `update public.workforce_allocation_simulation_nodes
+          set name = 'Área alterada somente na simulação'
+        where simulation_id = $1 and source_node_id = $2`,
+      [simulationId, areaId],
+    );
+    await db.query(
+      `insert into public.workforce_allocation_simulation_nodes
+         (id, simulation_id, subwork_id, node_type, name, source_node_id)
+       values (gen_random_uuid(), $1, $2, 'AREA', 'Área criada na simulação', null)`,
+      [simulationId, subworkId],
+    );
+    await db.query(
+      `update public.workforce_allocation_nodes
+          set name = 'Centro oficial atualizado 156'
+        where id = $1`,
+      [centerId],
+    );
+
+    await asUser(db, "authenticated", adminId);
+    await db.query(
+      `select public.copy_workforce_allocation_simulation_scope($1::uuid, 'NODE', $2::uuid)`,
+      [workId, centerId],
+    );
+    const { rows: refreshedBranch } = await db.query<{ name: string; node_type: string }>(
+      `select name, node_type
+         from public.workforce_allocation_simulation_nodes
+        where simulation_id = $1
+        order by node_type, name`,
+      [simulationId],
+    );
+    expect(refreshedBranch).toContainEqual({
+      name: "Área alterada somente na simulação",
+      node_type: "AREA",
+    });
+    expect(refreshedBranch).toContainEqual({
+      name: "Centro oficial atualizado 156",
+      node_type: "WORK_CENTER",
+    });
+    expect(refreshedBranch).toContainEqual({
+      name: "Área criada na simulação",
+      node_type: "AREA",
+    });
+
+    await db.query(
+      `select public.copy_workforce_allocation_simulation_scope($1::uuid, 'NODE', $2::uuid)`,
+      [workId, shiftId],
+    );
+    await db.query(
+      `select public.copy_workforce_allocation_simulation_scope($1::uuid, 'NODE', $2::uuid)`,
+      [workId, areaId],
+    );
+    await db.query(
+      `select public.copy_workforce_allocation_simulation_scope($1::uuid, 'SUBWORK', $2::uuid)`,
+      [workId, subworkId],
+    );
+    const { rows: finalNodes } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_simulation_nodes
+        where simulation_id = $1`,
+      [simulationId],
+    );
+    const { rows: finalAssignments } = await db.query<{ employee_id: string; position_id: string }>(
+      `select employee_id, position_id
+         from public.workforce_allocation_simulation_assignments
+        where simulation_id = $1`,
+      [simulationId],
+    );
+    expect(finalNodes[0]?.count).toBe(4);
+    expect(finalAssignments).toEqual([{ employee_id: employeeId, position_id: positionId }]);
+
+    await asSuperUser(db);
+    const { rows: officialLink } = await db.query<{ position_id: string; ended_at: string | null }>(
+      `select position_id, ended_at
+         from public.workforce_allocation_links
+        where employee_id = $1 and ended_at is null`,
+      [employeeId],
+    );
+    expect(officialLink).toEqual([{ position_id: positionId, ended_at: null }]);
+  });
+});

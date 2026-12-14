@@ -3060,6 +3060,14 @@ export type Database = {
         Args: { p_work_id: string };
         Returns: string;
       };
+      copy_workforce_allocation_simulation_scope: {
+        Args: {
+          p_work_id: string;
+          p_scope_type: "SUBWORK" | "NODE";
+          p_source_id: string;
+        };
+        Returns: string;
+      };
       create_workforce_allocation_simulation_subwork: {
         Args: { p_simulation_id: string; p_name: string };
         Returns: string;

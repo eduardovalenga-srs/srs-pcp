@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { startTransition, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleUserRound,
+  Copy,
   FolderTree,
   Loader2,
   MapPin,
@@ -20,6 +21,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import {
+  copyWorkforceAllocationSimulationScopeAction,
+  createWorkforceAllocationSimulationAction,
+} from "@/lib/actions/workforce-allocation-simulation.actions";
 import {
   createWorkforceSubworkAction,
   createWorkforceWorkAction,
@@ -128,6 +133,7 @@ export function WorkforceAllocationBoard({
   canDeactivate,
   canDelete,
   canAssign,
+  simulatedWorkIds,
   canManageExceptions,
 }: {
   legacyNodes: EmployeeAllocationNodeRow[];
@@ -145,6 +151,7 @@ export function WorkforceAllocationBoard({
   canDeactivate: boolean;
   canDelete: boolean;
   canAssign: boolean;
+  simulatedWorkIds: string[];
   canManageExceptions: boolean;
 }) {
   const router = useRouter();
@@ -154,6 +161,7 @@ export function WorkforceAllocationBoard({
   const [dialog, setDialog] = useState<TreeDialog | null>(null);
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState("");
+  const simulatedWorkIdSet = new Set(simulatedWorkIds);
 
   // Seletores em cascata do diálogo de alocação.
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
@@ -172,6 +180,7 @@ export function WorkforceAllocationBoard({
     [legacyNodes],
   );
   const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const workById = useMemo(() => new Map(works.map((work) => [work.id, work])), [works]);
 
   const subworksByWork = useMemo(() => {
     const map = new Map<string, WorkforceAllocationSubwork[]>();
@@ -280,7 +289,6 @@ export function WorkforceAllocationBoard({
   }, [childrenByParent, employeeByWorkforcePosition, nodes]);
 
   const summaryBySubwork = useMemo(() => {
-    const workById = new Map(works.map((work) => [work.id, work]));
     const summaries = new Map<string, NodeSummary>();
 
     for (const subwork of subworks) {
@@ -302,7 +310,7 @@ export function WorkforceAllocationBoard({
     }
 
     return summaries;
-  }, [areasBySubwork, summaryByNode, subworks, works]);
+  }, [areasBySubwork, summaryByNode, subworks, workById]);
 
   const summaryByWork = useMemo(() => {
     const summaries = new Map<string, NodeSummary>();
@@ -546,6 +554,58 @@ export function WorkforceAllocationBoard({
     } finally {
       setPending(false);
     }
+  }
+
+  function copyAllocationToSimulation(
+    work: WorkforceAllocationWork,
+    scopeType: "WORK" | "SUBWORK" | "NODE",
+    sourceId: string,
+    itemLabel: string,
+  ) {
+    if (pending) return;
+    if (scopeType === "WORK" && !work.active) {
+      toast.error("Ative a obra antes de gerar uma nova cópia completa.");
+      return;
+    }
+
+    const alreadyHasSimulation = simulatedWorkIdSet.has(work.id);
+    const confirmation =
+      scopeType === "WORK"
+        ? alreadyHasSimulation
+          ? `Recriar a simulação completa de "${work.name}"? Todas as alterações e alocações deste cenário serão substituídas pela estrutura oficial atual.`
+          : `Copiar toda a estrutura e as alocações atuais da obra "${work.name}" para uma nova simulação?`
+        : alreadyHasSimulation
+          ? `Copiar "${itemLabel}" para a simulação de "${work.name}"? Este item e seus níveis abaixo serão atualizados com os dados oficiais; o restante do cenário será preservado.`
+          : `Criar uma simulação de "${work.name}" a partir de "${itemLabel}"? Serão copiados este item, seus níveis abaixo e os ancestrais necessários para manter a árvore válida.`;
+    if (!window.confirm(confirmation)) return;
+
+    setPending(true);
+    startTransition(() => {
+      void (async () => {
+        try {
+          const result =
+            scopeType === "WORK"
+              ? await createWorkforceAllocationSimulationAction({ workId: work.id })
+              : await copyWorkforceAllocationSimulationScopeAction({
+                  workId: work.id,
+                  scopeType,
+                  sourceId,
+                });
+          if (!result.success) {
+            toast.error(result.message);
+            return;
+          }
+          toast.success(result.message);
+          router.refresh();
+        } catch (error) {
+          toast.error(
+            error instanceof Error ? error.message : "Não foi possível copiar para a simulação.",
+          );
+        } finally {
+          setPending(false);
+        }
+      })();
+    });
   }
 
   async function deleteWork(work: WorkforceAllocationWork) {
@@ -942,6 +1002,23 @@ export function WorkforceAllocationBoard({
             <span className="whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs">Inativa</span>
           ) : null}
 
+          {canAssign && node.work_id ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8"
+              onClick={() =>
+                copyAllocationToSimulation(workById.get(node.work_id!)!, "NODE", node.id, node.name)
+              }
+              disabled={pending}
+              aria-label={`Copiar ${nodeTypeLabel(node.node_type)} ${node.name} e níveis abaixo para simulação`}
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden sm:inline">Copiar</span>
+            </Button>
+          ) : null}
+
           {effectiveActive && childType && canCreate[childType] ? (
             <Button
               type="button"
@@ -1112,7 +1189,8 @@ export function WorkforceAllocationBoard({
           </p>
           <p className="text-sm text-muted-foreground">
             Obras, sub-obras, cargos e custos desta aba são próprios da nova estrutura; cadastros antigos não
-            aparecem aqui nem são alterados.
+            aparecem aqui nem são alterados. Use “Copiar” em qualquer nível para atualizar apenas aquele ramo
+            na simulação, preservando o restante do cenário.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -1233,6 +1311,22 @@ export function WorkforceAllocationBoard({
                   <span className="whitespace-nowrap text-xs text-muted-foreground">
                     {workSummary.occupied}/{workSummary.positions} ocupadas
                   </span>
+                  {canAssign ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8"
+                      onClick={() =>
+                        copyAllocationToSimulation(work, "WORK", work.id, work.name)
+                      }
+                      disabled={pending || !work.active}
+                      aria-label={`Copiar toda a obra ${work.name} para simulação`}
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden />
+                      <span className="hidden sm:inline">Copiar para simulação</span>
+                    </Button>
+                  ) : null}
                   {canManageWorks ? (
                     <>
                       <Button
@@ -1329,6 +1423,27 @@ export function WorkforceAllocationBoard({
                               </span>
                               {!subwork.active ? (
                                 <span className="text-xs text-muted-foreground">· inativa</span>
+                              ) : null}
+                              {canAssign ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8"
+                                  onClick={() =>
+                                    copyAllocationToSimulation(
+                                      workById.get(subwork.work_id)!,
+                                      "SUBWORK",
+                                      subwork.id,
+                                      subwork.name,
+                                    )
+                                  }
+                                  disabled={pending}
+                                  aria-label={`Copiar sub-obra ${subwork.name} e sua árvore para simulação`}
+                                >
+                                  <Copy className="h-3.5 w-3.5" aria-hidden />
+                                  <span className="hidden sm:inline">Copiar</span>
+                                </Button>
                               ) : null}
                               {canManageSubworks ? (
                                 <>

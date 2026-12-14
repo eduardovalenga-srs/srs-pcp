@@ -557,6 +557,140 @@ describe("Projeção DRE", () => {
     ]);
   });
 
+  it("projeta o salário do nível selecionado para o cargo do funcionário", () => {
+    const result = buildWorkforceCostDre({
+      works: [work("client", "Obra A")],
+      subworks: [subwork("location", "client", "Sub-obra 1")],
+      workforceRoles: [
+        {
+          id: "role-base",
+          work_id: "client",
+          subwork_id: null,
+          name: "Soldador",
+          level: "I-A",
+          description: null,
+          base_salary: 2800,
+          active: true,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          created_by: null,
+          updated_by: null,
+        },
+        {
+          id: "role-assigned",
+          work_id: "client",
+          subwork_id: null,
+          name: "soldador",
+          level: "II-B",
+          description: null,
+          base_salary: 3500,
+          active: true,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          created_by: null,
+          updated_by: null,
+        },
+      ],
+      employees: [
+        {
+          id: "employee-1",
+          name: "Funcionário",
+          workforce_assignment: {
+            clientId: "client",
+            locationId: "location",
+            roleId: "role-assigned",
+          },
+        },
+      ],
+      remunerations: [
+        {
+          employee_id: "employee-1",
+          amount: 5000,
+          basis: "MENSAL",
+          effective_date: null,
+        },
+      ],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      salaryBasis: "ROLE",
+      roleSalaryLevel: "I-A",
+      administrativeAllocationAmount: 0,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows[0]?.employees[0]).toMatchObject({
+      salary: 2800,
+      sourceAmount: 2800,
+      basis: "Cargo cadastrado — nível I-A",
+      roleName: "Soldador",
+      roleLevel: "I-A",
+    });
+    expect(result.rows[0]?.payroll).toBe(2800);
+  });
+
+  it("não usa folha quando o cargo não tem salário cadastrado no nível selecionado", () => {
+    const result = buildWorkforceCostDre({
+      works: [work("client", "Obra A")],
+      subworks: [subwork("location", "client", "Sub-obra 1")],
+      workforceRoles: [
+        {
+          id: "role-assigned",
+          work_id: "client",
+          subwork_id: null,
+          name: "Soldador",
+          level: "II-B",
+          description: null,
+          base_salary: 3500,
+          active: true,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          created_by: null,
+          updated_by: null,
+        },
+      ],
+      employees: [
+        {
+          id: "employee-1",
+          name: "Funcionário",
+          workforce_assignment: {
+            clientId: "client",
+            locationId: "location",
+            roleId: "role-assigned",
+          },
+        },
+      ],
+      remunerations: [
+        {
+          employee_id: "employee-1",
+          amount: 5000,
+          basis: "MENSAL",
+          effective_date: null,
+        },
+      ],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      salaryBasis: "ROLE",
+      roleSalaryLevel: "I-A",
+      administrativeAllocationAmount: 0,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows[0]?.employees[0]).toMatchObject({
+      salary: null,
+      sourceAmount: null,
+      roleName: "Soldador",
+      roleLevel: "I-A",
+    });
+    expect(result.rows[0]?.missingSalaryCount).toBe(1);
+    expect(result.rows[0]?.payroll).toBe(0);
+  });
+
   it("usa o salário I-A do cargo quando a remuneração importada está zerada", () => {
     const result = buildWorkforceCostDre({
       works: [work("client", "Obra A")],

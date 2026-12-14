@@ -69,6 +69,20 @@ export async function createWorkforceAllocationSimulation(
   return data;
 }
 
+export async function copyWorkforceAllocationSimulationScope(
+  client: SupabaseServer,
+  input: { workId: string; scopeType: "SUBWORK" | "NODE"; sourceId: string },
+): Promise<string> {
+  const { data, error } = await client.rpc("copy_workforce_allocation_simulation_scope", {
+    p_work_id: input.workId,
+    p_scope_type: input.scopeType,
+    p_source_id: input.sourceId,
+  });
+  assertOk(error, "Não foi possível copiar o item para a simulação");
+  if (!data) throw new Error("A cópia não foi retornada após a operação.");
+  return data;
+}
+
 export async function createWorkforceAllocationSimulationSubwork(
   client: SupabaseServer,
   input: { simulationId: string; name: string },

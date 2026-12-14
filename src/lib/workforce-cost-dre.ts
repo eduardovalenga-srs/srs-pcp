@@ -20,6 +20,10 @@ import {
 } from "@/lib/workforce-costs";
 import { calculateRoleEpiMonthlyCosts } from "@/lib/workforce-epis";
 import { resolveWorkforceSalaryFallback } from "@/lib/workforce-salary-fallback";
+import {
+  normalizeWorkforceRoleName,
+  type WorkforceRoleLevel,
+} from "@/lib/types/workforce-allocation";
 
 export const DEFAULT_ADMINISTRATIVE_ALLOCATION = 140_000;
 
@@ -448,6 +452,7 @@ export function buildWorkforceCostDre(input: {
   epis?: readonly WorkforceEpiRow[];
   roleEpis?: readonly WorkforceRoleEpiRow[];
   salaryBasis?: WorkforceCostSalaryBasis;
+  roleSalaryLevel?: WorkforceRoleLevel;
   administrativeAllocationAmount?: number;
   referenceDate: string;
 }): WorkforceCostDreResult {
@@ -516,20 +521,32 @@ export function buildWorkforceCostDre(input: {
   } {
     const remuneration = remunerationByEmployee.get(employee.id);
     const role = workforceRoleById.get(employee.workforce_assignment?.roleId ?? "");
+    const salaryRole =
+      role && input.roleSalaryLevel
+        ? input.workforceRoles?.find(
+            (candidate) =>
+              candidate.work_id === role.work_id &&
+              normalizeWorkforceRoleName(candidate.name) ===
+                normalizeWorkforceRoleName(role.name) &&
+              candidate.level.trim().toUpperCase() === input.roleSalaryLevel,
+          )
+        : role;
     const roleSalary =
-      role?.base_salary === null || role?.base_salary === undefined
+      salaryRole?.base_salary === null || salaryRole?.base_salary === undefined
         ? null
-        : roundMoney(toNumber(role.base_salary));
+        : roundMoney(toNumber(salaryRole.base_salary));
 
     if (salaryBasis === "ROLE") {
       return {
         salary: roleSalary,
         sourceAmount: roleSalary,
-        basis: role ? `Cargo cadastrado — nível ${role.level}` : null,
+        basis: role
+          ? `Cargo cadastrado — nível ${input.roleSalaryLevel ?? role.level}`
+          : null,
         fallbackRoleName: null,
         fallbackUnavailable: false,
-        roleName: role?.name ?? null,
-        roleLevel: role?.level ?? null,
+        roleName: salaryRole?.name ?? role?.name ?? null,
+        roleLevel: role ? input.roleSalaryLevel ?? role.level : null,
       };
     }
 

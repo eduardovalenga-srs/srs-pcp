@@ -6,6 +6,7 @@ import { hasPermission } from "@/lib/auth/access";
 import { requirePermission } from "@/lib/auth/guards";
 import {
   assignEmployeeToWorkforceAllocationSimulation,
+  copyWorkforceAllocationSimulationScope,
   createWorkforceAllocationSimulation,
   createWorkforceAllocationSimulationNode,
   createWorkforceAllocationSimulationSubwork,
@@ -49,6 +50,31 @@ export async function createWorkforceAllocationSimulationAction(input: {
     await createWorkforceAllocationSimulation(client, input.workId);
     revalidateSimulationViews();
     return { success: true, message: "Cópia da obra gerada. A simulação está isolada da estrutura oficial." };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+export async function copyWorkforceAllocationSimulationScopeAction(input: {
+  workId: string;
+  scopeType: "SUBWORK" | "NODE";
+  sourceId: string;
+}): Promise<WorkforceAllocationSimulationActionResult> {
+  try {
+    await requirePermission("rh.allocations.assign");
+    if (!input?.workId || !input?.sourceId) {
+      throw new Error("Selecione o item que será copiado.");
+    }
+    if (input.scopeType !== "SUBWORK" && input.scopeType !== "NODE") {
+      throw new Error("Nível de cópia inválido.");
+    }
+    const client = await createClient();
+    await copyWorkforceAllocationSimulationScope(client, input);
+    revalidateSimulationViews();
+    return {
+      success: true,
+      message: "Item copiado para a simulação. O restante do cenário foi preservado.",
+    };
   } catch (error) {
     return failed(error);
   }
