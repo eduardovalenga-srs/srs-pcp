@@ -739,6 +739,86 @@ describe("migration 070 — save_process_schedule", () => {
       db.query(`select public.save_process_schedule($1, null, $2::jsonb)`, [processId, "[]"]),
     ).rejects.toThrow(/data de início/i);
   });
+
+  it("salva uma fila grande em lote e atribui uma única posição por OF", async () => {
+    await asSuperUser(db);
+    await db.query(
+      `insert into public.orders (code, type, customer_name, status)
+       select 'OF-SEQ-BULK-' || lpad(n::text, 3, '0'), 'OF', 'Cliente lote', 'PLANEJADO'
+         from generate_series(1, 120) as n`,
+    );
+    await db.query(
+      `insert into public.order_items (order_id, description, quantity, unit_weight_kg)
+       select o.id, 'Item lote', 1, 1
+         from public.orders o
+        where o.code like 'OF-SEQ-BULK-%'`,
+    );
+    await db.query(
+      `insert into public.production_processes (order_item_id, process_id, status)
+       select oi.id, $1, 'NAO_INICIADO'
+         from public.order_items oi
+         join public.orders o on o.id = oi.order_id
+        where o.code like 'OF-SEQ-BULK-%'`,
+      [processId],
+    );
+
+    const { rows: bulkOrders } = await db.query<{ id: string; code: string }>(
+      `select id, code
+         from public.orders
+        where code like 'OF-SEQ-BULK-%'
+        order by code desc`,
+    );
+    await asUser(db, "authenticated", adminId);
+    await db.query(`select public.save_process_schedule($1, $2, $3::jsonb)`, [
+      processId,
+      "2026-10-11",
+      JSON.stringify(
+        bulkOrders.map((order, index) => ({
+          order_id: order.id,
+          position: index + 1,
+          notes: index === 0 ? "Prioridade em lote" : null,
+        })),
+      ),
+    ]);
+
+    const { rows: saved } = await db.query<{
+      code: string;
+      first_sequence: number;
+      last_sequence: number;
+    }>(
+      `select o.code,
+              min(oi.seq)::int as first_sequence,
+              max(oi.seq)::int as last_sequence
+         from public.orders o
+         join public.order_items oi on oi.order_id = o.id
+        where o.code like 'OF-SEQ-BULK-%'
+        group by o.code
+        order by first_sequence`,
+    );
+    expect(saved).toHaveLength(120);
+    expect(saved.every((row) => row.first_sequence === row.last_sequence)).toBe(true);
+    expect(saved.map((row) => row.code)).toEqual(bulkOrders.map((order) => order.code));
+    expect(new Set(saved.map((row) => row.first_sequence)).size).toBe(120);
+
+    const { rows: savedNotes } = await db.query<{ notes: string | null }>(
+      `select notes
+         from public.order_process_schedules
+        where process_id = $1
+          and order_id = $2`,
+      [processId, bulkOrders[0]?.id],
+    );
+    expect(savedNotes[0]?.notes).toBe("Prioridade em lote");
+  });
+
+  it("limita o timeout de 60s à RPC de salvamento", async () => {
+    await asSuperUser(db);
+    const { rows } = await db.query<{ config: string[] | null }>(
+      `select p.proconfig as config
+         from pg_proc p
+        where p.oid = 'public.save_process_schedule(uuid,date,jsonb)'::regprocedure`,
+    );
+    expect(rows[0]?.config).toContain("statement_timeout=60s");
+  });
 });
 
 describe("migration 071 — apply_of_import grava a família", () => {
