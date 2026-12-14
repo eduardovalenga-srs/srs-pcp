@@ -161,7 +161,18 @@ export function EmployeeCostTable({
                     </div>
                   ) : null}
                 </td>
-                <MoneyCell value={employee.salary} />
+                <td className="px-3 py-2 text-right align-top tabular-nums">
+                  {employee.salary === null ? "—" : CURRENCY.format(employee.salary)}
+                  {salaryBasis === "PAYROLL" && employee.fallbackRoleName ? (
+                    <span className="block text-xs text-muted-foreground">
+                      Referência I-A · {employee.fallbackRoleName}
+                    </span>
+                  ) : salaryBasis === "PAYROLL" && employee.fallbackUnavailable ? (
+                    <span className="block text-xs text-amber-700 dark:text-amber-400">
+                      Nível I-A indisponível
+                    </span>
+                  ) : null}
+                </td>
                 <MoneyCell value={employee.charges} />
                 <MoneyCell value={employee.provisions} />
                 <MoneyCell value={employee.benefits} />
@@ -206,7 +217,7 @@ export function EmployeeCostTable({
         <p className="mt-1">
           {salaryBasis === "ROLE"
             ? "A base salarial não é substituída pela remuneração importada. Funcionários sem cargo/nível ou sem salário cadastrado ficam sinalizados como custo parcial."
-            : "A base importada da remuneração é preservada como referência, mas o valor é usado diretamente, sem multiplicar novamente por horas."}{" "}
+            : "A remuneração importada é usada diretamente, sem multiplicar por horas; quando vier zerada, usa-se como referência o salário I-A do cargo atual, sem alterar a folha importada."}{" "}
           A tela apresenta uma estimativa com os dados vigentes na data de referência.
         </p>
       </div>

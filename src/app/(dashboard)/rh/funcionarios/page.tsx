@@ -10,7 +10,10 @@ import {
 import { getEmployeePhotoUrls } from "@/lib/repositories/employee-photos.repository";
 import { getEmployeePayrollBases } from "@/lib/repositories/employee-payroll-basis.repository";
 import { getEmployeeRemunerations } from "@/lib/repositories/employee-remunerations.repository";
-import { getActiveWorkforceAllocationAssignments } from "@/lib/repositories/workforce-allocation.repository";
+import {
+  getActiveWorkforceAllocationAssignments,
+  getWorkforceAllocationRoles,
+} from "@/lib/repositories/workforce-allocation.repository";
 import type {
   EmployeeDismissalPlanSummary,
   EmployeePayrollBasisSummary,
@@ -22,6 +25,7 @@ import {
   type EmployeeListRow,
 } from "@/lib/utils/employee-list";
 import { todayISODate } from "@/lib/utils/dates";
+import { withWorkforceSalaryFallbacks } from "@/lib/workforce-salary-fallback";
 import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { Header } from "@/components/layout/Header";
@@ -89,6 +93,24 @@ export default async function FuncionariosPage() {
     if (canViewRemuneration) {
       try {
         remunerations = await getEmployeeRemunerations(client);
+        if (remunerations.some((item) => item.amount === 0)) {
+          try {
+            const roles = await getWorkforceAllocationRoles(client);
+            remunerations = withWorkforceSalaryFallbacks(
+              remunerations,
+              allocationAssignments,
+              roles,
+              todayISODate(),
+            );
+          } catch (error) {
+            // A remuneração original segue disponível se o catálogo de cargos
+            // não puder ser consultado pelo perfil atual.
+            console.error(
+              "[funcionarios] Não foi possível consultar os salários I-A dos cargos.",
+              error instanceof Error ? error.message : error,
+            );
+          }
+        }
       } catch (error) {
         // A lista funcional continua disponível mesmo se a leitura da
         // remuneração falhar; o salário nunca é registrado em log.

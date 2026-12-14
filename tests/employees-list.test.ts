@@ -21,6 +21,7 @@ import {
   DEFAULT_EMPLOYEE_FILTERS,
   parseEmployeeListFilters,
   sortEmployees,
+  toggleDismissalWindow,
   withWorkforceAllocations,
 } from "@/lib/utils/employee-list";
 import type { EmployeeListDataRow } from "@/lib/utils/employee-list";
@@ -36,6 +37,7 @@ const emptyFilters: EmployeeListFilters = {
   company: "",
   status: "ALL",
   experience: "ALL",
+  dismissalWindow: "ALL",
   registeredClient: "",
   registeredFunction: "",
   allocationWork: "",
@@ -171,6 +173,72 @@ describe("filterEmployees", () => {
     ).toEqual([second90]);
   });
 
+  it("filtra desligamentos previstos por janela, somente para intenções abertas e datas futuras", () => {
+    const within45 = employee({ id: "dismissal-45", admission_date: "2026-02-10" });
+    const within90 = employee({ id: "dismissal-90", admission_date: "2026-03-01" });
+    const expired = employee({ id: "dismissal-expired", admission_date: "2025-11-01" });
+    const withoutPlan = employee({ id: "dismissal-unmarked", admission_date: "2026-02-10" });
+    const list = [within45, within90, expired, withoutPlan];
+    const plans = {
+      [within45.id]: {
+        employee_id: within45.id,
+        status: "OPEN" as const,
+        note: null,
+        updated_at: "2026-02-10T12:00:00Z",
+      },
+      [within90.id]: {
+        employee_id: within90.id,
+        status: "OPEN" as const,
+        note: null,
+        updated_at: "2026-02-10T12:00:00Z",
+      },
+      [expired.id]: {
+        employee_id: expired.id,
+        status: "OPEN" as const,
+        note: null,
+        updated_at: "2026-02-10T12:00:00Z",
+      },
+      [withoutPlan.id]: {
+        employee_id: withoutPlan.id,
+        status: "CANCELED" as const,
+        note: null,
+        updated_at: "2026-02-10T12:00:00Z",
+      },
+    };
+
+    expect(
+      filterEmployees(
+        list,
+        { ...emptyFilters, dismissalWindow: "NEXT_45" },
+        "2026-02-10",
+        plans,
+      ),
+    ).toEqual([within45]);
+    expect(
+      filterEmployees(
+        list,
+        { ...emptyFilters, dismissalWindow: "NEXT_90" },
+        "2026-02-10",
+        plans,
+      ),
+    ).toEqual([within45, within90]);
+    expect(
+      filterEmployees(
+        list,
+        { ...emptyFilters, dismissalWindow: "NEXT_45_AND_90" },
+        "2026-02-10",
+        plans,
+      ),
+    ).toEqual([within45, within90]);
+  });
+
+  it("alterna independentemente os filtros de 45 e 90 dias", () => {
+    expect(toggleDismissalWindow("ALL", "NEXT_45")).toBe("NEXT_45");
+    expect(toggleDismissalWindow("NEXT_45", "NEXT_90")).toBe("NEXT_45_AND_90");
+    expect(toggleDismissalWindow("NEXT_45_AND_90", "NEXT_45")).toBe("NEXT_90");
+    expect(toggleDismissalWindow("NEXT_90", "NEXT_90")).toBe("ALL");
+  });
+
   it("filtra os campos cadastrados e os níveis da nova estrutura de alocação", () => {
     expect(filterEmployees(employees, { ...emptyFilters, registeredClient: "brafer" })).toEqual([employees[0]]);
     expect(filterEmployees(employees, { ...emptyFilters, registeredFunction: "auxiliar" })).toEqual([employees[0]]);
@@ -275,6 +343,9 @@ describe("parseEmployeeListFilters", () => {
     expect(parseEmployeeListFilters({ status: "invalid" }).status).toBe("ATIVO");
     expect(parseEmployeeListFilters({ experience: "FIRST_45" }).experience).toBe("FIRST_45");
     expect(parseEmployeeListFilters({ experience: "invalid" }).experience).toBe("ALL");
+    expect(parseEmployeeListFilters({ dismissalWindow: "NEXT_45" }).dismissalWindow).toBe("NEXT_45");
+    expect(parseEmployeeListFilters({ dismissalWindow: "NEXT_90" }).dismissalWindow).toBe("NEXT_90");
+    expect(parseEmployeeListFilters({ dismissalWindow: "invalid" }).dismissalWindow).toBe("ALL");
     expect(
       parseEmployeeListFilters({
         allocationWork: "Obra A",
@@ -352,6 +423,30 @@ describe("employeesSheet", () => {
     expect(sheet.rows[0]?.[7]).toBe("45 dias · faltam 9 dia(s)");
     expect(sheet.rows[0]?.[8]).toBeInstanceOf(Date);
     expect((sheet.rows[0]?.[8] as Date).getDate()).toBe(18);
+  });
+
+  it("exporta remuneração e identifica o salário I-A de referência quando autorizado", () => {
+    const sheet = employeesSheet([employee()], {
+      today: "2026-12-09",
+      remunerations: {
+        "employee-1": {
+          employee_id: "employee-1",
+          amount: 2800,
+          basis: "MENSAL",
+          effective_date: null,
+          fallbackRoleName: "Soldador",
+        },
+      },
+    });
+
+    expect(sheet.headers).toContain("Remuneração");
+    expect(sheet.headers).toContain("Origem da remuneração");
+    expect(sheet.rows[0]?.[5]).toBe(2800);
+    expect(sheet.rows[0]?.[6]).toBe("Salário-base I-A — Soldador");
+    expect(sheet.dateColumns).toEqual([7, 8, 10]);
+
+    const withoutRemunerationPermission = employeesSheet([employee()]);
+    expect(withoutRemunerationPermission.headers).not.toContain("Remuneração");
   });
 });
 

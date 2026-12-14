@@ -557,6 +557,81 @@ describe("Projeção DRE", () => {
     ]);
   });
 
+  it("usa o salário I-A do cargo quando a remuneração importada está zerada", () => {
+    const result = buildWorkforceCostDre({
+      works: [work("client", "Obra A")],
+      subworks: [subwork("location", "client", "Sub-obra 1")],
+      workforceRoles: [
+        {
+          id: "role-base",
+          work_id: "client",
+          subwork_id: null,
+          name: "Soldador",
+          level: "I-A",
+          description: null,
+          base_salary: 2800,
+          active: true,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          created_by: null,
+          updated_by: null,
+        },
+        {
+          id: "role-assigned",
+          work_id: "client",
+          subwork_id: null,
+          name: "soldador",
+          level: "II-B",
+          description: null,
+          base_salary: 3500,
+          active: true,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          created_by: null,
+          updated_by: null,
+        },
+      ],
+      employees: [
+        {
+          id: "zero-pay",
+          name: "Remuneração zerada",
+          registered_function: "Soldador",
+          workforce_assignment: {
+            clientId: "client",
+            locationId: "location",
+            roleId: "role-assigned",
+          },
+        },
+      ],
+      remunerations: [
+        {
+          employee_id: "zero-pay",
+          amount: 0,
+          basis: "MENSAL",
+          effective_date: null,
+        },
+      ],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      salaryBasis: "PAYROLL",
+      administrativeAllocationAmount: 0,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows[0]?.payroll).toBe(2800);
+    expect(result.rows[0]?.missingSalaryCount).toBe(0);
+    expect(result.rows[0]?.employees[0]).toMatchObject({
+      salary: 2800,
+      sourceAmount: 0,
+      fallbackRoleName: "Soldador",
+      fallbackUnavailable: false,
+      basis: "MENSAL",
+    });
+  });
+
   it("marca valores sem tabela e despesas sem fonte como não apurados", () => {
     const result = buildWorkforceCostDre({
       ...{
@@ -615,6 +690,8 @@ describe("Projeção DRE", () => {
         salary: 750,
         sourceAmount: 750,
         basis: "MENSAL",
+        fallbackRoleName: null,
+        fallbackUnavailable: false,
         charges: null,
         provisions: null,
         benefits: null,

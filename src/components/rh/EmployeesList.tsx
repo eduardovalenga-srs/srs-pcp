@@ -29,6 +29,7 @@ import {
   type EmployeeListFilters,
   type EmployeeSortKey,
   type EmployeeSortState,
+  toggleDismissalWindow,
 } from "@/lib/utils/employee-list";
 import { todayISODate } from "@/lib/utils/dates";
 import {
@@ -161,12 +162,26 @@ function RemunerationCell({
   const effective = remuneration.effective_date
     ? ` · Vigência: ${dateLabel(remuneration.effective_date)}`
     : "";
+  const fallback = remuneration.fallbackRoleName
+    ? ` · Referência salarial: nível I-A — ${remuneration.fallbackRoleName}`
+    : remuneration.fallbackUnavailable
+      ? " · Salário zero; nível I-A indisponível para referência"
+      : "";
   return (
     <TableCell
       className="whitespace-nowrap tabular-nums"
-      title={`Base: ${remuneration.basis}${effective}`}
+      title={`Base: ${remuneration.basis}${effective}${fallback}`}
     >
       {CURRENCY.format(remuneration.amount)}
+      {remuneration.fallbackRoleName ? (
+        <span className="ml-1 text-xs text-muted-foreground" aria-label="Valor de referência do nível I-A">
+          (I-A)
+        </span>
+      ) : remuneration.fallbackUnavailable ? (
+        <span className="ml-1 text-xs text-amber-700 dark:text-amber-400">
+          (I-A indisponível)
+        </span>
+      ) : null}
     </TableCell>
   );
 }
@@ -212,6 +227,7 @@ function hasActiveFilters(filters: EmployeeListFilters): boolean {
     filters.company !== "" ||
     filters.status !== "ATIVO" ||
     filters.experience !== "ALL" ||
+    filters.dismissalWindow !== "ALL" ||
     filters.registeredClient !== "" ||
     filters.registeredFunction !== "" ||
     filters.allocationWork !== "" ||
@@ -304,8 +320,8 @@ export function EmployeesList({
   const [page, setPage] = useState(1);
   const [showRemuneration, setShowRemuneration] = useState(false);
   const filtered = useMemo(
-    () => filterEmployees(employees, filters, today),
-    [employees, filters, today],
+    () => filterEmployees(employees, filters, today, dismissalPlans),
+    [employees, filters, today, dismissalPlans],
   );
   const sorted = useMemo(() => sortEmployees(filtered, sort), [filtered, sort]);
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
@@ -391,6 +407,7 @@ export function EmployeesList({
               name: filters.name,
               status: filters.status,
               ...(!restricted ? { experience: filters.experience } : {}),
+              ...(!restricted ? { dismissalWindow: filters.dismissalWindow } : {}),
               allocationWork: filters.allocationWork,
               allocationSubwork: filters.allocationSubwork,
               allocationArea: filters.allocationArea,
@@ -579,7 +596,67 @@ export function EmployeesList({
                 </TableHead>
               ) : null}
               {!restricted ? (
-                <TableHead className="whitespace-nowrap">Desligamento previsto</TableHead>
+                <TableHead className="whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
+                    <span>Desligamento previsto</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={
+                          filters.dismissalWindow === "NEXT_45" ||
+                          filters.dismissalWindow === "NEXT_45_AND_90"
+                            ? "default"
+                            : "outline"
+                        }
+                        aria-label="Filtrar desligamentos previstos nos próximos 45 dias"
+                        aria-pressed={
+                          filters.dismissalWindow === "NEXT_45" ||
+                          filters.dismissalWindow === "NEXT_45_AND_90"
+                        }
+                        title="Próximos 45 dias"
+                        className="h-7 min-w-8 px-2"
+                        onClick={() =>
+                          apply({
+                            dismissalWindow: toggleDismissalWindow(
+                              filters.dismissalWindow,
+                              "NEXT_45",
+                            ),
+                          })
+                        }
+                      >
+                        45
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={
+                          filters.dismissalWindow === "NEXT_90" ||
+                          filters.dismissalWindow === "NEXT_45_AND_90"
+                            ? "default"
+                            : "outline"
+                        }
+                        aria-label="Filtrar desligamentos previstos nos próximos 90 dias"
+                        aria-pressed={
+                          filters.dismissalWindow === "NEXT_90" ||
+                          filters.dismissalWindow === "NEXT_45_AND_90"
+                        }
+                        title="Próximos 90 dias"
+                        className="h-7 min-w-8 px-2"
+                        onClick={() =>
+                          apply({
+                            dismissalWindow: toggleDismissalWindow(
+                              filters.dismissalWindow,
+                              "NEXT_90",
+                            ),
+                          })
+                        }
+                      >
+                        90
+                      </Button>
+                    </span>
+                  </span>
+                </TableHead>
               ) : null}
               <TableHead aria-sort={ariaSort(sort, "status")}>
                 <HeaderLabel

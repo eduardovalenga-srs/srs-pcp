@@ -19,6 +19,7 @@ import {
   toNumber,
 } from "@/lib/workforce-costs";
 import { calculateRoleEpiMonthlyCosts } from "@/lib/workforce-epis";
+import { resolveWorkforceSalaryFallback } from "@/lib/workforce-salary-fallback";
 
 export const DEFAULT_ADMINISTRATIVE_ALLOCATION = 140_000;
 
@@ -49,6 +50,8 @@ export type WorkforceCostDreEmployee = {
   salary: number | null;
   sourceAmount: number | null;
   basis: string | null;
+  fallbackRoleName: string | null;
+  fallbackUnavailable: boolean;
   charges: number | null;
   provisions: number | null;
   benefits: number | null;
@@ -506,6 +509,8 @@ export function buildWorkforceCostDre(input: {
     salary: number | null;
     sourceAmount: number | null;
     basis: string | null;
+    fallbackRoleName: string | null;
+    fallbackUnavailable: boolean;
     roleName: string | null;
     roleLevel: string | null;
   } {
@@ -521,12 +526,14 @@ export function buildWorkforceCostDre(input: {
         salary: roleSalary,
         sourceAmount: roleSalary,
         basis: role ? `Cargo cadastrado — nível ${role.level}` : null,
+        fallbackRoleName: null,
+        fallbackUnavailable: false,
         roleName: role?.name ?? null,
         roleLevel: role?.level ?? null,
       };
     }
 
-    const salary = remuneration
+    const payrollSalary = remuneration
       ? monthlyRemuneration({
           amount: remuneration.amount,
           basis: remuneration.basis,
@@ -534,10 +541,27 @@ export function buildWorkforceCostDre(input: {
           referenceDate: input.referenceDate,
         })
       : null;
+    const fallback =
+      payrollSalary === 0 && remuneration
+        ? resolveWorkforceSalaryFallback({
+            amount: toNumber(remuneration.amount),
+            basis: remuneration.basis,
+            effectiveDate: remuneration.effective_date,
+            referenceDate: input.referenceDate,
+            roleId: employee.workforce_assignment?.roleId,
+            roles: input.workforceRoles ?? [],
+          })
+        : null;
     return {
-      salary,
+      salary: fallback?.fallbackRoleName
+        ? fallback.amount
+        : fallback?.fallbackUnavailable
+          ? null
+          : payrollSalary,
       sourceAmount: remuneration ? toNumber(remuneration.amount) : null,
       basis: remuneration?.basis ?? null,
+      fallbackRoleName: fallback?.fallbackRoleName ?? null,
+      fallbackUnavailable: fallback?.fallbackUnavailable ?? false,
       roleName: role?.name ?? null,
       roleLevel: role?.level ?? null,
     };
@@ -581,6 +605,8 @@ export function buildWorkforceCostDre(input: {
         salary,
         sourceAmount: salaryData.sourceAmount,
         basis: salaryData.basis,
+        fallbackRoleName: salaryData.fallbackRoleName,
+        fallbackUnavailable: salaryData.fallbackUnavailable,
         charges,
         provisions,
         benefits,
@@ -668,6 +694,8 @@ export function buildWorkforceCostDre(input: {
           salary,
           sourceAmount: salaryData.sourceAmount,
           basis: salaryData.basis,
+          fallbackRoleName: salaryData.fallbackRoleName,
+          fallbackUnavailable: salaryData.fallbackUnavailable,
           charges:
             tax.chargeRatePercent === null
               ? null

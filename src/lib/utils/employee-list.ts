@@ -1,7 +1,11 @@
 import type { EmployeeRow } from "@/lib/types/database";
+import type { EmployeeDismissalPlanSummary } from "@/lib/types/employee";
 import type { WorkforceAllocationAssignment } from "@/lib/types/workforce-allocation";
 import { todayISODate } from "@/lib/utils/dates";
-import { experiencePhaseFor } from "@/lib/utils/employee-experience";
+import {
+  dismissalRecommendationFor,
+  experiencePhaseFor,
+} from "@/lib/utils/employee-experience";
 
 /** A visão externa omite campos internos de cobrança antes de chegar ao cliente. */
 export type EmployeeListAllocationFields = {
@@ -60,6 +64,7 @@ export interface EmployeeListFilters {
   company: string;
   status: string;
   experience: EmployeeExperienceFilter;
+  dismissalWindow: EmployeeDismissalWindowFilter;
   registeredClient: string;
   registeredFunction: string;
   allocationWork: string;
@@ -77,6 +82,11 @@ export interface EmployeeListFilters {
 }
 
 export type EmployeeExperienceFilter = "ALL" | "IN_EXPERIENCE" | "FIRST_45" | "SECOND_90";
+export type EmployeeDismissalWindowFilter =
+  | "ALL"
+  | "NEXT_45"
+  | "NEXT_90"
+  | "NEXT_45_AND_90";
 
 export const EMPTY_EMPLOYEE_FILTERS: EmployeeListFilters = {
   registration: "",
@@ -84,6 +94,7 @@ export const EMPTY_EMPLOYEE_FILTERS: EmployeeListFilters = {
   company: "",
   status: "ALL",
   experience: "ALL",
+  dismissalWindow: "ALL",
   registeredClient: "",
   registeredFunction: "",
   allocationWork: "",
@@ -155,6 +166,7 @@ export function filterEmployees<T extends EmployeeListRow>(
   employees: readonly T[],
   filters: EmployeeListFilters,
   today: string = todayISODate(),
+  dismissalPlans: Readonly<Record<string, EmployeeDismissalPlanSummary>> = {},
 ): T[] {
   return employees.filter((employee) => {
     if (!matchesText(employee.registration, filters.registration)) return false;
@@ -166,6 +178,19 @@ export function filterEmployees<T extends EmployeeListRow>(
       if (!phase || phase.kind === "COMPLETED") return false;
       if (filters.experience === "FIRST_45" && phase.kind !== "FIRST_45") return false;
       if (filters.experience === "SECOND_90" && phase.kind !== "SECOND_90") return false;
+    }
+    if (filters.dismissalWindow !== "ALL") {
+      const plan = dismissalPlans[employee.id];
+      if (plan?.status !== "OPEN") return false;
+
+      const recommendation = dismissalRecommendationFor(employee.admission_date, today);
+      if (
+        !recommendation ||
+        recommendation.daysUntilRecommended < 0 ||
+        recommendation.daysUntilRecommended > dismissalWindowDays(filters.dismissalWindow)
+      ) {
+        return false;
+      }
     }
     if (!matchesText(employee.registered_client, filters.registeredClient)) return false;
     if (!matchesText(employee.registered_function, filters.registeredFunction)) return false;
@@ -188,6 +213,26 @@ export function filterEmployees<T extends EmployeeListRow>(
 
     return true;
   });
+}
+
+function dismissalWindowDays(filter: Exclude<EmployeeDismissalWindowFilter, "ALL">): number {
+  return filter === "NEXT_45" ? 45 : 90;
+}
+
+/** Combina os dois atalhos como união dos períodos (o maior período selecionado). */
+export function toggleDismissalWindow(
+  current: EmployeeDismissalWindowFilter,
+  window: "NEXT_45" | "NEXT_90",
+): EmployeeDismissalWindowFilter {
+  const includes45 = current === "NEXT_45" || current === "NEXT_45_AND_90";
+  const includes90 = current === "NEXT_90" || current === "NEXT_45_AND_90";
+  const nextIncludes45 = window === "NEXT_45" ? !includes45 : includes45;
+  const nextIncludes90 = window === "NEXT_90" ? !includes90 : includes90;
+
+  if (nextIncludes45 && nextIncludes90) return "NEXT_45_AND_90";
+  if (nextIncludes45) return "NEXT_45";
+  if (nextIncludes90) return "NEXT_90";
+  return "ALL";
 }
 
 /** Ordena a lista filtrada antes da paginação, mantendo valores vazios no fim. */
@@ -233,6 +278,14 @@ export function parseEmployeeListFilters(params: EmployeeSearchParams): Employee
     status: ["ATIVO", "INATIVO", "ALL"].includes(status) ? status : "ATIVO",
     experience: ["ALL", "IN_EXPERIENCE", "FIRST_45", "SECOND_90"].includes(experience)
       ? (experience as EmployeeExperienceFilter)
+      : "ALL",
+    dismissalWindow: [
+      "ALL",
+      "NEXT_45",
+      "NEXT_90",
+      "NEXT_45_AND_90",
+    ].includes(paramValue(params, "dismissalWindow").toUpperCase())
+      ? (paramValue(params, "dismissalWindow").toUpperCase() as EmployeeDismissalWindowFilter)
       : "ALL",
     registeredClient: paramValue(params, "registeredClient").trim(),
     registeredFunction: paramValue(params, "registeredFunction").trim(),

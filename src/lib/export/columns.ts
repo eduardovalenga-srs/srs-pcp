@@ -13,6 +13,7 @@ import type { EmployeeListDataRow } from "@/lib/utils/employee-list";
 import {
   employeePayrollBasisLabel,
   type EmployeeDismissalPlanSummary,
+  type EmployeeRemunerationSummary,
 } from "@/lib/types/employee";
 import type {
   CompletedWeightCell,
@@ -84,10 +85,12 @@ export function employeesSheet(
   {
     restricted = false,
     dismissalPlans = {},
+    remunerations,
     today = todayISODate(),
   }: {
     restricted?: boolean;
     dismissalPlans?: Record<string, EmployeeDismissalPlanSummary>;
+    remunerations?: Record<string, EmployeeRemunerationSummary>;
     today?: string;
   } = {},
 ): ExportSheet {
@@ -123,6 +126,9 @@ export function employeesSheet(
     };
   }
 
+  const remunerationHeaders = remunerations
+    ? ["Remuneração", "Origem da remuneração"]
+    : [];
   return {
     headers: [
       "Matrícula",
@@ -130,6 +136,7 @@ export function employeesSheet(
       "Telefone",
       "Empresa",
       "Tipo de cobrança",
+      ...remunerationHeaders,
       "Admissão",
       "Demissão",
       "Fase de experiência",
@@ -146,29 +153,44 @@ export function employeesSheet(
       "Líder",
       "Encarregado",
     ],
-    rows: employees.map((employee) => [
-      employee.registration,
-      employee.name,
-      text(employee.phone),
-      employee.company_name,
-      employeePayrollBasisLabel(employee.payroll_basis),
-      dateCell(employee.admission_date),
-      dateCell(employee.dismissal_date),
-      experiencePhaseCell(employee, today),
-      dismissalRecommendationCell(employee, dismissalPlans[employee.id], today),
-      employee.status === "ATIVO" ? "Ativo" : "Inativo",
-      text(employee.registered_client),
-      text(employee.registered_function),
-      text(employee.allocation_work),
-      text(employee.allocation_subwork),
-      text(employee.allocation_area),
-      text(employee.allocation_shift),
-      text(employee.allocation_work_center),
-      text(employee.allocation_position),
-      text(employee.allocation_leader),
-      text(employee.allocation_supervisor),
-    ]),
-    dateColumns: [5, 6, 8],
+    rows: employees.map((employee) => {
+      const remuneration = remunerations?.[employee.id];
+      return [
+        employee.registration,
+        employee.name,
+        text(employee.phone),
+        employee.company_name,
+        employeePayrollBasisLabel(employee.payroll_basis),
+        ...(remunerations
+          ? [
+              remuneration ? remuneration.amount : "—",
+              remuneration
+                ? remuneration.fallbackRoleName
+                  ? `Salário-base I-A — ${remuneration.fallbackRoleName}`
+                  : remuneration.fallbackUnavailable
+                    ? "Folha zerada — I-A indisponível"
+                    : "Folha importada"
+                : "—",
+            ]
+          : []),
+        dateCell(employee.admission_date),
+        dateCell(employee.dismissal_date),
+        experiencePhaseCell(employee, today),
+        dismissalRecommendationCell(employee, dismissalPlans[employee.id], today),
+        employee.status === "ATIVO" ? "Ativo" : "Inativo",
+        text(employee.registered_client),
+        text(employee.registered_function),
+        text(employee.allocation_work),
+        text(employee.allocation_subwork),
+        text(employee.allocation_area),
+        text(employee.allocation_shift),
+        text(employee.allocation_work_center),
+        text(employee.allocation_position),
+        text(employee.allocation_leader),
+        text(employee.allocation_supervisor),
+      ];
+    }),
+    dateColumns: remunerations ? [7, 8, 10] : [5, 6, 8],
   };
 }
 

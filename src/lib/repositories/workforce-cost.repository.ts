@@ -664,7 +664,8 @@ export async function getWorkforceDreData(client: SupabaseServer): Promise<Workf
 
 /**
  * Carrega as fontes da DRE detalhada. A remuneração é lida pela tabela
- * protegida por RLS; não usa salário-base do cargo como substituto.
+ * protegida por RLS; o cálculo só consulta o nível I-A do cargo quando o
+ * valor importado está zerado.
  */
 export async function getWorkforceCostDreData(
   client: SupabaseServer,

@@ -315,7 +315,11 @@ export function WorkforceAllocationSimulation({
   }
 
   function deleteNode(node: WorkforceAllocationSimulationNodeRow) {
-    if (!window.confirm(`Excluir "${node.name}" e todos os níveis abaixo da simulação?`)) return;
+    if (
+      !window.confirm(
+        `Excluir "${node.name}", todos os níveis abaixo e as alocações correspondentes apenas da simulação?`,
+      )
+    ) return;
     void perform(() => deleteWorkforceAllocationSimulationSubtreeAction({ nodeId: node.id }));
   }
 

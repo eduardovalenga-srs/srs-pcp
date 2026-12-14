@@ -5170,6 +5170,117 @@ describe("151_workforce_allocation_simulations", () => {
     ]);
   });
 
+  it("155 exclui na simulação uma subárvore com funcionários alocados sem alterar a estrutura oficial", async () => {
+    await asSuperUser(db);
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Obra para exclusão simulada 155')
+       returning id`,
+    );
+    const workId = workRows[0]?.id as string;
+    const { rows: subworkRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_subworks (work_id, name)
+       values ($1, 'Sub-obra para exclusão simulada 155')
+       returning id`,
+      [workId],
+    );
+    const subworkId = subworkRows[0]?.id as string;
+    const { rows: roleRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_roles (work_id, name, level, base_salary)
+       values ($1, 'Cargo simulação exclusão 155', 'I', 3000)
+       returning id`,
+      [workId],
+    );
+    const roleId = roleRows[0]?.id as string;
+    const { rows: areaRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, work_id, subwork_id, name)
+       values ('AREA', $1, $2, 'Área oficial exclusão 155')
+       returning id`,
+      [workId, subworkId],
+    );
+    const areaId = areaRows[0]?.id as string;
+    const { rows: shiftRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values ('SHIFT', $1, $2, $3, 'Turno oficial exclusão 155')
+       returning id`,
+      [areaId, workId, subworkId],
+    );
+    const { rows: centerRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values ('WORK_CENTER', $1, $2, $3, 'Centro oficial exclusão 155')
+       returning id`,
+      [shiftRows[0]?.id, workId, subworkId],
+    );
+    const { rows: positionRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name, workforce_role_id)
+       values ('POSITION', $1, $2, $3, 'Posição oficial exclusão 155', $4)
+       returning id`,
+      [centerRows[0]?.id, workId, subworkId, roleId],
+    );
+    const positionId = positionRows[0]?.id as string;
+    const { rows: employeeRows } = await db.query<{ id: string }>(
+      `insert into public.employees (company_code, company_name, registration, name)
+       values ('752', 'SRS DESENVOLVIMENTO LTDA', 'SIM-155', 'Funcionário simulação exclusão 155')
+       returning id`,
+    );
+    const employeeId = employeeRows[0]?.id as string;
+    const adminId = await createUser(db, "allocation-simulation-delete-155@test.local", "ADMIN");
+
+    await asUser(db, "authenticated", adminId);
+    await db.query(
+      `select public.transfer_employee_workforce_allocation($1::uuid, $2::uuid)`,
+      [employeeId, positionId],
+    );
+    const { rows: simulationRows } = await db.query<{ id: string }>(
+      `select public.create_workforce_allocation_simulation($1::uuid) as id`,
+      [workId],
+    );
+    const simulationId = simulationRows[0]?.id as string;
+
+    await db.query(
+      `select public.delete_workforce_allocation_simulation_subtree($1::uuid)`,
+      [areaId],
+    );
+
+    const { rows: remainingSimulationNodes } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_simulation_nodes
+        where simulation_id = $1`,
+      [simulationId],
+    );
+    const { rows: remainingSimulationAssignments } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_simulation_assignments
+        where simulation_id = $1`,
+      [simulationId],
+    );
+    expect(remainingSimulationNodes[0]?.count).toBe(0);
+    expect(remainingSimulationAssignments[0]?.count).toBe(0);
+
+    const { rows: officialLink } = await db.query<{ position_id: string; ended_at: string | null }>(
+      `select position_id, ended_at
+         from public.workforce_allocation_links
+        where employee_id = $1 and ended_at is null`,
+      [employeeId],
+    );
+    expect(officialLink).toEqual([{ position_id: positionId, ended_at: null }]);
+
+    await expect(
+      db.query(`select public.delete_workforce_allocation_subtree($1::uuid)`, [areaId]),
+    ).rejects.toThrow(/histórico de alocação/i);
+    const { rows: remainingOfficialNodes } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_nodes
+        where work_id = $1`,
+      [workId],
+    );
+    expect(remainingOfficialNodes[0]?.count).toBe(4);
+  });
+
   it("152 importa a referência salarial e preserva o ID do nível I já existente", async () => {
     await asSuperUser(db);
     const { rows: referenceCount } = await db.query<{ count: number }>(

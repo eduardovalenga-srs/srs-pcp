@@ -91,6 +91,10 @@ export type EmployeeRemunerationSummary = {
   amount: number;
   basis: string;
   effective_date: string | null;
+  /** Valor de referência usado quando a remuneração importada é zero. */
+  fallbackRoleName?: string | null;
+  /** O valor importado é zero, mas não existe salário I-A para substituir. */
+  fallbackUnavailable?: boolean;
 };
 
 /** 148: intenção de desligamento exibida na lista de funcionários. */

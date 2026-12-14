@@ -364,7 +364,8 @@ export default async function WorkforceCostDrePage({
           <p className="mt-1">
             A base de pagamento importada (por exemplo, “MENSAL” ou “SALARIO HORA”) é preservada
             como referência; o valor da coluna “Remuneração” é usado diretamente, sem multiplicar
-            novamente por horas. Como o cadastro atual não mantém histórico completo, esta tela
+            novamente por horas. Se a remuneração for zero, usa-se o salário I-A do cargo atual como
+            referência, sem alterar o valor importado. Como o cadastro atual não mantém histórico completo, esta tela
             mostra um retrato estimado com os dados vigentes, não uma DRE histórica fechada.
           </p>
         </div>
@@ -415,7 +416,13 @@ function DreCostRow({
                         ? ` · ${employee.roleName} — ${employee.roleLevel}`
                         : " · sem cargo/salário cadastrado"
                       : employee.basis
-                        ? ` · ${employee.basis}`
+                        ? ` · ${employee.basis}${
+                            employee.fallbackRoleName
+                              ? ` · referência nível I-A — ${employee.fallbackRoleName}`
+                              : employee.fallbackUnavailable
+                                ? " · nível I-A indisponível"
+                                : ""
+                          }`
                         : " · sem remuneração"}
                   </span>
                 </li>

@@ -5,11 +5,17 @@ import { exportFileName, searchParamsRecord } from "@/lib/export/common";
 import { workbookResponse } from "@/lib/export/workbook";
 import { getEmployees, getEmployeeDismissalPlans } from "@/lib/repositories/employees.repository";
 import { getEmployeePayrollBases } from "@/lib/repositories/employee-payroll-basis.repository";
-import { getActiveWorkforceAllocationAssignments } from "@/lib/repositories/workforce-allocation.repository";
+import {
+  getActiveWorkforceAllocationAssignments,
+  getWorkforceAllocationRoles,
+} from "@/lib/repositories/workforce-allocation.repository";
+import { getEmployeeRemunerations } from "@/lib/repositories/employee-remunerations.repository";
 import type {
   EmployeeDismissalPlanSummary,
   EmployeePayrollBasisSummary,
+  EmployeeRemunerationSummary,
 } from "@/lib/types/employee";
+import { withWorkforceSalaryFallbacks } from "@/lib/workforce-salary-fallback";
 import { createClient } from "@/lib/supabase/server";
 import { errorMessage } from "@/lib/utils/supabase-result";
 import { todayISODate } from "@/lib/utils/dates";
@@ -37,6 +43,8 @@ export async function GET(request: Request) {
     }
 
     const external = isExternalAccess(user.access);
+    const canViewRemuneration =
+      !external && hasPermission(user.access, "rh.employees.remuneration.view");
     const params = searchParamsRecord(request);
     const filters = parseEmployeeListFilters(params);
     if (external) {
@@ -47,6 +55,7 @@ export async function GET(request: Request) {
       filters.registeredClient = "";
       filters.registeredFunction = "";
       filters.experience = "ALL";
+      filters.dismissalWindow = "ALL";
       filters.admissionFrom = null;
       filters.admissionTo = null;
       filters.dismissalFrom = null;
@@ -101,10 +110,37 @@ export async function GET(request: Request) {
       ...employee,
       payroll_basis: external ? null : payrollBasisByEmployee[employee.id] ?? null,
     }));
+    let remunerationByEmployee: Record<string, EmployeeRemunerationSummary> | undefined;
+    if (canViewRemuneration) {
+      try {
+        let remunerations = await getEmployeeRemunerations(client);
+        if (remunerations.some((item) => item.amount === 0)) {
+          try {
+            const roles = await getWorkforceAllocationRoles(client);
+            remunerations = withWorkforceSalaryFallbacks(
+              remunerations,
+              allocationAssignments,
+              roles,
+              todayISODate(),
+            );
+          } catch (error) {
+            console.error(
+              "[export/funcionarios] Não foi possível consultar os salários I-A dos cargos.",
+              error instanceof Error ? error.message : error,
+            );
+          }
+        }
+        remunerationByEmployee = Object.fromEntries(
+          remunerations.map((item) => [item.employee_id, item]),
+        );
+      } catch (error) {
+        console.error(
+          "[export/funcionarios] Não foi possível carregar as remunerações.",
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
     const today = todayISODate();
-    const filtered = filterEmployees(employees, filters, today);
-    const sorted = sortEmployees(filtered, { key: sortKey, direction });
-
     let dismissalPlans: Record<string, EmployeeDismissalPlanSummary> = {};
     if (!external) {
       try {
@@ -118,12 +154,15 @@ export async function GET(request: Request) {
         );
       }
     }
+    const filtered = filterEmployees(employees, filters, today, dismissalPlans);
+    const sorted = sortEmployees(filtered, { key: sortKey, direction });
 
     return workbookResponse(
       exportFileName("funcionarios"),
       employeesSheet(sorted, {
         restricted: external,
         dismissalPlans,
+        remunerations: remunerationByEmployee,
         today,
       }),
     );
