@@ -1,7 +1,9 @@
 import { z } from "zod";
 
-import { WORKFORCE_ROLE_LEVELS } from "@/lib/types/workforce-allocation";
-import { optionalDecimalInput } from "@/lib/validators/common";
+import {
+  decimalInput,
+  optionalDecimalInput,
+} from "@/lib/validators/common";
 
 const name = z.string().trim().min(1, "Informe o nome").max(120, "Máximo de 120 caracteres");
 const person = z.string().trim().max(150, "Máximo de 150 caracteres").optional();
@@ -17,18 +19,6 @@ export const setWorkforceSubworkActiveSchema = z.object({ id: z.string().uuid(),
 export const deleteWorkforceSubworkSchema = z.object({
   id: z.string().uuid("Sub-obra inválida"),
 });
-const roleLevelsSchema = z
-  .object({
-    I: optionalDecimalInput("Salário do nível I", { min: 0 }),
-    II: optionalDecimalInput("Salário do nível II", { min: 0 }),
-    III: optionalDecimalInput("Salário do nível III", { min: 0 }),
-    IV: optionalDecimalInput("Salário do nível IV", { min: 0 }),
-  })
-  .refine(
-    (levels) => WORKFORCE_ROLE_LEVELS.some((level) => levels[level] !== null),
-    "Informe o salário-base de pelo menos um nível.",
-  );
-
 const roleGroupIdsSchema = z
   .array(z.string().uuid("Nível inválido"))
   .min(1, "Selecione um cargo com níveis cadastrados.")
@@ -40,24 +30,16 @@ const roleGroupIdsSchema = z
 export const createWorkforceRoleSchema = z.object({
   workId: z.string().uuid("Obra inválida"),
   subworkId: z.string().uuid("Sub-obra inválida").nullable().optional(),
-  name: name,
+  name,
   description: z.string().trim().max(500, "Máximo de 500 caracteres").nullable().optional(),
-  levels: roleLevelsSchema,
+  baseSalary: decimalInput("Salário do nível I-A", { min: 0, decimals: 5 }),
 });
 export const updateWorkforceRoleGroupSchema = z.object({
   roleIds: roleGroupIdsSchema,
   subworkId: z.string().uuid("Sub-obra inválida").nullable().optional(),
-  name: name,
+  name,
   description: z.string().trim().max(500, "Máximo de 500 caracteres").nullable().optional(),
-  levels: z
-    .record(
-      z.string().trim().min(1, "Informe o nível").max(60, "Máximo de 60 caracteres"),
-      optionalDecimalInput("Salário-base", { min: 0 }),
-    )
-    .refine(
-      (levels) => Object.values(levels).some((salary) => salary !== null),
-      "Informe o salário-base de pelo menos um nível.",
-    ),
+  baseSalary: optionalDecimalInput("Salário do nível I-A", { min: 0, decimals: 5 }),
 });
 export const deleteWorkforceRoleGroupSchema = z.object({
   roleIds: roleGroupIdsSchema,

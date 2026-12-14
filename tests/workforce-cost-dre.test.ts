@@ -475,6 +475,88 @@ describe("Projeção DRE", () => {
     });
   });
 
+  it("calcula o modo por cargo usando o salário do nível alocado sem fallback para remuneração", () => {
+    const result = buildWorkforceCostDre({
+      works: [work("client", "Obra A")],
+      subworks: [subwork("location", "client", "Sub-obra 1")],
+      workforceRoles: [
+        {
+          id: "role-1",
+          work_id: "client",
+          subwork_id: null,
+          name: "Soldador",
+          level: "II-B",
+          description: null,
+          base_salary: "3500.25",
+          active: true,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          created_by: null,
+          updated_by: null,
+        },
+      ],
+      employees: [
+        {
+          id: "assigned",
+          name: "Alocado",
+          registered_function: "Soldador",
+          workforce_assignment: {
+            clientId: "client",
+            locationId: "location",
+            roleId: "role-1",
+          },
+        },
+        {
+          id: "without-role",
+          name: "Sem cargo",
+          workforce_assignment: { clientId: "client", locationId: "location" },
+        },
+      ],
+      remunerations: [
+        {
+          employee_id: "assigned",
+          amount: 2700,
+          basis: "MENSAL",
+          effective_date: null,
+        },
+        {
+          employee_id: "without-role",
+          amount: 1800,
+          basis: "MENSAL",
+          effective_date: null,
+        },
+      ],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      salaryBasis: "ROLE",
+      administrativeAllocationAmount: 0,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows[0]?.payroll).toBe(3500.25);
+    expect(result.rows[0]?.missingSalaryCount).toBe(1);
+    expect(result.rows[0]?.employees).toMatchObject([
+      {
+        id: "assigned",
+        salary: 3500.25,
+        sourceAmount: 3500.25,
+        basis: "Cargo cadastrado — nível II-B",
+        roleName: "Soldador",
+        roleLevel: "II-B",
+      },
+      {
+        id: "without-role",
+        salary: null,
+        sourceAmount: null,
+        roleName: null,
+        roleLevel: null,
+      },
+    ]);
+  });
+
   it("marca valores sem tabela e despesas sem fonte como não apurados", () => {
     const result = buildWorkforceCostDre({
       ...{
@@ -528,6 +610,8 @@ describe("Projeção DRE", () => {
         id: "unallocated",
         name: "Sem alocação",
         registeredFunction: null,
+        roleName: null,
+        roleLevel: null,
         salary: 750,
         sourceAmount: 750,
         basis: "MENSAL",

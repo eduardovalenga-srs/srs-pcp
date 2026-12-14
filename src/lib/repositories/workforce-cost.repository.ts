@@ -336,6 +336,7 @@ async function loadIndependentWorkforceCostData(client: SupabaseServer) {
     nodes: virtualAllocationNodes(works, subworks),
     works,
     subworks,
+    workforceRoles: roles,
     roles: roles.map(allocationRoleAsRecruitmentRole),
     items: costItems.map(allocationCostItemAsLegacyItem),
     settings: mappedSettings,
@@ -708,6 +709,7 @@ export async function getWorkforceCostDreData(
   return {
     works: independentCostData.works,
     subworks: independentCostData.subworks,
+    workforceRoles: independentCostData.workforceRoles,
     employees: (employeeResult.data ?? []).map((employee) => ({
       id: employee.id,
       name: employee.name,

@@ -134,7 +134,7 @@ function render(overrides: Partial<Parameters<typeof WorkforceAllocationSimulati
 }
 
 describe("simulação da estrutura de alocação", () => {
-  it("permite escolher a obra e sinaliza que a simulação é uma cópia independente", () => {
+  it("inicia a árvore recolhida e sinaliza que a simulação é uma cópia independente", () => {
     const markup = render();
 
     expect(markup).toContain('id="allocation-simulation-work"');
@@ -142,17 +142,19 @@ describe("simulação da estrutura de alocação", () => {
     expect(markup).toContain("Recriar cópia da obra");
     expect(markup).toContain("A simulação é compartilhada");
     expect(markup).toContain("Sub-obra Beta");
-    expect(markup).toContain("Área de Solda");
-    expect(markup).toContain("Posição Soldador");
-    expect(markup).toContain("João da Silva");
+    expect(markup).toContain('aria-label="Expandir sub-obra Sub-obra Beta"');
+    expect(markup).not.toContain("Área de Solda");
+    expect(markup).not.toContain("Posição Soldador");
+    expect(markup).not.toContain("João da Silva");
   });
 
-  it("permite selecionar funcionários já alocados oficialmente", () => {
+  it("mantém os controles das posições ocultos enquanto a árvore está recolhida", () => {
     const markup = render();
 
-    expect(markup).toContain("João da Silva (001) · alocado oficialmente");
-    expect(markup).toContain("Trocar");
-    expect(markup).toContain("Desalocar");
+    expect(markup).toContain('aria-label="Expandir sub-obra Sub-obra Beta"');
+    expect(markup).not.toContain("Funcionário para Posição Soldador");
+    expect(markup).not.toContain("Trocar");
+    expect(markup).not.toContain("Desalocar");
   });
 
   it("não expõe controles de alteração quando as permissões estão ausentes", () => {

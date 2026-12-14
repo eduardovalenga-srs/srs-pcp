@@ -35,7 +35,7 @@ import type {
   CompletedWeightStats,
 } from "@/lib/types/production";
 import type { ProductGroupOption } from "@/lib/types/product-group";
-import { formatWeight } from "@/lib/utils/formatting";
+import { formatNumber } from "@/lib/utils/formatting";
 import { parseISODateToLocal, toISODate } from "@/lib/utils/dates";
 import { countBusinessDays, isWeekendISO, sumCompletedWeightBefore } from "@/lib/utils/weight-period";
 import { completedWeightEvolutionSeries } from "@/lib/utils/completed-weight";
@@ -113,7 +113,7 @@ function cellByCode(day: { processes: CompletedWeightCell[] }): Map<string, Comp
 /** Texto da célula: kg, "✓" quando concluído sem peso, "—" sem produção. */
 function cellText(cell: CompletedWeightCell | undefined): string {
   if (!cell) return "—";
-  if (cell.weightKg > 0) return formatWeight(cell.weightKg);
+  if (cell.weightKg > 0) return formatNumber(cell.weightKg, 0);
   return cell.cells > 0 ? "✓" : "—";
 }
 
@@ -124,9 +124,9 @@ function cellText(cell: CompletedWeightCell | undefined): string {
 function cellTooltip(column: CompletedWeightColumn, cell: CompletedWeightCell | undefined): string {
   if (!cell) return `${column.name}: sem produção concluída`;
   if (column.code === "MP") {
-    return `${column.name}: ${formatWeight(cell.weightKg)} kg recebidos em ${cell.cells} linha(s) de material`;
+    return `${column.name}: ${formatNumber(cell.weightKg, 0)} kg recebidos em ${cell.cells} linha(s) de material`;
   }
-  return `${column.name}: ${formatWeight(cell.weightKg)} kg em ${cell.quantity} peça(s)`;
+  return `${column.name}: ${formatNumber(cell.weightKg, 0)} kg em ${cell.quantity} peça(s)`;
 }
 
 export function CompletedWeightPanel({
@@ -426,7 +426,7 @@ export function CompletedWeightPanel({
                       />
                       <span className="min-w-0 flex-1 truncate">{family.label}</span>
                       {family.total !== null ? (
-                        <span className="text-muted-foreground">{formatWeight(family.total)} kg</span>
+                        <span className="text-muted-foreground">{formatNumber(family.total, 0)} kg</span>
                       ) : null}
                     </label>
                   ))}
@@ -438,7 +438,7 @@ export function CompletedWeightPanel({
                         aria-label="Sem família"
                       />
                       <span className="min-w-0 flex-1">Sem família</span>
-                      <span className="text-muted-foreground">{formatWeight(noFamilyTotal)} kg</span>
+                      <span className="text-muted-foreground">{formatNumber(noFamilyTotal, 0)} kg</span>
                     </label>
                   ) : null}
                 </div>
@@ -459,7 +459,7 @@ export function CompletedWeightPanel({
             </Select>
             {data ? (
               <span className="text-xs text-muted-foreground">
-                Total: <strong className="text-foreground">{formatWeight(data.total.weightKg)} kg</strong>
+                Total: <strong className="text-foreground">{formatNumber(data.total.weightKg, 0)} kg</strong>
               </span>
             ) : null}
           </div>
@@ -555,7 +555,7 @@ export function CompletedWeightPanel({
                               </td>
                             );
                           })}
-                          <td className="px-2 py-1 text-right font-medium tabular-nums">{formatWeight(dayTotal)}</td>
+                          <td className="px-2 py-1 text-right font-medium tabular-nums">{formatNumber(dayTotal, 0)}</td>
                         </tr>
                       );
                     })
@@ -571,11 +571,11 @@ export function CompletedWeightPanel({
                     </th>
                     {columns.map((column) => (
                       <td key={column.code} className="border-t px-2 py-1.5 text-right font-semibold tabular-nums">
-                        {formatWeight(weightByProcess.get(column.code) ?? 0)}
+                        {formatNumber(weightByProcess.get(column.code) ?? 0, 0)}
                       </td>
                     ))}
                     <td className="border-t px-2 py-1.5 text-right font-semibold tabular-nums">
-                      {formatWeight(data.total.weightKg)}
+                      {formatNumber(data.total.weightKg, 0)}
                     </td>
                   </tr>
                   {data.granularity !== "day" ? (
@@ -594,12 +594,12 @@ export function CompletedWeightPanel({
                           className="border-t px-2 py-1 text-right font-normal text-muted-foreground tabular-nums"
                         >
                           {businessDays > 0
-                            ? formatWeight((average.byProcess.get(column.code) ?? 0) / businessDays)
+                            ? formatNumber((average.byProcess.get(column.code) ?? 0) / businessDays, 0)
                             : "—"}
                         </td>
                       ))}
                       <td className="border-t px-2 py-1 text-right font-normal text-muted-foreground tabular-nums">
-                        {businessDays > 0 ? formatWeight(average.total / businessDays) : "—"}
+                        {businessDays > 0 ? formatNumber(average.total / businessDays, 0) : "—"}
                       </td>
                     </tr>
                   ) : null}
@@ -659,6 +659,7 @@ export function CompletedWeightPanel({
                           minTickGap={18}
                         />
                         <YAxis
+                          tickFormatter={(value: number) => formatNumber(value, 0)}
                           tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
                           axisLine={false}
                           tickLine={false}
@@ -671,7 +672,7 @@ export function CompletedWeightPanel({
                               : displayDate(String(value), { day: "2-digit", month: "long", year: "numeric" })
                           }
                           formatter={(value) => [
-                            `${formatWeight(Number(value))} kg`,
+                            `${formatNumber(Number(value), 0)} kg`,
                             selectedProcess === ALL_PROCESSES
                               ? "EXP concluído"
                               : processes.find((process) => process.code === selectedProcess)?.name ??
@@ -713,7 +714,7 @@ export function CompletedWeightPanel({
                         {change === null
                           ? "Sem base no período anterior para comparar."
                           : `${change >= 0 ? "+" : ""}${change.toLocaleString("pt-BR", {
-                              maximumFractionDigits: 1,
+                              maximumFractionDigits: 0,
                             })}% vs. período anterior.`}
                       </p>
                     </div>
@@ -748,6 +749,7 @@ export function CompletedWeightPanel({
                           <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" horizontal={false} />
                           <XAxis
                             type="number"
+                            tickFormatter={(value: number) => formatNumber(value, 0)}
                             tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
                             axisLine={{ stroke: "var(--border)" }}
                             tickLine={false}
@@ -760,7 +762,7 @@ export function CompletedWeightPanel({
                             axisLine={false}
                             tickLine={false}
                           />
-                          <Tooltip formatter={(value) => [`${formatWeight(Number(value))} kg`, "Concluído"]} />
+                          <Tooltip formatter={(value) => [`${formatNumber(Number(value), 0)} kg`, "Concluído"]} />
                           <Bar
                             dataKey="weightKg"
                             name="Peso concluído"
@@ -777,7 +779,7 @@ export function CompletedWeightPanel({
                     ) : (
                       <ArrowDown className="h-3 w-3 text-status-late" aria-hidden />
                     )}
-                    Total do período: {formatWeight(data.total.weightKg)} kg
+                    Total do período: {formatNumber(data.total.weightKg, 0)} kg
                   </p>
                 </div>
               </div>

@@ -2995,6 +2995,16 @@ export type Database = {
         };
         Returns: undefined;
       };
+      update_workforce_allocation_role_salary_group: {
+        Args: {
+          p_role_ids: string[];
+          p_subwork_id: string | null;
+          p_name: string;
+          p_description: string | null;
+          p_base_salary: number | null;
+        };
+        Returns: undefined;
+      };
       delete_workforce_allocation_role_group: {
         Args: { p_role_ids: string[] };
         Returns: undefined;

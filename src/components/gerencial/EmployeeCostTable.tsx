@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 
 import {
   calculateCostPerHour,
+  type WorkforceCostSalaryBasis,
   type WorkforceCostDreEmployee,
 } from "@/lib/workforce-cost-dre";
 import { ListScroll } from "@/components/layout/ListPage";
@@ -23,7 +24,13 @@ const CURRENCY = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
-export function EmployeeCostTable({ employees }: { employees: EmployeeCostTableRow[] }) {
+export function EmployeeCostTable({
+  employees,
+  salaryBasis,
+}: {
+  employees: EmployeeCostTableRow[];
+  salaryBasis: WorkforceCostSalaryBasis;
+}) {
   const { hours: hoursInput } = useEmployeeCostHours();
   const [hourlyCostSort, setHourlyCostSort] = useState<"asc" | "desc" | null>(null);
   const hours = Number(hoursInput);
@@ -66,10 +73,14 @@ export function EmployeeCostTable({ employees }: { employees: EmployeeCostTableR
         <thead className="sticky top-0 z-10 border-b bg-muted/40 text-left">
           <tr>
             <th className="px-3 py-2 font-medium">Funcionário</th>
-            <th className="px-3 py-2 font-medium">Cargo cadastrado</th>
+            <th className="px-3 py-2 font-medium">
+              {salaryBasis === "ROLE" ? "Cargo / nível vinculado" : "Cargo cadastrado"}
+            </th>
             <th className="px-3 py-2 font-medium">Obra</th>
             <th className="px-3 py-2 font-medium">Sub-obra / tabelas</th>
-            <th className="px-3 py-2 text-right font-medium">Salário base</th>
+            <th className="px-3 py-2 text-right font-medium">
+              {salaryBasis === "ROLE" ? "Salário do cargo" : "Salário base"}
+            </th>
             <th className="px-3 py-2 text-right font-medium">Encargos</th>
             <th className="px-3 py-2 text-right font-medium">Provisões</th>
             <th className="px-3 py-2 text-right font-medium">Benefícios</th>
@@ -124,7 +135,13 @@ export function EmployeeCostTable({ employees }: { employees: EmployeeCostTableR
                     </span>
                   ) : null}
                 </td>
-                <td className="px-3 py-2 align-top">{employee.registeredFunction ?? "—"}</td>
+                <td className="px-3 py-2 align-top">
+                  {salaryBasis === "ROLE"
+                    ? employee.roleName
+                      ? `${employee.roleName} — ${employee.roleLevel}`
+                      : "Sem cargo/salário cadastrado"
+                    : employee.registeredFunction ?? "—"}
+                </td>
                 <td className="px-3 py-2 align-top">{employee.workName}</td>
                 <td className="px-3 py-2 align-top">
                   <div>{employee.subworkName}</div>
@@ -176,17 +193,21 @@ export function EmployeeCostTable({ employees }: { employees: EmployeeCostTableR
       </table>
       <div className="m-4 rounded-lg border bg-background p-4 text-sm text-muted-foreground">
         <p>
-          <strong className="text-foreground">Cálculo:</strong> salário base usa a remuneração
-          vigente cadastrada para o funcionário; encargos e provisões seguem os percentuais e
+          <strong className="text-foreground">Cálculo:</strong>{" "}
+          {salaryBasis === "ROLE"
+            ? "salário-base usa o nível do cargo vinculado à posição atual do funcionário; "
+            : "salário-base usa a remuneração vigente cadastrada para o funcionário; "}
+          encargos e provisões seguem os percentuais e
           valores fixos das tabelas vinculadas à sub-obra; benefícios seguem a tabela vigente da
           sub-obra; EPIs são estimados mensalmente conforme cargo e frequência de troca. O rateio
           administrativo divide o valor informado entre os funcionários ativos, exceto os vinculados
           à obra SRS / sub-obra SRS-ADM RATEIO.
         </p>
         <p className="mt-1">
-          A base importada da remuneração é preservada como referência, mas o valor é usado
-          diretamente, sem multiplicar novamente por horas. A tela apresenta uma estimativa com os
-          dados vigentes na data de referência.
+          {salaryBasis === "ROLE"
+            ? "A base salarial não é substituída pela remuneração importada. Funcionários sem cargo/nível ou sem salário cadastrado ficam sinalizados como custo parcial."
+            : "A base importada da remuneração é preservada como referência, mas o valor é usado diretamente, sem multiplicar novamente por horas."}{" "}
+          A tela apresenta uma estimativa com os dados vigentes na data de referência.
         </p>
       </div>
     </ListScroll>

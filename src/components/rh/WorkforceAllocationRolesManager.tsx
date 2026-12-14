@@ -24,6 +24,7 @@ import {
 } from "@/lib/actions/workforce-allocation.actions";
 import {
   WORKFORCE_ROLE_LEVELS,
+  WORKFORCE_ROLE_BASE_LEVEL,
   compareWorkforceRoleLevels,
   groupWorkforceRolesByCargo,
   type WorkforceAllocationRole,
@@ -32,15 +33,9 @@ import {
   type WorkforceRoleLevel,
 } from "@/lib/types/workforce-allocation";
 import { formatCurrency } from "@/lib/workforce-costs";
+import { calculateWorkforceRoleSalaries } from "@/lib/workforce-role-salaries";
 
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
-
-const EMPTY_SALARIES: Record<WorkforceRoleLevel, string> = {
-  I: "",
-  II: "",
-  III: "",
-  IV: "",
-};
 
 type EditDraft = {
   groupKey: string;
@@ -50,6 +45,7 @@ type EditDraft = {
   description: string;
   levels: string[];
   salaries: Record<string, string>;
+  baseSalary: string;
 };
 
 function uniqueGroupLevels(roles: WorkforceAllocationRole[]): string[] {
@@ -87,7 +83,7 @@ export function WorkforceAllocationRolesManager({
   const [workId, setWorkId] = useState(works.find((work) => work.active)?.id ?? "");
   const [subworkId, setSubworkId] = useState("");
   const [name, setName] = useState("");
-  const [salaries, setSalaries] = useState<Record<WorkforceRoleLevel, string>>(EMPTY_SALARIES);
+  const [baseSalary, setBaseSalary] = useState("");
   const [description, setDescription] = useState("");
   const [hoursDrafts, setHoursDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -119,25 +115,28 @@ export function WorkforceAllocationRolesManager({
     }
     return [...byNormalized.values()].sort(compareWorkforceRoleLevels);
   }, [workRoleGroups]);
-  const hasSalary = WORKFORCE_ROLE_LEVELS.some((level) => salaries[level].trim() !== "");
+  const parsedBaseSalary = Number(baseSalary);
+  const salaryPreview =
+    baseSalary.trim() && Number.isFinite(parsedBaseSalary) && parsedBaseSalary >= 0
+      ? calculateWorkforceRoleSalaries(parsedBaseSalary)
+      : null;
+  const parsedEditBaseSalary = Number(editDraft?.baseSalary);
+  const editSalaryPreview =
+    editDraft?.baseSalary.trim() &&
+    Number.isFinite(parsedEditBaseSalary) &&
+    parsedEditBaseSalary >= 0
+      ? calculateWorkforceRoleSalaries(parsedEditBaseSalary)
+      : null;
 
   function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     startTransition(async () => {
-      const levels = WORKFORCE_ROLE_LEVELS.reduce(
-        (current, level) => {
-          const value = salaries[level].trim();
-          current[level] = value === "" ? null : Number(value);
-          return current;
-        },
-        {} as Record<WorkforceRoleLevel, number | null>,
-      );
       const result = await createWorkforceRoleAction({
         workId,
         subworkId: subworkId || null,
         name,
-        levels,
+        baseSalary: Number(baseSalary),
         description: description || null,
       });
       if (!result.success) {
@@ -146,7 +145,7 @@ export function WorkforceAllocationRolesManager({
         return;
       }
       setName("");
-      setSalaries(EMPTY_SALARIES);
+      setBaseSalary("");
       setDescription("");
       toast.success(result.message);
       router.refresh();
@@ -158,7 +157,9 @@ export function WorkforceAllocationRolesManager({
     name: string;
     roles: WorkforceAllocationRole[];
   }) {
-    const levels = uniqueGroupLevels(group.roles);
+    const levels = uniqueGroupLevels(group.roles).filter(
+      (level) => level !== WORKFORCE_ROLE_BASE_LEVEL,
+    );
     const salaries: Record<string, string> = {};
     for (const level of levels) {
       const role = roleAtLevel(group, level);
@@ -176,6 +177,11 @@ export function WorkforceAllocationRolesManager({
       description: group.roles[0]?.description ?? "",
       levels,
       salaries,
+      baseSalary:
+        roleAtLevel(group, WORKFORCE_ROLE_BASE_LEVEL)?.base_salary === null ||
+        roleAtLevel(group, WORKFORCE_ROLE_BASE_LEVEL)?.base_salary === undefined
+          ? ""
+          : String(roleAtLevel(group, WORKFORCE_ROLE_BASE_LEVEL)?.base_salary),
     });
   }
 
@@ -189,18 +195,12 @@ export function WorkforceAllocationRolesManager({
     if (!editDraft) return;
     setEditError("");
     startTransition(async () => {
-      const levels = Object.fromEntries(
-        editDraft.levels.map((level) => {
-          const value = editDraft.salaries[level]?.trim() ?? "";
-          return [level, value === "" ? null : Number(value)];
-        }),
-      );
       const result = await updateWorkforceRoleGroupAction({
         roleIds: editDraft.roleIds,
         subworkId: editDraft.subworkId || null,
         name: editDraft.name,
         description: editDraft.description || null,
-        levels,
+        baseSalary: editDraft.baseSalary.trim() === "" ? null : Number(editDraft.baseSalary),
       });
       if (!result.success) {
         setEditError(result.message);
@@ -353,28 +353,37 @@ export function WorkforceAllocationRolesManager({
                   disabled={pending || !workId}
                 />
               </div>
-              {WORKFORCE_ROLE_LEVELS.map((level) => (
-                <div key={level} className="space-y-1.5">
-                  <Label htmlFor={`workforce-role-salary-${level}`}>
-                    Nível {level} — salário-base mensal (R$)
-                  </Label>
-                  <Input
-                    id={`workforce-role-salary-${level}`}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={salaries[level]}
-                    onChange={(event) =>
-                      setSalaries((current) => ({ ...current, [level]: event.target.value }))
-                    }
-                    placeholder={`Salário do nível ${level}`}
-                    disabled={pending || !workId}
-                  />
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="workforce-role-salary-I-A">
+                  Nível I-A — salário-base mensal (R$)
+                </Label>
+                <Input
+                  id="workforce-role-salary-I-A"
+                  type="number"
+                  min="0"
+                  step="0.00001"
+                  value={baseSalary}
+                  onChange={(event) => setBaseSalary(event.target.value)}
+                  placeholder="Informe o salário do nível I-A"
+                  required
+                  disabled={pending || !workId}
+                />
+              </div>
+              {salaryPreview ? (
+                <div className="grid gap-2 sm:col-span-2 sm:grid-cols-4 lg:grid-cols-8">
+                  {WORKFORCE_ROLE_LEVELS.filter((level) => level !== WORKFORCE_ROLE_BASE_LEVEL).map(
+                    (level) => (
+                      <div key={level} className="rounded-md border px-3 py-2 text-sm">
+                        <div className="text-xs text-muted-foreground">Nível {level}</div>
+                        <div className="font-medium">{formatCurrency(salaryPreview[level])}</div>
+                      </div>
+                    ),
+                  )}
                 </div>
-              ))}
+              ) : null}
               <p className="text-xs text-muted-foreground sm:col-span-2">
-                Preencha os níveis usados por este cargo; pelo menos um salário-base é obrigatório.
-                Cada nível preenchido é cadastrado com o mesmo nome e escopo.
+                Somente I-A é editável. Os demais subníveis são calculados automaticamente:
+                multiplicador de 1,03 em cada etapa e 1,04 na etapa final para III-C.
               </p>
               <div className="space-y-1.5">
                 <Label htmlFor="workforce-role-subwork">Sub-obra (opcional)</Label>
@@ -405,7 +414,7 @@ export function WorkforceAllocationRolesManager({
               <div className="sm:col-span-2">
                 <Button
                   type="submit"
-                  disabled={pending || !workId || !name.trim() || !hasSalary}
+                  disabled={pending || !workId || !name.trim() || !baseSalary.trim()}
                 >
                   {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
                   Cadastrar cargo
@@ -429,7 +438,7 @@ export function WorkforceAllocationRolesManager({
               </p>
             ) : (
               <div className="overflow-x-auto rounded-lg border bg-card">
-                <table className="w-full min-w-[760px] text-sm">
+                <table className="w-full min-w-[1450px] text-sm">
                   <thead className="border-b bg-muted/40 text-left">
                     <tr>
                       <th className="px-3 py-2 font-medium">Cargo</th>
@@ -510,8 +519,8 @@ export function WorkforceAllocationRolesManager({
               <DialogHeader>
                 <DialogTitle>Editar cargo</DialogTitle>
                 <DialogDescription>
-                  Atualize nome, escopo e salários do cargo. Deixe um nível em branco para
-                  removê-lo; níveis novos recebem os EPIs já configurados no cargo.
+                  Atualize os dados do cargo. Somente o salário I-A pode ser alterado; os demais
+                  subníveis são recalculados sem remover níveis nem modificar vínculos existentes.
                 </DialogDescription>
               </DialogHeader>
               {editDraft ? (
@@ -532,34 +541,41 @@ export function WorkforceAllocationRolesManager({
                     />
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="workforce-role-edit-salary-I-A">
+                      Nível I-A — salário-base mensal (R$)
+                    </Label>
+                    <Input
+                      id="workforce-role-edit-salary-I-A"
+                      type="number"
+                      min="0"
+                      step="0.00001"
+                      value={editDraft.baseSalary}
+                      onChange={(event) =>
+                        setEditDraft((current) =>
+                          current ? { ...current, baseSalary: event.target.value } : current,
+                        )
+                      }
+                      placeholder="Sem salário-base I-A"
+                      disabled={pending}
+                    />
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
                     {editDraft.levels.map((level) => (
-                      <div key={level} className="space-y-1.5">
-                        <Label htmlFor={`workforce-role-edit-salary-${level}`}>
-                          Nível {level} — salário-base mensal (R$)
-                        </Label>
-                        <Input
-                          id={`workforce-role-edit-salary-${level}`}
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={editDraft.salaries[level] ?? ""}
-                          onChange={(event) =>
-                            setEditDraft((current) =>
-                              current
-                                ? {
-                                    ...current,
-                                    salaries: {
-                                      ...current.salaries,
-                                      [level]: event.target.value,
-                                    },
-                                  }
-                                : current,
-                            )
-                          }
-                          placeholder="Em branco remove o nível"
-                          disabled={pending}
-                        />
+                      <div key={level} className="rounded-md border px-3 py-2 text-sm">
+                        <div className="text-xs text-muted-foreground">Nível {level}</div>
+                        <div className="font-medium">
+                          {editSalaryPreview && WORKFORCE_ROLE_LEVELS.includes(
+                            level as (typeof WORKFORCE_ROLE_LEVELS)[number],
+                          )
+                            ? formatCurrency(
+                                editSalaryPreview[level as (typeof WORKFORCE_ROLE_LEVELS)[number]],
+                              )
+                            : editDraft.salaries[level] === ""
+                              ? "Sem salário"
+                              : formatCurrency(Number(editDraft.salaries[level]))}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -605,8 +621,8 @@ export function WorkforceAllocationRolesManager({
                   </div>
 
                   <p className="text-xs text-muted-foreground">
-                    Pelo menos um salário-base é obrigatório. Ao remover um nível com posições
-                    vinculadas, a atualização é recusada para não quebrar as alocações.
+                    Os salários dos subníveis são somente leitura. Níveis históricos fora da tabela
+                    permanecem preservados e não alteram as posições já vinculadas.
                   </p>
 
                   {editError ? (
@@ -627,9 +643,6 @@ export function WorkforceAllocationRolesManager({
                       disabled={
                         pending
                         || !editDraft.name.trim()
-                        || !editDraft.levels.some(
-                          (level) => (editDraft.salaries[level] ?? "").trim() !== "",
-                        )
                       }
                     >
                       {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}

@@ -16,6 +16,7 @@ import {
   formatAdministrativeAllocationAmount,
   includeUnallocatedWorkforceCostDreTotals,
   parseAdministrativeAllocationAmount,
+  type WorkforceCostSalaryBasis,
   type WorkforceCostDreRow,
   type WorkforceCostDreTotals,
 } from "@/lib/workforce-cost-dre";
@@ -32,6 +33,7 @@ export default async function WorkforceCostDrePage({
     workId?: string | string[];
     subworkId?: string | string[];
     administrativeAllocation?: string | string[];
+    salaryBasis?: string | string[];
   }>;
 }) {
   const user = await getSessionUser();
@@ -49,6 +51,8 @@ export default async function WorkforceCostDrePage({
   const administrativeAllocationAmount = parseAdministrativeAllocationAmount(
     params.administrativeAllocation,
   );
+  const salaryBasis: WorkforceCostSalaryBasis =
+    params.salaryBasis === "ROLE" ? "ROLE" : "PAYROLL";
   let result: ReturnType<typeof buildWorkforceCostDre> | null = null;
   let workOptions: { id: string; name: string }[] = [];
   let subworkOptions: { id: string; work_id: string; name: string }[] = [];
@@ -64,6 +68,7 @@ export default async function WorkforceCostDrePage({
       .map(({ id, work_id, name }) => ({ id, work_id, name }));
     result = buildWorkforceCostDre({
       ...data,
+      salaryBasis,
       administrativeAllocationAmount,
       referenceDate: new Date().toISOString().slice(0, 10),
     });
@@ -123,7 +128,9 @@ export default async function WorkforceCostDrePage({
     <>
       <Header
         title="Projeção DRE"
-        description={`Estimativa mensal com remuneração importada e alocação atual · referência ${formatReferenceDate(result.referenceDate)}.`}
+        description={`Estimativa mensal baseada em ${
+          salaryBasis === "ROLE" ? "salários dos cargos cadastrados" : "remuneração importada"
+        } e na alocação atual · referência ${formatReferenceDate(result.referenceDate)}.`}
       />
 
       <section className="space-y-4">
@@ -167,6 +174,17 @@ export default async function WorkforceCostDrePage({
             </select>
           </label>
           <label className="grid gap-1 text-sm">
+            <span className="font-medium">Base salarial</span>
+            <select
+              name="salaryBasis"
+              defaultValue={salaryBasis}
+              className="h-10 min-w-56 rounded-md border bg-background px-3"
+            >
+              <option value="PAYROLL">Remuneração importada</option>
+              <option value="ROLE">Salário-base do cargo</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">
             <span className="font-medium">Rateio adm. (R$)</span>
             <input
               type="text"
@@ -192,7 +210,7 @@ export default async function WorkforceCostDrePage({
             <Link
               href={`/gerencial/dre-custos?administrativeAllocation=${encodeURIComponent(
                 String(administrativeAllocationAmount),
-              )}`}
+              )}&salaryBasis=${salaryBasis}`}
               className="h-10 content-center px-2 text-sm text-muted-foreground underline"
             >
               Limpar filtros
@@ -203,7 +221,7 @@ export default async function WorkforceCostDrePage({
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
           <SummaryCard label="Funcionários" value={String(summaryTotals.employeeCount)} />
           <SummaryCard
-            label="R$ folha"
+            label={salaryBasis === "ROLE" ? "Salário-base dos cargos" : "R$ folha"}
             value={formatCurrency(summaryTotals.payroll)}
             warning={summaryTotals.missingSalaryCount > 0}
           />
@@ -236,8 +254,9 @@ export default async function WorkforceCostDrePage({
 
         {summaryTotals.missingSalaryCount > 0 ? (
           <Notice>
-            {summaryTotals.missingSalaryCount} funcionário(s) sem remuneração vigente.
-            Os valores de folha, encargos e provisões são parciais.
+            {summaryTotals.missingSalaryCount} funcionário(s) sem{" "}
+            {salaryBasis === "ROLE" ? "salário no cargo alocado" : "remuneração vigente"}.
+            Os valores de salário-base, encargos e provisões são parciais.
           </Notice>
         ) : null}
         {summaryTotals.chargesIncomplete ||
@@ -277,7 +296,9 @@ export default async function WorkforceCostDrePage({
                 <th rowSpan={2} className="px-3 py-2 text-right font-medium">Rateio Adm.</th>
               </tr>
               <tr className="border-t">
-                <th className="px-3 py-2 text-right font-medium">R$ Folha</th>
+                <th className="px-3 py-2 text-right font-medium">
+                  {salaryBasis === "ROLE" ? "Salário dos cargos" : "R$ Folha"}
+                </th>
                 <th className="px-3 py-2 text-right font-medium">Encargos</th>
                 <th className="px-3 py-2 text-right font-medium">Provisões</th>
                 <th className="px-3 py-2 text-right font-medium">Benefícios</th>
@@ -297,7 +318,11 @@ export default async function WorkforceCostDrePage({
               groups.map((group) => (
                 <tbody key={group.rows[0]?.clientId} className="divide-y">
                   {group.rows.map((row) => (
-                    <DreCostRow key={row.locationId} row={row} />
+                    <DreCostRow
+                      key={row.locationId}
+                      row={row}
+                      salaryBasis={salaryBasis}
+                    />
                   ))}
                   <SubtotalRow
                     label={group.clientName}
@@ -323,9 +348,12 @@ export default async function WorkforceCostDrePage({
 
         <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
           <p>
-            <strong className="text-foreground">Cálculo:</strong> folha = remuneração importada por
-            funcionário; encargos = folha × percentual efetivo da tabela de encargos da sub-obra;
-            provisões = folha × percentual efetivo da tabela de provisões + valores fixos por
+            <strong className="text-foreground">Cálculo:</strong>{" "}
+            {salaryBasis === "ROLE"
+              ? "salário-base = nível do cargo vinculado à posição atual; "
+              : "folha = remuneração importada por funcionário; "}
+            encargos = base salarial × percentual efetivo da tabela de encargos da sub-obra;
+            provisões = base salarial × percentual efetivo da tabela de provisões + valores fixos por
             funcionário; benefícios = valor mensal somado da tabela da sub-obra × funcionários
             alocados. O Total de Despesas com Mão de Obra soma folha, encargos, provisões,
             benefícios e EPI. O rateio administrativo divide o valor informado entre os funcionários
@@ -345,7 +373,13 @@ export default async function WorkforceCostDrePage({
   );
 }
 
-function DreCostRow({ row }: { row: WorkforceCostDreRow }) {
+function DreCostRow({
+  row,
+  salaryBasis,
+}: {
+  row: WorkforceCostDreRow;
+  salaryBasis: WorkforceCostSalaryBasis;
+}) {
   return (
     <tr>
       <td className="px-3 py-2 align-top">{row.clientName}</td>
@@ -374,8 +408,15 @@ function DreCostRow({ row }: { row: WorkforceCostDreRow }) {
                 <li key={employee.id} className="rounded border bg-background px-2 py-1">
                   <span className="font-medium">{employee.name}</span>
                   <span className="block text-xs text-muted-foreground">
-                    Folha: {employee.salary === null ? "pendente" : formatCurrency(employee.salary)}
-                    {employee.basis ? ` · ${employee.basis}` : " · sem remuneração"}
+                    {salaryBasis === "ROLE" ? "Cargo" : "Folha"}:{" "}
+                    {employee.salary === null ? "pendente" : formatCurrency(employee.salary)}
+                    {salaryBasis === "ROLE"
+                      ? employee.roleName
+                        ? ` · ${employee.roleName} — ${employee.roleLevel}`
+                        : " · sem cargo/salário cadastrado"
+                      : employee.basis
+                        ? ` · ${employee.basis}`
+                        : " · sem remuneração"}
                   </span>
                 </li>
               ))

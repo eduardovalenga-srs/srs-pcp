@@ -269,18 +269,15 @@ export async function updateWorkforceAllocationRoleGroup(
     subworkId: string | null;
     name: string;
     description: string | null;
-    levels: { level: string; base_salary: number }[];
+    baseSalary: number | null;
   },
 ): Promise<void> {
-  const { error } = await client.rpc("update_workforce_allocation_role_group", {
+  const { error } = await client.rpc("update_workforce_allocation_role_salary_group", {
     p_role_ids: input.roleIds,
     p_subwork_id: input.subworkId,
     p_name: input.name,
     p_description: input.description,
-    p_levels: input.levels.map((entry) => ({
-      level: entry.level,
-      base_salary: entry.base_salary,
-    })),
+    p_base_salary: input.baseSalary,
   });
   if (error?.code === "23505") {
     throw new Error("Esse cargo já possui um ou mais níveis cadastrados nesta obra.");

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -39,6 +40,13 @@ const CHILD_TYPE: Record<WorkforceAllocationNodeType, WorkforceAllocationNodeTyp
   WORK_CENTER: "POSITION",
   POSITION: null,
 };
+
+function toggleId(current: Set<string>, id: string) {
+  const next = new Set(current);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return next;
+}
 
 type Props = {
   works: WorkforceAllocationWorkRow[];
@@ -78,6 +86,8 @@ export function WorkforceAllocationSimulation({
   const [selectedEmployeeByPosition, setSelectedEmployeeByPosition] = useState<
     Record<string, string>
   >({});
+  const [expandedSubworks, setExpandedSubworks] = useState<Set<string>>(() => new Set());
+  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(() => new Set());
   const [pending, setPending] = useState(false);
 
   const simulationByWork = useMemo(
@@ -97,6 +107,7 @@ export function WorkforceAllocationSimulation({
     () => assignments.filter((assignment) => assignment.simulation_id === simulation?.id),
     [assignments, simulation?.id],
   );
+  const anyExpanded = expandedSubworks.size > 0 || expandedNodes.size > 0;
   const employeeById = useMemo(
     () => new Map(employees.map((employee) => [employee.id, employee])),
     [employees],
@@ -353,11 +364,22 @@ export function WorkforceAllocationSimulation({
     const employee = occupant ? employeeById.get(occupant.employee_id) : null;
     const childType = CHILD_TYPE[node.node_type];
     const children = childrenByParent.get(node.id) ?? [];
+    const isOpen = expandedNodes.has(node.id);
     const effectiveActive = ancestorsActive && node.active;
 
     return (
       <li key={node.id} className="space-y-1">
         <div className={`flex flex-wrap items-center gap-2 rounded-md border bg-card p-2 ${!effectiveActive ? "border-dashed text-muted-foreground" : ""}`}>
+          <button
+            type="button"
+            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted ${children.length === 0 ? "invisible" : ""}`}
+            onClick={() => setExpandedNodes((current) => toggleId(current, node.id))}
+            aria-label={`${isOpen ? "Recolher" : "Expandir"} ${node.name}`}
+            aria-expanded={isOpen}
+            disabled={children.length === 0}
+          >
+            {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          </button>
           <span className="min-w-0 flex-1">
             <span className="font-medium">{node.name}</span>
             <span className="ml-2 text-xs text-muted-foreground">{NODE_LABEL[node.node_type]}</span>
@@ -437,7 +459,7 @@ export function WorkforceAllocationSimulation({
             </Button>
           ) : null}
         </div>
-        {children.length > 0 ? (
+        {children.length > 0 && isOpen ? (
           <ul className="ml-4 space-y-1 border-l pl-3 sm:ml-6 sm:pl-4">
             {children.map((child) => renderNode(child, effectiveActive))}
           </ul>
@@ -464,7 +486,11 @@ export function WorkforceAllocationSimulation({
               id="allocation-simulation-work"
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               value={selectedWorkId}
-              onChange={(event) => setSelectedWorkId(event.target.value)}
+              onChange={(event) => {
+                setSelectedWorkId(event.target.value);
+                setExpandedSubworks(new Set());
+                setExpandedNodes(new Set());
+              }}
             >
               <option value="">Selecione uma obra…</option>
               {selectableWorks.map((work) => (
@@ -509,6 +535,24 @@ export function WorkforceAllocationSimulation({
                 Adicionar sub-obra
               </Button>
             ) : null}
+            {simulationSubworks.length > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (anyExpanded) {
+                    setExpandedSubworks(new Set());
+                    setExpandedNodes(new Set());
+                    return;
+                  }
+                  setExpandedSubworks(new Set(simulationSubworks.map((item) => item.id)));
+                  setExpandedNodes(new Set(simulationNodes.map((item) => item.id)));
+                }}
+              >
+                {anyExpanded ? "Recolher tudo" : "Expandir tudo"}
+              </Button>
+            ) : null}
           </div>
           {simulationSubworks.length === 0 ? (
             <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
@@ -518,9 +562,23 @@ export function WorkforceAllocationSimulation({
             <div className="space-y-3">
               {simulationSubworks.map((subwork) => {
                 const roots = (nodesBySubwork.get(subwork.id) ?? []).filter((node) => !node.parent_id);
+                const isSubworkOpen = expandedSubworks.has(subwork.id);
                 return (
                   <section key={subwork.id} className="space-y-2 rounded-md border p-3">
                     <div className={`flex flex-wrap items-center gap-2 ${subwork.active ? "" : "text-muted-foreground"}`}>
+                      <button
+                        type="button"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted"
+                        onClick={() => setExpandedSubworks((current) => toggleId(current, subwork.id))}
+                        aria-label={`${isSubworkOpen ? "Recolher" : "Expandir"} sub-obra ${subwork.name}`}
+                        aria-expanded={isSubworkOpen}
+                      >
+                        {isSubworkOpen ? (
+                          <ChevronDown className="h-4 w-4" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4" />
+                        )}
+                      </button>
                       <h3 className="min-w-0 flex-1 font-medium">{subwork.name}</h3>
                       <span className="text-xs text-muted-foreground">Sub-obra</span>
                       {!subwork.active ? <span className="text-xs">Inativa</span> : null}
@@ -545,13 +603,15 @@ export function WorkforceAllocationSimulation({
                         </Button>
                       ) : null}
                     </div>
-                    {roots.length > 0 ? (
-                      <ul className="space-y-1">
-                        {roots.map((root) => renderNode(root, subwork.active))}
-                      </ul>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">Nenhuma área nesta sub-obra.</p>
-                    )}
+                    {isSubworkOpen ? (
+                      roots.length > 0 ? (
+                        <ul className="space-y-1">
+                          {roots.map((root) => renderNode(root, subwork.active))}
+                        </ul>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">Nenhuma área nesta sub-obra.</p>
+                      )
+                    ) : null}
                   </section>
                 );
               })}

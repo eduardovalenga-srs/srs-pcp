@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  WORKFORCE_ROLE_BASE_LEVEL,
   WORKFORCE_ROLE_LEVELS,
   buildWorkforcePositionRoleOptions,
   compareWorkforceRoleLevels,
@@ -8,6 +9,7 @@ import {
   normalizeWorkforceRoleName,
   workforceRoleGroupKey,
 } from "@/lib/types/workforce-allocation";
+import { calculateWorkforceRoleSalaries } from "@/lib/workforce-role-salaries";
 import {
   createWorkforceRoleSchema,
   createWorkforcePositionSchema,
@@ -66,6 +68,12 @@ describe("agrupamento de cargos por níveis", () => {
 
   it("normaliza espaços e caixa do nome", () => {
     expect(normalizeWorkforceRoleName("  Soldador ")).toBe("soldador");
+    expect(normalizeWorkforceRoleName("  Mecânico   Manutenção ")).toBe(
+      "mecanico manutencao",
+    );
+    expect(normalizeWorkforceRoleName("Eletrecista de manutenção")).toBe(
+      "eletricista de manutencao",
+    );
     expect(workforceRoleGroupKey({ work_id: WORK_ID, name: " Soldador " })).toBe(
       `${WORK_ID}::soldador`,
     );
@@ -146,53 +154,33 @@ describe("opções de cargo da posição na árvore de alocação", () => {
 });
 
 describe("schema de cadastro de cargo da nova estrutura", () => {
-  it("aceita qualquer subconjunto com ao menos um salário-base", () => {
+  it("aceita somente o salário-base I-A", () => {
     const parsed = createWorkforceRoleSchema.safeParse({
       workId: WORK_ID,
       name: "Soldador",
-      levels: { I: "", II: "2500", III: "", IV: 4200.5 },
+      baseSalary: "2500.12345",
     });
 
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(parsed.data.levels).toEqual({
-        I: null,
-        II: 2500,
-        III: null,
-        IV: 4200.5,
-      });
+      expect(parsed.data.baseSalary).toBe(2500.12345);
     }
   });
 
-  it("aceita os quatro níveis preenchidos", () => {
+  it("recusa o cadastro sem salário I-A", () => {
     const parsed = createWorkforceRoleSchema.safeParse({
       workId: WORK_ID,
       name: "Soldador",
-      levels: { I: 1000, II: 2000, III: 3000, IV: 4000 },
-    });
-    expect(parsed.success).toBe(true);
-    if (parsed.success) {
-      expect(Object.values(parsed.data.levels)).toEqual([1000, 2000, 3000, 4000]);
-    }
-  });
-
-  it("recusa o cadastro sem nenhum salário-base", () => {
-    const parsed = createWorkforceRoleSchema.safeParse({
-      workId: WORK_ID,
-      name: "Soldador",
-      levels: { I: "", II: null, III: "", IV: null },
+      baseSalary: "",
     });
     expect(parsed.success).toBe(false);
-    if (!parsed.success) {
-      expect(parsed.error.issues[0]?.message).toMatch(/pelo menos um nível/i);
-    }
   });
 
   it("recusa salário negativo", () => {
     const parsed = createWorkforceRoleSchema.safeParse({
       workId: WORK_ID,
       name: "Soldador",
-      levels: { I: 1000, II: -1, III: null, IV: null },
+      baseSalary: -1,
     });
     expect(parsed.success).toBe(false);
   });
@@ -202,13 +190,36 @@ describe("schema de cadastro de cargo da nova estrutura", () => {
       createWorkforceRoleSchema.safeParse({
         workId: "obra-invalida",
         name: "",
-        levels: { I: 1000 },
+        baseSalary: 1000,
       }).success,
     ).toBe(false);
   });
 
-  it("declara os quatro níveis oficiais", () => {
-    expect(WORKFORCE_ROLE_LEVELS).toEqual(["I", "II", "III", "IV"]);
+  it("declara os nove subníveis da tabela em ordem", () => {
+    expect(WORKFORCE_ROLE_LEVELS).toEqual([
+      "I-A", "I-B", "I-C", "II-A", "II-B", "II-C", "III-A", "III-B", "III-C",
+    ]);
+    expect(WORKFORCE_ROLE_BASE_LEVEL).toBe("I-A");
+  });
+
+  it("calcula incrementos de 3% e usa 4% somente entre III-B e III-C", () => {
+    expect(calculateWorkforceRoleSalaries(1000)).toEqual({
+      "I-A": 1000,
+      "I-B": 1030,
+      "I-C": 1060.9,
+      "II-A": 1092.727,
+      "II-B": 1125.50881,
+      "II-C": 1159.27407,
+      "III-A": 1194.0523,
+      "III-B": 1229.87387,
+      "III-C": 1279.06882,
+    });
+  });
+
+  it("preserva a precisão I-A da tabela e reproduz o arredondamento exibido", () => {
+    const salaries = calculateWorkforceRoleSalaries(2438.37318);
+    expect(salaries["I-B"]).toBe(2511.52438);
+    expect(salaries["III-C"]).toBe(3118.84711);
   });
 });
 
@@ -252,35 +263,22 @@ describe("schema de edição do cargo da nova estrutura", () => {
     "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   ];
 
-  it("aceita salários dos níveis oficiais e de níveis livres", () => {
+  it("aceita somente I-A como salário de entrada e aceita atualização de metadados sem salário", () => {
     const parsed = updateWorkforceRoleGroupSchema.safeParse({
       roleIds,
       name: "Soldador",
-      levels: { I: "1500", II: 2500, III: "", IV: 4200, Pleno: "3100" },
+      baseSalary: "1500.12345",
     });
 
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(parsed.data.levels).toEqual({
-        I: 1500,
-        II: 2500,
-        III: null,
-        IV: 4200,
-        Pleno: 3100,
-      });
+      expect(parsed.data.baseSalary).toBe(1500.12345);
     }
-  });
-
-  it("exige pelo menos um salário-base ao editar", () => {
-    const parsed = updateWorkforceRoleGroupSchema.safeParse({
+    expect(updateWorkforceRoleGroupSchema.safeParse({
       roleIds,
       name: "Soldador",
-      levels: { I: "", II: null, III: "", IV: null },
-    });
-    expect(parsed.success).toBe(false);
-    if (!parsed.success) {
-      expect(parsed.error.issues[0]?.message).toMatch(/pelo menos um nível/i);
-    }
+      baseSalary: null,
+    }).success).toBe(true);
   });
 
   it("recusa salário negativo na edição", () => {
@@ -288,7 +286,7 @@ describe("schema de edição do cargo da nova estrutura", () => {
       updateWorkforceRoleGroupSchema.safeParse({
         roleIds,
         name: "Soldador",
-        levels: { I: 1500, II: -10 },
+        baseSalary: -10,
       }).success,
     ).toBe(false);
   });
@@ -298,14 +296,14 @@ describe("schema de edição do cargo da nova estrutura", () => {
       updateWorkforceRoleGroupSchema.safeParse({
         roleIds: [],
         name: "Soldador",
-        levels: { I: 1500 },
+        baseSalary: 1500,
       }).success,
     ).toBe(false);
     expect(
       updateWorkforceRoleGroupSchema.safeParse({
         roleIds: [roleIds[0], roleIds[0]],
         name: "Soldador",
-        levels: { I: 1500 },
+        baseSalary: 1500,
       }).success,
     ).toBe(false);
   });

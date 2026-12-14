@@ -39,6 +39,7 @@ import {
   type WorkforceAllocationNode,
   type WorkforceAllocationNodeType,
 } from "@/lib/types/workforce-allocation";
+import { calculateWorkforceRoleSalaries } from "@/lib/workforce-role-salaries";
 import { errorMessage } from "@/lib/utils/supabase-result";
 import { firstZodMessage } from "@/lib/validators/common";
 import {
@@ -398,12 +399,11 @@ export async function createWorkforceRoleAction(
     if (!(await isWorkInScope(client, user.access, work.id))) {
       return { success: false, message: "A obra está fora do seu escopo de acesso." };
     }
-    const levels = WORKFORCE_ROLE_LEVELS.flatMap((level) => {
-      const baseSalary = parsed.data.levels[level];
-      return baseSalary === null || baseSalary === undefined
-        ? []
-        : [{ level, base_salary: baseSalary }];
-    });
+    const salaries = calculateWorkforceRoleSalaries(parsed.data.baseSalary);
+    const levels = WORKFORCE_ROLE_LEVELS.map((level) => ({
+      level,
+      base_salary: salaries[level],
+    }));
     await createWorkforceAllocationRoles(client, {
       work_id: work.id,
       subwork_id: parsed.data.subworkId ?? null,
@@ -435,24 +435,19 @@ export async function updateWorkforceRoleGroupAction(
     if (!(await isWorkInScope(client, user.access, workId))) {
       return { success: false, message: "A obra está fora do seu escopo de acesso." };
     }
-    const levels = Object.entries(parsed.data.levels).flatMap(([level, baseSalary]) =>
-      baseSalary === null || baseSalary === undefined
-        ? []
-        : [{ level, base_salary: baseSalary }],
-    );
     await updateWorkforceAllocationRoleGroup(client, {
       roleIds: parsed.data.roleIds,
       subworkId: parsed.data.subworkId ?? null,
       name: parsed.data.name,
       description: parsed.data.description ?? null,
-      levels,
+      baseSalary: parsed.data.baseSalary ?? null,
     });
     revalidateAllocationViews();
     revalidatePath("/rh/cargos");
     revalidatePath("/rh/epis");
     return {
       success: true,
-      message: `Cargo atualizado com ${levels.length} nível(is).`,
+      message: "Cargo atualizado; os subníveis foram recalculados a partir de I-A.",
     };
   } catch (error) {
     return { success: false, message: errorMessage(error) };

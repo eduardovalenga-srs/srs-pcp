@@ -34,11 +34,19 @@ async function createGroup(label: string): Promise<GroupFixture> {
   );
   const workId = workRows[0]?.id as string;
   const { rows: roleRows } = await db.query<{ id: string; level: string }>(
-    `insert into public.workforce_allocation_roles (work_id, name, level, base_salary)
-     values ($1, $2, 'I', 1000),
-            ($1, $2, 'II', 2000),
-            ($1, $2, 'III', 3000)
-     returning id, level`,
+    `select id, level
+       from public.workforce_allocation_roles
+      where work_id = $1 and name = 'SERRALHEIRO'
+      order by array_position(
+        array['I-A','I-B','I-C','II-A','II-B','II-C','III-A','III-B','III-C'],
+        level
+      )`,
+    [workId],
+  );
+  await db.query(
+    `update public.workforce_allocation_roles
+        set name = $2
+      where work_id = $1 and name = 'SERRALHEIRO'`,
     [workId, label],
   );
   const { rows: epiRows } = await db.query<{ id: string }>(
@@ -104,7 +112,7 @@ describe("143: EPIs por cargo replicados para todos os níveis", () => {
     ]);
 
     const first = await assignments(group.roleIds);
-    expect(first).toHaveLength(6);
+    expect(first).toHaveLength(18);
     for (const roleId of group.roleIds) {
       const levelRows = first.filter((row) => row.role_id === roleId);
       expect(levelRows.map((row) => row.epi_id).sort()).toEqual(
@@ -124,7 +132,7 @@ describe("143: EPIs por cargo replicados para todos os níveis", () => {
     await saveGroupEpis(group.roleIds, [{ epiId: group.epiA, frequency: "DIARIA" }]);
 
     const replaced = await assignments(group.roleIds);
-    expect(replaced).toHaveLength(3);
+    expect(replaced).toHaveLength(9);
     expect(replaced.every((row) => row.epi_id === group.epiA)).toBe(true);
     expect(replaced.every((row) => row.replacement_frequency === "DIARIA")).toBe(true);
 
@@ -140,7 +148,7 @@ describe("143: EPIs por cargo replicados para todos os níveis", () => {
     await asSuperUser(db);
     await db.query(
       `update public.workforce_allocation_roles set active = false where id = $1`,
-      [group.roleByLevel.II],
+      [group.roleByLevel["II-A"]],
     );
 
     await asUser(db, "authenticated", adminId);
@@ -149,8 +157,8 @@ describe("143: EPIs por cargo replicados para todos os níveis", () => {
     ]);
 
     const rows = await assignments(group.roleIds);
-    expect(rows).toHaveLength(3);
-    expect(rows.filter((row) => row.role_id === group.roleByLevel.II)).toHaveLength(1);
+    expect(rows).toHaveLength(9);
+    expect(rows.filter((row) => row.role_id === group.roleByLevel["II-A"])).toHaveLength(1);
   });
 
   it("recusa níveis de cargos ou obras diferentes", async () => {
@@ -188,16 +196,18 @@ async function updateRoleGroup(input: {
   name: string;
   description?: string | null;
   subworkId?: string | null;
-  levels: { level: string; base_salary: number }[];
+  baseSalary: number | null;
 }): Promise<void> {
   await db.query(
-    `select public.update_workforce_allocation_role_group($1::uuid[], $2::uuid, $3, $4, $5::jsonb)`,
+    `select public.update_workforce_allocation_role_salary_group(
+       $1::uuid[], $2::uuid, $3, $4, $5::numeric
+     )`,
     [
       input.roleIds,
       input.subworkId ?? null,
       input.name,
       input.description ?? null,
-      JSON.stringify(input.levels),
+      input.baseSalary,
     ],
   );
 }
@@ -215,14 +225,15 @@ type RoleState = {
   subwork_id: string | null;
 };
 
-async function roleStates(workId: string): Promise<RoleState[]> {
+async function roleStates(workId: string, name?: string): Promise<RoleState[]> {
   await asSuperUser(db);
   const { rows } = await db.query<RoleState>(
     `select id, name, level, base_salary, description, subwork_id
        from public.workforce_allocation_roles
       where work_id = $1
-      order by level`,
-    [workId],
+         and ($2::text is null or name = $2)
+       order by level`,
+    [workId, name ?? null],
   );
   return rows;
 }
@@ -280,8 +291,8 @@ async function createPositionForRole(input: {
   );
 }
 
-describe("144: edição e exclusão do cargo da nova estrutura", () => {
-  it("atualiza nome, descrição e salários e remove os níveis em branco", async () => {
+describe("152: edição e exclusão do cargo da nova estrutura", () => {
+  it("atualiza metadados e recalcula os nove subníveis sem remover registros", async () => {
     const group = await createGroup("Cargo 144 edição");
     const subworkId = await createSubwork(group.workId, "Sub-obra 144 edição");
     const adminId = await createUser(db, "role-group-144-edit@test.local", "ADMIN");
@@ -292,22 +303,22 @@ describe("144: edição e exclusão do cargo da nova estrutura", () => {
       name: "Soldador 144 renomeado",
       description: "Descrição atualizada",
       subworkId,
-      levels: [
-        { level: "I", base_salary: 1500 },
-        { level: "II", base_salary: 2600 },
-        { level: "IV", base_salary: 4800 },
-      ],
+      baseSalary: 1500,
     });
 
-    const roles = await roleStates(group.workId);
-    expect(roles.map((role) => role.level)).toEqual(["I", "II", "IV"]);
+    const roles = await roleStates(group.workId, "Soldador 144 renomeado");
+    expect(roles.map((role) => role.level)).toEqual([
+      "I-A", "I-B", "I-C", "II-A", "II-B", "II-C", "III-A", "III-B", "III-C",
+    ]);
     expect(roles.every((role) => role.name === "Soldador 144 renomeado")).toBe(true);
     expect(roles.every((role) => role.description === "Descrição atualizada")).toBe(true);
     expect(roles.every((role) => role.subwork_id === subworkId)).toBe(true);
-    expect(roles.map((role) => Number(role.base_salary))).toEqual([1500, 2600, 4800]);
+    expect(Number(roles.find((role) => role.level === "I-A")?.base_salary)).toBe(1500);
+    expect(Number(roles.find((role) => role.level === "I-B")?.base_salary)).toBe(1545);
+    expect(Number(roles.find((role) => role.level === "III-C")?.base_salary)).toBe(1918.60323);
   });
 
-  it("replica os EPIs do cargo para os níveis novos", async () => {
+  it("replica os EPIs existentes para os subníveis que ainda não existiam", async () => {
     const group = await createGroup("Cargo 144 epi novo");
     const adminId = await createUser(db, "role-group-144-epi@test.local", "ADMIN");
 
@@ -315,25 +326,26 @@ describe("144: edição e exclusão do cargo da nova estrutura", () => {
     await db.query(
       `insert into public.workforce_role_epis (role_id, epi_id, replacement_frequency)
        values ($1, $2, 'MENSAL')`,
-      [group.roleByLevel.I, group.epiA],
+      [group.roleByLevel["I-A"], group.epiA],
+    );
+    await db.query(
+      `delete from public.workforce_allocation_roles
+        where id = any($1::uuid[])`,
+      [group.roleIds.filter((id) => id !== group.roleByLevel["I-A"])],
     );
 
     await asUser(db, "authenticated", adminId);
     await updateRoleGroup({
-      roleIds: group.roleIds,
+      roleIds: [group.roleByLevel["I-A"]],
       name: "Cargo 144 epi novo",
-      levels: [
-        { level: "I", base_salary: 1000 },
-        { level: "II", base_salary: 2000 },
-        { level: "IV", base_salary: 4000 },
-      ],
+      baseSalary: 1000,
     });
 
     await asSuperUser(db);
     const { rows: createdRows } = await db.query<{ id: string }>(
       `select id from public.workforce_allocation_roles
-        where work_id = $1 and lower(btrim(level)) = 'iv'
-        limit 1`,
+        where work_id = $1 and name = 'Cargo 144 epi novo' and level = 'III-C'
+         limit 1`,
       [group.workId],
     );
     const newRoleId = createdRows[0]?.id as string;
@@ -344,13 +356,13 @@ describe("144: edição e exclusão do cargo da nova estrutura", () => {
     expect(rows).toEqual([{ role_id: newRoleId, epi_id: group.epiA }]);
   });
 
-  it("não remove nível com posição vinculada nem exclui o cargo nessa situação", async () => {
+  it("preserva posições vinculadas ao recalcular e impede excluir o cargo em uso", async () => {
     const group = await createGroup("Cargo 144 com posição");
     const subworkId = await createSubwork(group.workId, "Sub-obra 144 posição");
     await createPositionForRole({
       workId: group.workId,
       subworkId,
-      roleId: group.roleByLevel.II,
+      roleId: group.roleByLevel["II-B"],
       label: "144",
     });
     const adminId = await createUser(db, "role-group-144-position@test.local", "ADMIN");
@@ -360,17 +372,22 @@ describe("144: edição e exclusão do cargo da nova estrutura", () => {
       updateRoleGroup({
         roleIds: group.roleIds,
         name: "Cargo 144 com posição",
-        levels: [
-          { level: "I", base_salary: 1000 },
-          { level: "III", base_salary: 3000 },
-        ],
+        baseSalary: 1200,
       }),
-    ).rejects.toThrow(/posições vinculadas/i);
+    ).resolves.toBeUndefined();
 
     await expect(deleteRoleGroup(group.roleIds)).rejects.toThrow(/posições vinculadas/i);
 
-    const roles = await roleStates(group.workId);
-    expect(roles.map((role) => role.level)).toEqual(["I", "II", "III"]);
+    await asSuperUser(db);
+    const { rows: linkedPosition } = await db.query<{ workforce_role_id: string }>(
+      `select workforce_role_id
+         from public.workforce_allocation_nodes
+        where node_type = 'POSITION' and workforce_role_id = $1`,
+      [group.roleByLevel["II-B"]],
+    );
+    expect(linkedPosition).toEqual([{ workforce_role_id: group.roleByLevel["II-B"] }]);
+    const roles = await roleStates(group.workId, "Cargo 144 com posição");
+    expect(roles).toHaveLength(9);
   });
 
   it("recusa renomear para um cargo que já existe na obra", async () => {
@@ -390,16 +407,18 @@ describe("144: edição e exclusão do cargo da nova estrutura", () => {
       updateRoleGroup({
         roleIds: first.roleIds,
         name: "Cargo 144 existente",
-        levels: [{ level: "I", base_salary: 1000 }],
+        baseSalary: 1000,
       }),
     ).rejects.toThrow(/já existe um cargo com esse nome/i);
 
-    const firstRoles = await roleStates(first.workId);
-    const originalRoles = firstRoles.filter((role) => role.id !== existingRoleId);
-    expect(originalRoles.map((role) => role.level)).toEqual(["I", "II", "III"]);
+    const originalRoles = await roleStates(first.workId, "Cargo 144 original");
+    expect(originalRoles.map((role) => role.level)).toEqual([
+      "I-A", "I-B", "I-C", "II-A", "II-B", "II-C", "III-A", "III-B", "III-C",
+    ]);
     expect(originalRoles.every((role) => role.name === "Cargo 144 original")).toBe(true);
 
-    const existingRoles = firstRoles.filter((role) => role.id === existingRoleId);
+    const existingRoles = await roleStates(first.workId, "Cargo 144 existente");
+    expect(existingRoles.map((role) => role.id)).toContain(existingRoleId);
     expect(existingRoles.every((role) => role.name === "Cargo 144 existente")).toBe(true);
   });
 
@@ -413,7 +432,7 @@ describe("144: edição e exclusão do cargo da nova estrutura", () => {
       updateRoleGroup({
         roleIds: [...first.roleIds, ...second.roleIds],
         name: "Cargo 144 grupo A",
-        levels: [{ level: "I", base_salary: 1000 }],
+        baseSalary: 1000,
       }),
     ).rejects.toThrow(/mesmo cargo/i);
 
@@ -425,7 +444,7 @@ describe("144: edição e exclusão do cargo da nova estrutura", () => {
       updateRoleGroup({
         roleIds: [MISSING_ROLE_ID],
         name: "Cargo 144 grupo A",
-        levels: [{ level: "I", base_salary: 1000 }],
+        baseSalary: 1000,
       }),
     ).rejects.toThrow(/não foram encontrados/i);
   });
@@ -438,18 +457,18 @@ describe("144: edição e exclusão do cargo da nova estrutura", () => {
     await db.query(
       `insert into public.workforce_role_epis (role_id, epi_id, replacement_frequency)
        values ($1, $2, 'MENSAL')`,
-      [group.roleByLevel.I, group.epiA],
+      [group.roleByLevel["I-A"], group.epiA],
     );
 
     await asUser(db, "authenticated", adminId);
     await deleteRoleGroup(group.roleIds);
 
-    expect(await roleStates(group.workId)).toHaveLength(0);
+    expect(await roleStates(group.workId, "Cargo 144 exclusão")).toHaveLength(0);
 
     await asSuperUser(db);
     const { rows } = await db.query<{ count: number }>(
       `select count(*)::int as count from public.workforce_role_epis where role_id = $1`,
-      [group.roleByLevel.I],
+      [group.roleByLevel["I-A"]],
     );
     expect(rows[0]?.count).toBe(0);
   });
@@ -464,13 +483,15 @@ describe("144: edição e exclusão do cargo da nova estrutura", () => {
       updateRoleGroup({
         roleIds: group.roleIds,
         name: "Cargo 144 invadido",
-        levels: [{ level: "I", base_salary: 1 }],
+        baseSalary: 1,
       }),
     ).rejects.toThrow();
     await expect(deleteRoleGroup(group.roleIds)).rejects.toThrow();
 
-    const roles = await roleStates(group.workId);
-    expect(roles.map((role) => role.level)).toEqual(["I", "II", "III"]);
+    const roles = await roleStates(group.workId, "Cargo 144 sem permissão");
+    expect(roles.map((role) => role.level)).toEqual([
+      "I-A", "I-B", "I-C", "II-A", "II-B", "II-C", "III-A", "III-B", "III-C",
+    ]);
     expect(roles.every((role) => role.name === "Cargo 144 sem permissão")).toBe(true);
   });
 });

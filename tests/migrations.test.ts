@@ -5169,4 +5169,155 @@ describe("151_workforce_allocation_simulations", () => {
       { name: "Posição editada só na simulação", role_level: "II" },
     ]);
   });
+
+  it("152 importa a referência salarial e preserva o ID do nível I já existente", async () => {
+    await asSuperUser(db);
+    const { rows: referenceCount } = await db.query<{ count: number }>(
+      `select count(*)::int as count from public.workforce_salary_reference`,
+    );
+    expect(referenceCount[0]?.count).toBe(48);
+
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name, active)
+       values ('Obra teste 152 legado', true)
+       returning id`,
+    );
+    const workId = workRows[0]?.id as string;
+    await db.query(
+      `delete from public.workforce_allocation_roles
+        where work_id = $1 and lower(name) = 'serralheiro'`,
+      [workId],
+    );
+    const { rows: roleRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_roles (
+         work_id, name, level, base_salary
+       ) values ($1, 'Serralheiro', 'I', 1000)
+       returning id`,
+      [workId],
+    );
+    const existingRoleId = roleRows[0]?.id as string;
+    await db.query(
+      `select public.ensure_workforce_salary_reference_for_work($1::uuid)`,
+      [workId],
+    );
+
+    const { rows: roles } = await db.query<{
+      id: string;
+      level: string;
+      base_salary: string;
+    }>(
+      `select id, level, base_salary::text
+         from public.workforce_allocation_roles
+        where work_id = $1 and lower(name) = 'serralheiro'
+        order by level`,
+      [workId],
+    );
+    expect(roles).toHaveLength(9);
+    expect(roles.find((role) => role.level === "I-A")).toMatchObject({
+      id: existingRoleId,
+      base_salary: "3119.62000",
+    });
+    expect(roles.find((role) => role.level === "III-C")?.base_salary).toBe("3990.20867");
+    const { rows: totalRoles } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_roles
+        where work_id = $1`,
+      [workId],
+    );
+    expect(totalRoles[0]?.count).toBe(48 * 9);
+  });
+
+  it("152 cria I-A antes de converter grupos legados que só têm II e III", async () => {
+    await asSuperUser(db);
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name, active)
+       values ('Obra teste 152 sem nível I', true)
+       returning id`,
+    );
+    const workId = workRows[0]?.id as string;
+    await db.query(
+      `delete from public.workforce_allocation_roles
+        where work_id = $1 and lower(name) = 'serralheiro'`,
+      [workId],
+    );
+    const { rows: legacyRows } = await db.query<{ id: string; level: string }>(
+      `insert into public.workforce_allocation_roles (
+         work_id, name, level, base_salary
+       ) values ($1, 'Serralheiro', 'II', 2000),
+                ($1, 'Serralheiro', 'III', 3000)
+       returning id, level`,
+      [workId],
+    );
+    const legacyIdByLevel = Object.fromEntries(
+      legacyRows.map((row) => [row.level, row.id]),
+    );
+
+    await db.query(
+      `select public.ensure_workforce_salary_reference_for_work($1::uuid)`,
+      [workId],
+    );
+
+    const { rows: roles } = await db.query<{
+      id: string;
+      level: string;
+      base_salary: string;
+    }>(
+      `select id, level, base_salary::text
+         from public.workforce_allocation_roles
+        where work_id = $1 and lower(name) = 'serralheiro'`,
+      [workId],
+    );
+    expect(roles).toHaveLength(9);
+    expect(roles.find((role) => role.level === "I-A")?.base_salary).toBe("3119.62000");
+    expect(roles.find((role) => role.level === "II-A")?.id).toBe(legacyIdByLevel.II);
+    expect(roles.find((role) => role.level === "III-A")?.id).toBe(legacyIdByLevel.III);
+  });
+
+  it("152 recalcula automaticamente os níveis derivados quando I-A muda", async () => {
+    await asSuperUser(db);
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name, active)
+       values ('Obra teste 152 fórmula', true)
+       returning id`,
+    );
+    const workId = workRows[0]?.id as string;
+    await db.query(
+      `update public.workforce_allocation_roles
+          set base_salary = 2000
+        where work_id = $1
+          and name = 'SERRALHEIRO'
+          and level = 'I-A'`,
+      [workId],
+    );
+    await db.query(
+      `update public.workforce_allocation_roles
+          set base_salary = 999999
+        where work_id = $1
+          and name = 'SERRALHEIRO'
+          and level = 'III-C'`,
+      [workId],
+    );
+
+    const { rows } = await db.query<{ level: string; base_salary: string }>(
+      `select level, base_salary::text
+         from public.workforce_allocation_roles
+        where work_id = $1 and name = 'SERRALHEIRO'
+        order by array_position(
+          array['I-A','I-B','I-C','II-A','II-B','II-C','III-A','III-B','III-C'],
+          level
+        )`,
+      [workId],
+    );
+    expect(rows.map((row) => Number(row.base_salary))).toEqual([
+      2000,
+      2060,
+      2121.8,
+      2185.454,
+      2251.01762,
+      2318.54815,
+      2388.10459,
+      2459.74773,
+      2558.13764,
+    ]);
+  });
 });

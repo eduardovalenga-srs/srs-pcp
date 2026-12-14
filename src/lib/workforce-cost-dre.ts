@@ -2,6 +2,7 @@ import type {
   EmployeeRemunerationRow,
   WorkforceBenefitTableAssignmentRow,
   WorkforceBenefitTableRow,
+  WorkforceAllocationRoleRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
   WorkforceTaxTableAssignmentRow,
@@ -37,10 +38,14 @@ type Remuneration = Pick<
   "employee_id" | "amount" | "basis" | "effective_date"
 >;
 
+export type WorkforceCostSalaryBasis = "PAYROLL" | "ROLE";
+
 export type WorkforceCostDreEmployee = {
   id: string;
   name: string;
   registeredFunction: string | null;
+  roleName: string | null;
+  roleLevel: string | null;
   salary: number | null;
   sourceAmount: number | null;
   basis: string | null;
@@ -429,6 +434,7 @@ function administrativeAllocationByEmployee(input: {
 export function buildWorkforceCostDre(input: {
   works: readonly WorkforceAllocationWorkRow[];
   subworks: readonly WorkforceAllocationSubworkRow[];
+  workforceRoles?: readonly WorkforceAllocationRoleRow[];
   employees: readonly DREEmployee[];
   remunerations: readonly Remuneration[];
   taxTables: readonly WorkforceTaxTableRow[];
@@ -438,9 +444,11 @@ export function buildWorkforceCostDre(input: {
   benefitAssignments: readonly WorkforceBenefitTableAssignmentRow[];
   epis?: readonly WorkforceEpiRow[];
   roleEpis?: readonly WorkforceRoleEpiRow[];
+  salaryBasis?: WorkforceCostSalaryBasis;
   administrativeAllocationAmount?: number;
   referenceDate: string;
 }): WorkforceCostDreResult {
+  const salaryBasis = input.salaryBasis ?? "PAYROLL";
   const epiCosts = calculateRoleEpiMonthlyCosts({
     epis: input.epis ?? [],
     roleEpis: input.roleEpis ?? [],
@@ -491,6 +499,49 @@ export function buildWorkforceCostDre(input: {
   const remunerationByEmployee = new Map(
     input.remunerations.map((remuneration) => [remuneration.employee_id, remuneration]),
   );
+  const workforceRoleById = new Map(
+    (input.workforceRoles ?? []).map((role) => [role.id, role]),
+  );
+  function resolveSalary(employee: DREEmployee): {
+    salary: number | null;
+    sourceAmount: number | null;
+    basis: string | null;
+    roleName: string | null;
+    roleLevel: string | null;
+  } {
+    const remuneration = remunerationByEmployee.get(employee.id);
+    const role = workforceRoleById.get(employee.workforce_assignment?.roleId ?? "");
+    const roleSalary =
+      role?.base_salary === null || role?.base_salary === undefined
+        ? null
+        : roundMoney(toNumber(role.base_salary));
+
+    if (salaryBasis === "ROLE") {
+      return {
+        salary: roleSalary,
+        sourceAmount: roleSalary,
+        basis: role ? `Cargo cadastrado — nível ${role.level}` : null,
+        roleName: role?.name ?? null,
+        roleLevel: role?.level ?? null,
+      };
+    }
+
+    const salary = remuneration
+      ? monthlyRemuneration({
+          amount: remuneration.amount,
+          basis: remuneration.basis,
+          effectiveDate: remuneration.effective_date,
+          referenceDate: input.referenceDate,
+        })
+      : null;
+    return {
+      salary,
+      sourceAmount: remuneration ? toNumber(remuneration.amount) : null,
+      basis: remuneration?.basis ?? null,
+      roleName: role?.name ?? null,
+      roleLevel: role?.level ?? null,
+    };
+  }
   const employeesByLocation = new Map<string, DREEmployee[]>();
   const unallocatedEmployees: WorkforceCostDreEmployee[] = [];
   let employeesWithoutActiveLocation = 0;
@@ -505,15 +556,8 @@ export function buildWorkforceCostDre(input: {
       : null;
     if (!assignment || !activeLocationIds.has(assignment.locationId)) {
       employeesWithoutActiveLocation += 1;
-      const remuneration = remunerationByEmployee.get(employee.id);
-      const salary = remuneration
-        ? monthlyRemuneration({
-            amount: remuneration.amount,
-            basis: remuneration.basis,
-            effectiveDate: remuneration.effective_date,
-            referenceDate: input.referenceDate,
-          })
-        : null;
+      const salaryData = resolveSalary(employee);
+      const salary = salaryData.salary;
       const charges =
         unallocatedTax?.chargeRatePercent === null || !unallocatedTax
           ? null
@@ -532,9 +576,11 @@ export function buildWorkforceCostDre(input: {
         id: employee.id,
         name: employee.name,
         registeredFunction: employee.registered_function ?? null,
+        roleName: salaryData.roleName,
+        roleLevel: salaryData.roleLevel,
         salary,
-        sourceAmount: remuneration ? toNumber(remuneration.amount) : null,
-        basis: remuneration?.basis ?? null,
+        sourceAmount: salaryData.sourceAmount,
+        basis: salaryData.basis,
         charges,
         provisions,
         benefits,
@@ -608,15 +654,8 @@ export function buildWorkforceCostDre(input: {
         assignments: input.benefitAssignments,
       });
       const employeesWithSalary: WorkforceCostDreEmployee[] = locationEmployees.map((employee) => {
-        const remuneration = remunerationByEmployee.get(employee.id);
-        const salary = remuneration
-          ? monthlyRemuneration({
-              amount: remuneration.amount,
-              basis: remuneration.basis,
-              effectiveDate: remuneration.effective_date,
-              referenceDate: input.referenceDate,
-            })
-          : null;
+        const salaryData = resolveSalary(employee);
+        const salary = salaryData.salary;
         const roleId = employee.workforce_assignment?.roleId ?? "";
         const epi = epiCosts.costsByRole.get(roleId) ?? 0;
         const epiIncomplete = Boolean(epiCosts.unpricedByRole.get(roleId));
@@ -624,9 +663,11 @@ export function buildWorkforceCostDre(input: {
           id: employee.id,
           name: employee.name,
           registeredFunction: employee.registered_function ?? null,
+          roleName: salaryData.roleName,
+          roleLevel: salaryData.roleLevel,
           salary,
-          sourceAmount: remuneration ? toNumber(remuneration.amount) : null,
-          basis: remuneration?.basis ?? null,
+          sourceAmount: salaryData.sourceAmount,
+          basis: salaryData.basis,
           charges:
             tax.chargeRatePercent === null
               ? null

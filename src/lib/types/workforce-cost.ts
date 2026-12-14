@@ -16,6 +16,7 @@ import type {
   WorkforceAllocationSubworkRow,
   WorkforceAllocationTaxAssignmentRow,
   WorkforceAllocationBenefitAssignmentRow,
+  WorkforceAllocationRoleRow,
 } from "@/lib/types/database";
 
 /** Resumo de cliente com as obras (locais) da árvore de alocação. */
@@ -106,6 +107,7 @@ export type WorkforceDreAssignment = {
 export type WorkforceCostDreData = {
   works: WorkforceAllocationWorkRow[];
   subworks: WorkforceAllocationSubworkRow[];
+  workforceRoles: WorkforceAllocationRoleRow[];
   employees: {
     id: string;
     name: string;

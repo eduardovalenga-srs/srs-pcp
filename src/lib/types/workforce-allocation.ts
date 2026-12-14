@@ -19,9 +19,20 @@ export type WorkforceAllocationRole = WorkforceAllocationRoleRow;
 export type WorkforceAllocationWork = WorkforceAllocationWorkRow;
 export type WorkforceAllocationSubwork = WorkforceAllocationSubworkRow;
 
-/** Níveis salariais do cadastro de cargos da nova estrutura. */
-export const WORKFORCE_ROLE_LEVELS = ["I", "II", "III", "IV"] as const;
+/** Subníveis da tabela salarial de referência, em ordem de cálculo. */
+export const WORKFORCE_ROLE_LEVELS = [
+  "I-A",
+  "I-B",
+  "I-C",
+  "II-A",
+  "II-B",
+  "II-C",
+  "III-A",
+  "III-B",
+  "III-C",
+] as const;
 export type WorkforceRoleLevel = (typeof WORKFORCE_ROLE_LEVELS)[number];
+export const WORKFORCE_ROLE_BASE_LEVEL: WorkforceRoleLevel = "I-A";
 
 type WorkforceRoleLike = {
   id: string;
@@ -40,7 +51,16 @@ export type WorkforceRoleGroup<T extends WorkforceRoleLike = WorkforceRoleLike> 
 
 /** Normaliza o nome para agrupar os níveis, espelhando a unicidade do banco. */
 export function normalizeWorkforceRoleName(name: string): string {
-  return name.trim().toLowerCase();
+  const normalized = name
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  return normalized.replace(
+    "eletrecista de manutencao",
+    "eletricista de manutencao",
+  );
 }
 
 export function workforceRoleGroupKey(role: Pick<WorkforceRoleLike, "work_id" | "name">): string {
@@ -51,7 +71,11 @@ export function workforceRoleGroupKey(role: Pick<WorkforceRoleLike, "work_id" | 
 export function compareWorkforceRoleLevels(left: string, right: string): number {
   const knownIndex = (level: string) => {
     const index = WORKFORCE_ROLE_LEVELS.indexOf(level.trim().toUpperCase() as WorkforceRoleLevel);
-    return index === -1 ? WORKFORCE_ROLE_LEVELS.length : index;
+    if (index !== -1) return index;
+    const legacyIndex = ["I", "II", "III", "IV"].indexOf(level.trim().toUpperCase());
+    return legacyIndex === -1
+      ? WORKFORCE_ROLE_LEVELS.length + 4
+      : WORKFORCE_ROLE_LEVELS.length + legacyIndex;
   };
   const diff = knownIndex(left) - knownIndex(right);
   return diff !== 0 ? diff : left.localeCompare(right, "pt-BR");
@@ -111,7 +135,11 @@ function preferredWorkforceRole<T extends { level: string; active: boolean }>(
 ): T {
   const activeRoles = roles.filter((role) => role.active);
   const pool = activeRoles.length > 0 ? activeRoles : roles;
-  return pool.find((role) => role.level.trim().toUpperCase() === "I") ?? pool[0];
+  return (
+    pool.find((role) => role.level.trim().toUpperCase() === WORKFORCE_ROLE_BASE_LEVEL) ??
+    pool.find((role) => role.level.trim().toUpperCase() === "I") ??
+    pool[0]
+  );
 }
 
 /**

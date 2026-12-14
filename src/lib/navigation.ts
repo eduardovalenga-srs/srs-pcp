@@ -161,7 +161,7 @@ export const NAV_ENTRIES: NavEntry[] = [
       {
         type: "item",
         href: "/rh/cargos",
-        label: "Cargos e salários",
+        label: "Cargos e Salários",
         icon: Wallet,
         permission: "rh.cargos.view",
       },

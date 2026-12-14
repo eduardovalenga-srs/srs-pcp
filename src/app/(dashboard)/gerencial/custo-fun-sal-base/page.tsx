@@ -20,6 +20,7 @@ import {
   DEFAULT_ADMINISTRATIVE_ALLOCATION,
   formatAdministrativeAllocationAmount,
   parseAdministrativeAllocationAmount,
+  type WorkforceCostSalaryBasis,
   type WorkforceCostDreEmployee,
 } from "@/lib/workforce-cost-dre";
 import { formatCurrency } from "@/lib/workforce-costs";
@@ -47,6 +48,7 @@ export default async function EmployeeCostPage({
     q?: string | string[];
     monthlyHours?: string | string[];
     administrativeAllocation?: string | string[];
+    salaryBasis?: string | string[];
   }>;
 }) {
   const user = await getSessionUser();
@@ -64,6 +66,8 @@ export default async function EmployeeCostPage({
   const administrativeAllocationAmount = parseAdministrativeAllocationAmount(
     params.administrativeAllocation,
   );
+  const salaryBasis: WorkforceCostSalaryBasis =
+    params.salaryBasis === "ROLE" ? "ROLE" : "PAYROLL";
   let result: ReturnType<typeof buildWorkforceCostDre> | null = null;
   let workOptions: { id: string; name: string }[] = [];
   let subworkOptions: { id: string; work_id: string; name: string }[] = [];
@@ -77,9 +81,10 @@ export default async function EmployeeCostPage({
     subworkOptions = data.subworks
       .filter((subwork) => subwork.active)
       .map(({ id, work_id, name }) => ({ id, work_id, name }));
-    result = buildWorkforceCostDre({
-      ...data,
-      administrativeAllocationAmount,
+      result = buildWorkforceCostDre({
+        ...data,
+        salaryBasis,
+        administrativeAllocationAmount,
       referenceDate: new Date().toISOString().slice(0, 10),
     });
   } catch (error) {
@@ -197,7 +202,9 @@ export default async function EmployeeCostPage({
         <ListTop className="space-y-3">
           <Header
             title="Custo Fun Sal Base"
-            description={`Custo mensal por funcionário com base salarial e tabelas da sub-obra · referência ${formatReferenceDate(result.referenceDate)}.`}
+            description={`Custo mensal por funcionário baseado em ${
+              salaryBasis === "ROLE" ? "salário-base do cargo cadastrado" : "remuneração importada"
+            } e tabelas da sub-obra · referência ${formatReferenceDate(result.referenceDate)}.`}
           />
 
           <Form
@@ -240,6 +247,17 @@ export default async function EmployeeCostPage({
               </select>
             </label>
             <label className="grid gap-1 text-sm">
+              <span className="font-medium">Base salarial</span>
+              <select
+                name="salaryBasis"
+                defaultValue={salaryBasis}
+                className="h-10 min-w-56 rounded-md border bg-background px-3"
+              >
+                <option value="PAYROLL">Remuneração importada</option>
+                <option value="ROLE">Salário-base do cargo</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm">
               <span className="font-medium">Funcionário</span>
               <input
                 type="search"
@@ -274,9 +292,9 @@ export default async function EmployeeCostPage({
             query ||
             administrativeAllocationAmount !== DEFAULT_ADMINISTRATIVE_ALLOCATION ? (
               <Link
-                href={`/gerencial/custo-fun-sal-base?administrativeAllocation=${encodeURIComponent(
-                  String(administrativeAllocationAmount),
-                )}`}
+              href={`/gerencial/custo-fun-sal-base?administrativeAllocation=${encodeURIComponent(
+                String(administrativeAllocationAmount),
+              )}&salaryBasis=${salaryBasis}`}
                 className="h-10 content-center px-2 text-sm text-muted-foreground underline"
               >
                 Limpar filtros
@@ -287,7 +305,7 @@ export default async function EmployeeCostPage({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
             <SummaryCard label="Funcionários" value={String(employees.length)} />
             <SummaryCard
-              label="Salário base"
+              label={salaryBasis === "ROLE" ? "Salário-base dos cargos" : "Salário base"}
               value={formatCurrency(totals.payroll)}
               warning={totals.missingSalaryCount > 0}
             />
@@ -320,8 +338,9 @@ export default async function EmployeeCostPage({
 
           {totals.missingSalaryCount > 0 ? (
             <Notice>
-              {totals.missingSalaryCount} funcionário(s) sem remuneração vigente. Os custos ligados
-              à folha são parciais.
+              {totals.missingSalaryCount} funcionário(s) sem{" "}
+              {salaryBasis === "ROLE" ? "salário no cargo alocado" : "remuneração vigente"}. Os custos
+              ligados à base salarial são parciais.
             </Notice>
           ) : null}
           {totals.chargesIncomplete ||
@@ -334,8 +353,8 @@ export default async function EmployeeCostPage({
           ) : null}
           {showUnallocated && employees.some((employee) => employee.workId === null) ? (
             <Notice>
-              Funcionários sem alocação ativa aparecem sem encargos, provisões, benefícios ou EPI de
-              obra; o total considera somente o salário cadastrado.
+              Funcionários sem alocação ativa não possuem cargo de obra para a base salarial. Os
+              custos são apresentados como parciais, sem substituir o valor por outra fonte.
             </Notice>
           ) : null}
           {totals.epiIncomplete ? (
@@ -346,7 +365,7 @@ export default async function EmployeeCostPage({
           ) : null}
         </ListTop>
 
-        <EmployeeCostTable employees={employees} />
+        <EmployeeCostTable employees={employees} salaryBasis={salaryBasis} />
       </ListPage>
     </EmployeeCostHoursProvider>
   );
