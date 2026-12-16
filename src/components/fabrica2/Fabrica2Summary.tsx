@@ -16,12 +16,12 @@ interface Fabrica2SummaryProps {
    * Itens atrasados do conjunto FILTRADO — na Fábrica 2 a data da coluna
    * ACAB (acabamento) anterior a hoje e o processo ainda não concluído.
    */
-  overdue: FilteredKpiTotals | null;
+  overdue: FilteredKpiTotals;
   /** 065: itens com ACABAMENTO (ACAB) concluído do conjunto filtrado. */
-  acabamento: FilteredKpiTotals | null;
+  acabamento: FilteredKpiTotals;
 }
 
-/** Resumo da Fábrica 2; os cards calculados por varredura carregam em segundo plano. */
+/** Resumo da Fábrica 2; todos os indicadores chegam junto com a lista. */
 export function Fabrica2Summary({
   total,
   qtyTotal,

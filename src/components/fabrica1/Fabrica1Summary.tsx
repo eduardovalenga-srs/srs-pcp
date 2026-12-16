@@ -4,8 +4,6 @@ import { AlertTriangle, Inbox, Truck } from "lucide-react";
 
 import type { KitOverdueTotals } from "@/lib/utils/child-item-groups";
 import type { ChildItemFilters } from "@/lib/types/order";
-import { Fabrica1OverdueCard } from "@/components/fabrica1/Fabrica1OverdueCard";
-import { Fabrica1ExpeditionCard } from "@/components/fabrica1/Fabrica1ExpeditionCard";
 import { childItemQueryString } from "@/lib/utils/filters";
 import { formatQuantity, formatWeight } from "@/lib/utils/formatting";
 import { cn } from "@/lib/utils";
@@ -24,15 +22,14 @@ interface Fabrica1SummaryProps {
    * como o card "Eventos" — não são mais os KPIs globais de item raiz da
    * RPC `get_production_stats` (entrega da OF), usados antes nesta tela.
    */
-  kitOverdue: KitOverdueTotals | null;
+  kitOverdue: KitOverdueTotals;
   /**
-   * 037: KPI global de item RAIZ (mesmo `get_production_stats` da Fábrica 2
-   * e da Gestão) para o card "KIT" — a EXPEDIÇÃO pertence ao item RAIZ (os
-   * filhos, cadeia LASER…FICEP, não têm expedição própria). Continua
-   * GLOBAL (não respeita os filtros desta tela).
+   * KPI global de item RAIZ para o card "KIT" — a EXPEDIÇÃO pertence ao item
+   * RAIZ (os filhos, cadeia LASER…FICEP, não têm expedição própria). Continua
+   * GLOBAL (não respeita os filtros desta tela) e chega no carregamento inicial.
    */
-  expedition?: { count: number; qty: number; weight: number };
-  /** Filtros ativos da tela Fábrica 1 — alimentam os cards clicáveis. */
+  expedition: { count: number; qty: number; weight: number };
+  /** Filtros ativos da tela Fábrica 1 — alimentam os atalhos dos cards. */
   filters: ChildItemFilters;
 }
 
@@ -147,18 +144,6 @@ export function Fabrica1Summary({
           card.filter !== undefined && "hover:border-border hover:bg-accent/40",
           card.active && "border-primary bg-primary/5",
         );
-
-        if (card.key === "overdue" && kitOverdue === null) {
-          return (
-            <Fabrica1OverdueCard key={card.key} filters={filters} active={card.active ?? false} />
-          );
-        }
-
-        if (card.key === "kit" && expedition === undefined) {
-          return (
-            <Fabrica1ExpeditionCard key={card.key} filters={filters} active={card.active ?? false} />
-          );
-        }
 
         if (card.filter === undefined) {
           return (

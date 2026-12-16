@@ -6,6 +6,7 @@ import type {
   CompletedWeightStats,
   OrderProcessCell,
   ProductionEvent,
+  ProductionFilteredSummary,
   ProductionFilters,
   ProductionOrderResult,
   ProductionOrderRow,
@@ -127,6 +128,60 @@ export async function getProductionRows(
   // A RPC ainda devolve `family_totals` (035/037) no registro da primeira
   // linha — a quebra por família não é mais exibida (somente os totais).
   return { rows, total, weightTotal, qtyTotal, overdue, expedition };
+}
+
+/** Resumos dos cards da Fábrica 2 a partir do conjunto filtrado, sem carregar todas as linhas. */
+export async function getFabrica2FilteredSummary(
+  client: SupabaseServer,
+  filters: ProductionFilters,
+  today: string,
+  acabOverdueOrderIds: readonly string[],
+): Promise<ProductionFilteredSummary> {
+  const { data, error } = await client.rpc("get_fabrica2_filtered_summary", {
+    p_search: filters.search || null,
+    p_order_status:
+      filters.orderStatus === "ATIVAS" || filters.orderStatus === "ALL"
+        ? null
+        : filters.orderStatus === "TODAS" ? "__ALL__" : filters.orderStatus,
+    p_process_code: filters.processCode === "ALL" ? null : filters.processCode,
+    p_process_status: filters.processStatus === "ALL" ? null : filters.processStatus,
+    p_delivery_filter: filters.delivery,
+    p_today: today,
+    p_order_code: filters.orderCode || null,
+    p_customer: filters.customer || null,
+    p_family: filters.family || null,
+    p_parent_item: filters.parentItem || null,
+    p_description: filters.description || null,
+    p_qty_min: filters.qtyMin,
+    p_qty_max: filters.qtyMax,
+    p_weight_min: filters.weightMin,
+    p_weight_max: filters.weightMax,
+    p_delivery_from: filters.deliveryFrom,
+    p_delivery_to: filters.deliveryTo,
+    p_seq: filters.seq,
+    p_op: filters.op || null,
+    p_order_family_abbreviation: filters.orderFamilyAbbreviation || null,
+    p_acab_overdue_order_ids: [...acabOverdueOrderIds],
+  });
+  assertOk(error, "Não foi possível carregar os indicadores da Fábrica 2");
+  return (data ?? {
+    overdue: { records: 0, qty: 0, weight: 0 },
+    acabamento: { records: 0, qty: 0, weight: 0 },
+  }) as unknown as ProductionFilteredSummary;
+}
+
+/** Indicador global do KIT da Fábrica 1, calculado sem carregar o dashboard inteiro. */
+export async function getFabrica1ExpeditionTotals(
+  client: SupabaseServer,
+): Promise<{ count: number; qty: number; weight: number }> {
+  const { data, error } = await client.rpc("get_fabrica1_expedition_totals");
+  assertOk(error, "Não foi possível carregar o resumo do KIT");
+  const result = (data ?? {}) as { count?: number | string; qty?: number | string; weight?: number | string };
+  return {
+    count: toNumber(result.count ?? null) ?? 0,
+    qty: toNumber(result.qty ?? null) ?? 0,
+    weight: roundWeight(toNumber(result.weight ?? null) ?? 0),
+  };
 }
 
 function mapProductionOrderRow(raw: ProductionOrderRowRecord): ProductionOrderRow {

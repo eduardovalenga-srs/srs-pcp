@@ -49,8 +49,7 @@ export default async function Fabrica1Page({ searchParams }: PageProps<"/fabrica
   let data: Awaited<ReturnType<typeof getChildItemsPage>>;
   try {
     const client = await createClient();
-    // Os KPIs globais são carregados sob demanda pelos próprios cards para
-    // que suas agregações não bloqueiem nem concorram com a lista inicial.
+    // Os cards são agregados por RPCs compactas durante o mesmo carregamento.
     data = await getChildItemsPage(client, filters);
   } catch (error) {
     return (
@@ -93,6 +92,7 @@ export default async function Fabrica1Page({ searchParams }: PageProps<"/fabrica
           qtyTotal={data.qtyTotal}
           weightTotal={data.weightTotal}
           kitOverdue={data.kitOverdue}
+          expedition={data.expedition}
           filters={filters}
         />
 

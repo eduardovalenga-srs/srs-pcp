@@ -528,9 +528,11 @@ async function childItemRpcFilters(
  *
  * Caminhos de consulta:
  *  1. Listagem normal: RPCs paginadas existentes para página e totais;
- *  2. Recorte de atraso: RPC `get_child_item_groups_page`; resumo sob demanda:
- *     RPC agregada que devolve apenas os totais KIT;
- *  3. busca dos membros da página pelos ids, com os embeds de exibição
+ *  2. Recortes especiais de atraso: janelas globais aplicadas em memória
+ *     para preservar a mesma regra das datas exibidas na tabela;
+ *  3. Card inicial de atrasos: RPC agregada por OFs com janela KIT vencida,
+ *     sem carregar páginas nem detalhes dos membros;
+ *  4. busca dos membros da página pelos ids, com os embeds de exibição
  *     (processos/materiais) e os PAIS numa consulta própria — o
  *     self-join do PostgREST só resolve a direção "filhos"; então
  *     `buildChildItemGroup` soma quantidade/peso, agrega processos/materiais
@@ -875,25 +877,37 @@ export async function listChildItemGroups(
   return { items, ...aggregated };
 }
 
-/** Resumo KIT sob demanda, sem buscar relações ou membros da página. */
-export async function getChildItemsKitOverdueTotals(
+
+/**
+ * Totais do card KIT calculados em SQL sobre grupos compactos. A lista de OFs
+ * com a janela KIT vencida vem do mesmo índice de sequenciamento da tabela;
+ * não baixamos as páginas e relações completas só para somar o indicador.
+ */
+export async function getChildItemsScheduleKitOverdueTotals(
   client: SupabaseServer,
   filters: ChildItemFilters,
-  processId: string | null = null,
-  today: string = todayISODate(),
-  schedule: OrderScheduleIndex = EMPTY_SCHEDULE_INDEX,
+  processId: string | null,
+  scheduledOrderIds: readonly string[],
 ): Promise<KitOverdueTotals> {
-  const groups = await collectAllPages((page) =>
-    listChildItemGroups(
-      client,
-      { ...filters, overdue: false, processOverdue: false, page, pageSize: EXPORT_PAGE_SIZE },
-      processId,
-      today,
-      schedule,
-    ).then((result) => ({ rows: result.items, total: result.total })),
-  );
-  const processFiltered = filters.processOverdue
-    ? applyChildItemOverdueCuts(groups, schedule, { ...filters, overdue: false }, today)
-    : groups;
-  return summarizeKitOverdue(processFiltered, schedule, today);
+  if (scheduledOrderIds.length === 0) {
+    return { records: 0, qty: 0, weight: 0 };
+  }
+
+  const rpcFilters = await childItemRpcFilters(client, filters, processId);
+  const { data, error } = await client.rpc("get_child_items_schedule_kit_overdue_totals", {
+    ...rpcFilters,
+    p_scheduled_order_ids: [...new Set(scheduledOrderIds)],
+  });
+  assertOk(error, "Não foi possível carregar os atrasados da Fábrica 1");
+
+  const totals = (data ?? {}) as {
+    records?: number | string;
+    qty?: number | string;
+    weight?: number | string;
+  };
+  return {
+    records: toNumber(totals.records ?? null) ?? 0,
+    qty: toNumber(totals.qty ?? null) ?? 0,
+    weight: roundWeight(toNumber(totals.weight ?? null) ?? 0),
+  };
 }

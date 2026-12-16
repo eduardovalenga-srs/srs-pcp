@@ -4,12 +4,13 @@ import type { SessionUser } from "@/lib/auth/session";
 import { PROCESS_STATUS_LABELS, type ProcessStatus, type WeightGranularity } from "@/lib/constants/production";
 import { ACAB_PROCESS_CODE, MP_PROCESS_CODE, SHIPMENT_PROCESS_CODE } from "@/lib/constants/processes";
 import type { SupabaseServer } from "@/lib/supabase/types";
-import type { CompletedWeightStats, FilteredKpiTotals, ProductionEvent, ProductionFilteredSummary, ProductionFilters, ProductionOrderResult, ProductionResult, ProductionRow, ProductionStats, ProcessDefinition } from "@/lib/types/production";
+import type { CompletedWeightStats, FilteredKpiTotals, ProductionEvent, ProductionFilters, ProductionOrderResult, ProductionResult, ProductionRow, ProductionStats, ProcessDefinition } from "@/lib/types/production";
 import type { OrderScheduleIndex } from "@/lib/types/scheduling";
 import { getScheduleIndex } from "@/lib/services/scheduling.service";
 import {
   getActiveProcesses,
   getCompletedWeightStats as getCompletedWeightStatsFromRepository,
+  getFabrica2FilteredSummary as getFabrica2FilteredSummaryFromRepository,
   getEventsByItemId,
   getOrderProcessTargets,
   getProductionOrderRows,
@@ -45,18 +46,22 @@ import { todayISODate } from "@/lib/utils/dates";
 import { filterAndSortByOrderFamily } from "@/lib/utils/order-family";
 import { roundWeight } from "@/lib/utils/formatting";
 import { DEFAULT_PRODUCTION_SORT } from "@/lib/utils/filters";
+import {
+  scheduleIndexForOrders,
+  scheduledOrderIdsOverdue,
+} from "@/lib/utils/sequenced-schedule";
 import { processUpdateSchema, type ProcessUpdateInput } from "@/lib/validators/production.schema";
 import { firstZodMessage } from "@/lib/validators/common";
 
 export interface ProductionPage extends Omit<ProductionResult, "expedition" | "overdue"> {
-  /** KPIs calculados durante a varredura necessária para filtrar a lista, se houver. */
-  overdue: FilteredKpiTotals | null;
+  /** KPI de itens cujo início de ACAB previsto já venceu. */
+  overdue: FilteredKpiTotals;
   processes: ProcessDefinition[];
   /**
    * 065: itens do recorte com o ACABAMENTO (ACAB) concluído — card
    * "Acabamento" da Fábrica 2 (substituiu o card "Expedição").
    */
-  acabamento: FilteredKpiTotals | null;
+  acabamento: FilteredKpiTotals;
   /** Data de referência (AAAA-MM-DD) usada pela RPC — mesma base da regra de atraso. */
   today: string;
   /** Datas previstas por OF, vindas do sequenciamento (093). */
@@ -126,59 +131,12 @@ function acabamentoTotalsOf(rows: readonly ProductionRow[]) {
 }
 
 /**
- * Totais dos cards da Fábrica 2. Executado pela API sob demanda para não
- * atrasar a renderização inicial da página com a varredura de todas as linhas.
- */
-export async function getFabrica2FilteredSummary(
-  client: SupabaseServer,
-  filters: ProductionFilters,
-): Promise<ProductionFilteredSummary> {
-  const today = todayISODate();
-  const schedule = await getScheduleIndex(client);
-  // O recorte de entrega OVERDUE depende da janela de ACAB, calculada em
-  // memória. Busca o conjunto-base e reaplica esse recorte abaixo.
-  const rows = await listFabrica2FilteredRows(
-    client,
-    { ...filters, delivery: "ALL", orderFamilyAbbreviation: "", page: 1 },
-    today,
-    schedule,
-  );
-  const familyAbbreviations = filters.orderFamilyAbbreviation
-    ? await getOrderFamilyAbbreviations(
-        client,
-        rows.map((row) => row.orderId),
-      )
-    : new Map<string, string>();
-  const familyFilteredRows = filterAndSortByOrderFamily(
-    rows.map((row) => ({
-      ...row,
-      ...(familyAbbreviations.has(row.orderId)
-        ? { orderFamilyAbbreviation: familyAbbreviations.get(row.orderId) }
-        : {}),
-    })),
-    filters.orderFamilyAbbreviation,
-    filters.sortDir,
-    false,
-  );
-  const filteredRows =
-    filters.delivery === "OVERDUE"
-      ? familyFilteredRows.filter((row) => isAcabOverdue(row, schedule, today))
-      : familyFilteredRows;
-
-  return {
-    overdue: acabOverdueTotalsOf(filteredRows, schedule, today),
-    acabamento: acabamentoTotalsOf(filteredRows),
-  };
-}
-
-/**
  * Página da Fábrica 2 (uma linha por item).
  *
  * O card "Atrasados" desta tela usa a data da coluna ACAB (início previsto
- * anterior a hoje), não a entrega. Seus KPIs e o card "Acabamento" são
- * carregados sob demanda por `getFabrica2FilteredSummary`, sem atrasar a
- * primeira renderização. Com o filtro ligado (`delivery=OVERDUE`), a lista
- * passa a ser o próprio recorte de atrasados e precisa da varredura em memória.
+ * anterior a hoje), não a entrega. No caminho padrão, os dois cards são
+ * agregados em SQL durante o carregamento inicial. Filtros cujo resultado
+ * depende do calendário continuam usando uma única varredura em memória.
  *
  * 051: o mesmo caminho vale para a opção "Atrasados" dos filtros de PROCESSO
  * (`procsatrasado=1`) — com ela ligada, a lista é o recorte daquele processo
@@ -196,10 +154,7 @@ export async function getProductionPage(
 ): Promise<ProductionPage> {
   const today = todayISODate();
   const processesPromise = getActiveProcesses(client);
-  const [processes, schedule] = await Promise.all([
-    processesPromise,
-    getScheduleIndex(client, processesPromise),
-  ]);
+  const schedulePromise = getScheduleIndex(client, processesPromise);
 
   const familySort = filters.sort === "product_family";
   const needsFamilyProcessing = Boolean(filters.orderFamilyAbbreviation) || familySort;
@@ -207,6 +162,7 @@ export async function getProductionPage(
   // Recortes que precisam percorrer o conjunto inteiro: atraso da F2 e filtro
   // ou ordenação da família da OF. A paginação acontece após esses recortes.
   if (filters.delivery === "OVERDUE" || filters.processOverdue || needsFamilyProcessing) {
+    const [processes, schedule] = await Promise.all([processesPromise, schedulePromise]);
     const baseFilters = {
       ...filters,
       orderFamilyAbbreviation: "",
@@ -247,13 +203,28 @@ export async function getProductionPage(
       acabamento: acabamentoTotalsOf(filteredCut),
       processes,
       today,
-      schedule,
+      schedule: scheduleIndexForOrders(schedule, pageRows.map((row) => row.orderId)),
     };
   }
 
-  // Os KPIs são carregados depois da página pelo endpoint de resumo. A lista
-  // visível e seus totais já vêm completos da RPC, sem varrer todas as páginas.
-  const result = await getProductionRows(client, filters, today);
+  // A página começa a buscar as linhas imediatamente. Quando o índice global
+  // fica pronto, a RPC compacta dos cards recebe só as OFs cuja janela ACAB
+  // está vencida; ambas as leituras seguem em paralelo sempre que possível.
+  const rowsPromise = getProductionRows(client, filters, today);
+  const summaryPromise = schedulePromise.then((schedule) =>
+    getFabrica2FilteredSummaryFromRepository(
+      client,
+      filters,
+      today,
+      scheduledOrderIdsOverdue(schedule, ACAB_PROCESS_CODE, today),
+    ),
+  );
+  const [processes, schedule, result, summary] = await Promise.all([
+    processesPromise,
+    schedulePromise,
+    rowsPromise,
+    summaryPromise,
+  ]);
   const familyAbbreviations = await getOrderFamilyAbbreviations(
     client,
     result.rows.map((row) => row.orderId),
@@ -270,12 +241,11 @@ export async function getProductionPage(
     total,
     qtyTotal,
     weightTotal,
-    // Sem varredura síncrona: o cliente carrega os dois KPIs em segundo plano.
-    overdue: null,
-    acabamento: null,
+    overdue: summary.overdue,
+    acabamento: summary.acabamento,
     processes,
     today,
-    schedule,
+    schedule: scheduleIndexForOrders(schedule, rows.map((row) => row.orderId)),
   };
 }
 
@@ -299,9 +269,11 @@ export async function getProductionOrdersPage(
   const today = todayISODate();
   const familySort = filters.sort === "product_family";
   if (filters.orderFamilyAbbreviation || familySort) {
+    const processesPromise = getActiveProcesses(client);
+    const schedulePromise = getScheduleIndex(client, processesPromise);
     const [processes, schedule] = await Promise.all([
-      getActiveProcesses(client),
-      getScheduleIndex(client),
+      processesPromise,
+      schedulePromise,
     ]);
     const allOrders = await collectAllPages((page) =>
       getProductionOrderRows(
@@ -372,14 +344,15 @@ export async function getProductionOrdersPage(
       expedition: expeditionTotals,
       processes,
       today,
-      schedule,
+      schedule: scheduleIndexForOrders(schedule, rows.map((row) => row.orderId)),
     };
   }
 
+  const processesPromise = getActiveProcesses(client);
   const [result, processes, schedule] = await Promise.all([
     getProductionOrderRows(client, filters, today),
-    getActiveProcesses(client),
-    getScheduleIndex(client),
+    processesPromise,
+    getScheduleIndex(client, processesPromise),
   ]);
   const familyAbbreviations = await getOrderFamilyAbbreviations(
     client,
@@ -395,7 +368,10 @@ export async function getProductionOrdersPage(
     })),
     processes,
     today,
-    schedule,
+    schedule: scheduleIndexForOrders(
+      schedule,
+      result.rows.map((row) => row.orderId),
+    ),
   };
 }
 

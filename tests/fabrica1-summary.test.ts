@@ -74,19 +74,20 @@ describe("Fabrica1Summary — card Atrasados pela regra do KIT", () => {
     expect(atrasados).toContain('href="/fabrica-1?atrasados=1"');
   });
 
-  it("não inicia a varredura de atrasados até o usuário solicitá-la", () => {
-    const deferred = renderToStaticMarkup(
+  it("renderiza os cards completos sem botão de cálculo sob demanda", () => {
+    const initial = renderToStaticMarkup(
       createElement(Fabrica1Summary, {
         total: 40,
         qtyTotal: 400,
         weightTotal: 900,
-        kitOverdue: null,
+        kitOverdue: { records: 3, qty: 12, weight: 7.5 },
         expedition: { count: 1, qty: 2, weight: 1 },
         filters: parseChildItemFilters({}),
       }),
     );
-    const atrasados = cardSection(deferred, "Atrasados", "KIT");
-    expect(atrasados).toContain("Calcular atrasados");
-    expect(atrasados).not.toContain('href="/fabrica-1?atrasados=1"');
+    expect(initial).toContain(">3<");
+    expect(initial).toContain(">1<");
+    expect(initial).not.toContain("Calcular atrasados");
+    expect(initial).not.toContain("Calcular resumo");
   });
 });

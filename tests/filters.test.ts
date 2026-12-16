@@ -70,8 +70,9 @@ describe("parseProductionFilters", () => {
     expect(filters.delivery).toBe("ALL");
     expect(filters.sort).toBe("seq");
     expect(filters.page).toBe(1);
-    // 999999 é cortado no teto de paginação (MAX_PAGE_SIZE).
-    expect(filters.pageSize).toBe(1000);
+    // As tabelas de produção limitam a resposta interativa a 100 registros;
+    // exportações seguem usando o teto independente de 1000.
+    expect(filters.pageSize).toBe(100);
   });
 
   it("lê o período de entrega e descarta datas inválidas (014)", () => {

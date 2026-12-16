@@ -15,13 +15,15 @@ vi.mock("@/lib/repositories/orders.repository", () => ({
   getOrderFamilyAbbreviations: vi.fn().mockResolvedValue(new Map()),
 }));
 
-const { getProductionRowsMock, getActiveProcessesMock } = vi.hoisted(() => ({
+const { getProductionRowsMock, getActiveProcessesMock, getFabrica2SummaryMock } = vi.hoisted(() => ({
   getProductionRowsMock: vi.fn(),
   getActiveProcessesMock: vi.fn(),
+  getFabrica2SummaryMock: vi.fn(),
 }));
 
 vi.mock("@/lib/repositories/production.repository", () => ({
   getActiveProcesses: getActiveProcessesMock,
+  getFabrica2FilteredSummary: getFabrica2SummaryMock,
   getProductionRows: getProductionRowsMock,
   getEventsByItemId: vi.fn(),
   getOrderProcessTargets: vi.fn(),
@@ -47,7 +49,7 @@ vi.mock("@/lib/services/scheduling.service", () => ({
   }),
 }));
 
-const { getFabrica2FilteredSummary, getProductionPage } = await import("@/lib/services/production.service");
+const { getProductionPage } = await import("@/lib/services/production.service");
 
 const CATALOG: ProcessDefinition[] = [
   { id: "p-acab", code: "ACAB", name: "ACAB", displayOrder: 110, active: true, location: null, durationDays: 2 },
@@ -124,11 +126,16 @@ const ALL_ROWS = [vencido1, vencido2, vencido3, concluido, futuro];
 beforeEach(() => {
   getActiveProcessesMock.mockReset();
   getProductionRowsMock.mockReset();
+  getFabrica2SummaryMock.mockReset();
   getActiveProcessesMock.mockResolvedValue(CATALOG);
+  getFabrica2SummaryMock.mockResolvedValue({
+    overdue: { records: 4, qty: 10, weight: 12 },
+    acabamento: { records: 1, qty: 1, weight: 0 },
+  });
 });
 
 describe("getProductionPage — card Atrasados pela data do ACAB", () => {
-  it("não varre todas as páginas para renderizar a página inicial", async () => {
+  it("carrega os cards na consulta inicial sem varrer todas as páginas", async () => {
     getProductionRowsMock.mockImplementation(
       async (_client: unknown, filters: { pageSize: number }) =>
         filters.pageSize === 1000 ? result(ALL_ROWS) : result(ALL_ROWS.slice(0, 2), ALL_ROWS.length),
@@ -136,9 +143,11 @@ describe("getProductionPage — card Atrasados pela data do ACAB", () => {
 
     const page = await getProductionPage({} as never, parseProductionFilters({}));
 
-    expect(page.overdue).toBeNull();
-    expect(page.acabamento).toBeNull();
+    expect(page.overdue).toEqual({ records: 4, qty: 10, weight: 12 });
+    expect(page.acabamento).toEqual({ records: 1, qty: 1, weight: 0 });
     expect(getProductionRowsMock).toHaveBeenCalledTimes(1);
+    expect(getFabrica2SummaryMock).toHaveBeenCalledTimes(1);
+    expect(getFabrica2SummaryMock.mock.calls[0][3]).toEqual(["order"]);
     expect(getProductionRowsMock.mock.calls[0][1]).toMatchObject({
       page: 1,
       pageSize: parseProductionFilters({}).pageSize,
@@ -146,29 +155,6 @@ describe("getProductionPage — card Atrasados pela data do ACAB", () => {
     // A página continua vindo da RPC, com os filtros do usuário.
     expect(page.rows).toHaveLength(2);
     expect(page.total).toBe(5);
-  });
-
-  it("calcula os dois cards na varredura sob demanda sobre o conjunto filtrado", async () => {
-    getProductionRowsMock.mockResolvedValue(result(ALL_ROWS));
-
-    const summary = await getFabrica2FilteredSummary({} as never, parseProductionFilters({}));
-
-    expect(summary.overdue).toEqual({ records: 4, qty: 10, weight: 12 });
-    expect(summary.acabamento).toEqual({ records: 1, qty: 1, weight: 0 });
-    expect(getProductionRowsMock).toHaveBeenCalledTimes(1);
-    expect(getProductionRowsMock.mock.calls[0][1]).toMatchObject({ page: 1, pageSize: 1000, delivery: "ALL" });
-  });
-
-  it("mantém os totais dos cards consistentes quando o filtro de atrasados já está ativo", async () => {
-    getProductionRowsMock.mockResolvedValue(result(ALL_ROWS));
-
-    const summary = await getFabrica2FilteredSummary(
-      {} as never,
-      parseProductionFilters({ entrega: "OVERDUE" }),
-    );
-
-    expect(summary.overdue).toEqual({ records: 4, qty: 10, weight: 12 });
-    expect(summary.acabamento).toEqual({ records: 0, qty: 0, weight: 0 });
   });
 
   it("com entrega=OVERDUE a lista é o recorte do ACAB, paginado em memória", async () => {
@@ -192,6 +178,7 @@ describe("getProductionPage — card Atrasados pela data do ACAB", () => {
     expect(page.weightTotal).toBe(12);
     // Acabamento dentro do recorte: nenhum dos atrasados concluiu o ACAB.
     expect(page.acabamento).toEqual({ records: 0, qty: 0, weight: 0 });
+    expect(getFabrica2SummaryMock).not.toHaveBeenCalled();
   });
 
   it("a varredura usa páginas de exportação (não a página da tela)", async () => {

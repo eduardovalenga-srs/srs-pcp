@@ -42,8 +42,8 @@ export default async function Fabrica2Page({ searchParams }: PageProps<"/fabrica
   let data: Awaited<ReturnType<typeof getProductionPage>>;
   try {
     const client = await createClient();
-    // Os cards "Atrasados"/"Acabamento" saem do MESMO conjunto varrido com
-    // os filtros ativos (regras em memória) — não precisa do get_production_stats.
+    // Os cards "Atrasados"/"Acabamento" são agregados no banco e chegam junto
+    // com a página; filtros de calendário especiais continuam no serviço.
     data = await getProductionPage(client, filters);
   } catch (error) {
     return (

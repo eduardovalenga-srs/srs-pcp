@@ -61,3 +61,40 @@ export function windowsForOrder(
 export function expeditionForOrder(index: OrderScheduleIndex, orderId: string): string | null {
   return index.expeditionByOrder[orderId] ?? null;
 }
+
+/**
+ * Reduz o índice global ao conjunto de OFs exibido na página antes de passá-lo
+ * a componentes client-side. O cálculo continua global, mas o RSC não carrega
+ * janelas de milhares de OFs que a tela atual nem renderiza.
+ */
+export function scheduleIndexForOrders(
+  index: OrderScheduleIndex,
+  orderIds: readonly string[],
+): OrderScheduleIndex {
+  const windowsByOrder: OrderScheduleIndex["windowsByOrder"] = {};
+  const expeditionByOrder: OrderScheduleIndex["expeditionByOrder"] = {};
+
+  for (const orderId of new Set(orderIds)) {
+    const windows = index.windowsByOrder[orderId];
+    if (windows) windowsByOrder[orderId] = windows;
+    if (Object.hasOwn(index.expeditionByOrder, orderId)) {
+      expeditionByOrder[orderId] = index.expeditionByOrder[orderId] ?? null;
+    }
+  }
+
+  return { windowsByOrder, expeditionByOrder };
+}
+
+/** OFs cuja janela do processo começa antes da data de referência. */
+export function scheduledOrderIdsOverdue(
+  index: OrderScheduleIndex,
+  processCode: string,
+  today: string,
+): string[] {
+  return Object.entries(index.windowsByOrder)
+    .filter(([, windows]) => {
+      const start = windows[processCode]?.start;
+      return start !== undefined && start < today;
+    })
+    .map(([orderId]) => orderId);
+}

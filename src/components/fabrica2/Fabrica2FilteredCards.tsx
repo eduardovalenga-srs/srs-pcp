@@ -1,55 +1,20 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Paintbrush } from "lucide-react";
 
-import type { FilteredKpiTotals, ProductionFilteredSummary, ProductionFilters } from "@/lib/types/production";
+import type { FilteredKpiTotals, ProductionFilters } from "@/lib/types/production";
 import { productionQueryString } from "@/lib/utils/filters";
 import { formatQuantity, formatWeight } from "@/lib/utils/formatting";
 import { cn } from "@/lib/utils";
 
 interface Fabrica2FilteredCardsProps {
   filters: ProductionFilters;
-  overdue: FilteredKpiTotals | null;
-  acabamento: FilteredKpiTotals | null;
+  overdue: FilteredKpiTotals;
+  acabamento: FilteredKpiTotals;
 }
 
 export function Fabrica2FilteredCards({ filters, overdue, acabamento }: Fabrica2FilteredCardsProps) {
-  const summaryQuery = productionQueryString(filters, { page: 1 });
-  const initialSummary = useMemo<ProductionFilteredSummary | null>(
-    () => (overdue && acabamento ? { overdue, acabamento } : null),
-    [overdue, acabamento],
-  );
-  const [loaded, setLoaded] = useState<{ query: string; summary: ProductionFilteredSummary } | null>(null);
-  const [requestError, setRequestError] = useState<{ query: string; message: string } | null>(null);
-  const [requestedQuery, setRequestedQuery] = useState<string | null>(null);
-  const summary = loaded?.query === summaryQuery ? loaded.summary : initialSummary;
-  const error = requestError?.query === summaryQuery ? requestError.message : null;
-  const loading = requestedQuery === summaryQuery && summary === null && error === null;
-
-  const loadSummary = useCallback(async (signal?: AbortSignal) => {
-    setRequestedQuery(summaryQuery);
-    try {
-      const response = await fetch(
-        `/api/fabrica-2/summary${summaryQuery ? `?${summaryQuery}` : ""}`,
-        { cache: "no-store", signal },
-      );
-      const payload = (await response.json()) as ProductionFilteredSummary | { error?: string };
-      if (!response.ok) {
-        throw new Error("error" in payload ? payload.error : "Não foi possível carregar o resumo da Fábrica 2.");
-      }
-      setLoaded({ query: summaryQuery, summary: payload as ProductionFilteredSummary });
-      setRequestError(null);
-    } catch (cause) {
-      if (signal?.aborted) return;
-      setRequestError({
-        query: summaryQuery,
-        message: cause instanceof Error ? cause.message : "Não foi possível carregar o resumo da Fábrica 2.",
-      });
-    }
-  }, [summaryQuery]);
-
   const cards = [
     {
       key: "overdue",
@@ -57,11 +22,11 @@ export function Fabrica2FilteredCards({ filters, overdue, acabamento }: Fabrica2
       icon: <AlertTriangle className="h-4 w-4" aria-hidden />,
       active: filters.delivery === "OVERDUE",
       filter: { delivery: "OVERDUE" as const },
-      ariaValue: summary?.overdue.records,
+      ariaValue: overdue.records,
       details: [
-        { label: "Registros", value: summary ? formatQuantity(summary.overdue.records) : "—" },
-        { label: "Qtd. total", value: summary ? formatQuantity(summary.overdue.qty) : "—" },
-        { label: "Peso total", value: summary ? `${formatWeight(summary.overdue.weight)} kg` : "—" },
+        { label: "Registros", value: formatQuantity(overdue.records) },
+        { label: "Qtd. total", value: formatQuantity(overdue.qty) },
+        { label: "Peso total", value: `${formatWeight(overdue.weight)} kg` },
       ],
       tone: "danger" as const,
     },
@@ -71,11 +36,11 @@ export function Fabrica2FilteredCards({ filters, overdue, acabamento }: Fabrica2
       icon: <Paintbrush className="h-4 w-4" aria-hidden />,
       active: filters.processCode === "ACAB" && filters.processStatus === "CONCLUIDO",
       filter: { processCode: "ACAB" as const, processStatus: "CONCLUIDO" as const, processOverdue: false },
-      ariaValue: summary?.acabamento.records,
+      ariaValue: acabamento.records,
       details: [
-        { label: "Registros", value: summary ? formatQuantity(summary.acabamento.records) : "—" },
-        { label: "Qtd. total", value: summary ? formatQuantity(summary.acabamento.qty) : "—" },
-        { label: "Peso total", value: summary ? `${formatWeight(summary.acabamento.weight)} kg` : "—" },
+        { label: "Registros", value: formatQuantity(acabamento.records) },
+        { label: "Qtd. total", value: formatQuantity(acabamento.qty) },
+        { label: "Peso total", value: `${formatWeight(acabamento.weight)} kg` },
       ],
       tone: "success" as const,
     },
@@ -104,44 +69,23 @@ export function Fabrica2FilteredCards({ filters, overdue, acabamento }: Fabrica2
           "flex h-full flex-col gap-1 rounded border bg-card px-3 py-2 transition-colors col-span-2",
           card.tone === "danger" && "border-status-late/50 text-status-late",
           card.tone === "success" && "border-status-done/50",
-          summary !== null && "hover:border-border hover:bg-accent/40",
+          "hover:border-border hover:bg-accent/40",
           card.active && "border-primary bg-primary/5",
         );
 
-        if (summary !== null) {
-          const next: ProductionFilters = { ...filters, ...card.filter, page: 1 };
-          const query = productionQueryString(next);
-          return (
-            <Link
-              key={card.key}
-              href={query ? `/fabrica-2?${query}` : "/fabrica-2"}
-              aria-label={`${card.label}: ${formatQuantity(card.ariaValue)} — aplicar filtro`}
-              aria-current={card.active ? "true" : undefined}
-              className={className}
-            >
-              {title}
-              {body}
-            </Link>
-          );
-        }
-
+        const next: ProductionFilters = { ...filters, ...card.filter, page: 1 };
+        const query = productionQueryString(next);
         return (
-          <div key={card.key} className={className} aria-busy={loading}>
+          <Link
+            key={card.key}
+            href={query ? `/fabrica-2?${query}` : "/fabrica-2"}
+            aria-label={`${card.label}: ${formatQuantity(card.ariaValue)} — aplicar filtro`}
+            aria-current={card.active ? "true" : undefined}
+            className={className}
+          >
             {title}
             {body}
-            <button
-              type="button"
-              onClick={() => {
-                setRequestError(null);
-                void loadSummary();
-              }}
-              disabled={loading}
-              className="self-start text-xs font-medium underline underline-offset-2 disabled:cursor-wait disabled:opacity-60"
-            >
-              {loading ? "Calculando…" : error ? "Tentar novamente" : "Calcular resumo"}
-            </button>
-            {error ? <span role="status" className="text-xs text-status-late">{error}</span> : null}
-          </div>
+          </Link>
         );
       })}
     </>

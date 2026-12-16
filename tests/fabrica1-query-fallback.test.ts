@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  getChildItemsKitOverdueTotals,
+  getChildItemsScheduleKitOverdueTotals,
   listChildItemGroups,
 } from "@/lib/repositories/order-items.repository";
 import { parseChildItemFilters } from "@/lib/utils/filters";
@@ -10,7 +10,7 @@ function clientWithRpc(rpc: ReturnType<typeof vi.fn>) {
   return { rpc, from: vi.fn() } as never;
 }
 
-describe("Fábrica 1 — caminho rápido e resumo sob demanda", () => {
+describe("Fábrica 1 — caminho paginado e resumo de atraso", () => {
   it("a listagem inicial usa as RPCs paginadas e não chama a função lenta", async () => {
     const rpc = vi.fn(async (name: string) =>
       name === "get_child_item_groups"
@@ -33,24 +33,24 @@ describe("Fábrica 1 — caminho rápido e resumo sob demanda", () => {
     expect(result.items).toEqual([]);
   });
 
-  it("calcula o resumo KIT em memória usando as filas do Sequenciamento", async () => {
-    const rpc = vi.fn(async (name: string) =>
-      name === "get_child_item_groups"
-        ? { data: { total: 0, groups: [] }, error: null }
-        : { data: { qtyTotal: 0, weightTotal: 0 }, error: null },
-    );
+  it("calcula o resumo KIT numa única RPC compacta com as OFs vencidas", async () => {
+    const rpc = vi.fn(async () => ({
+      data: { records: 2, qty: 6, weight: 3.5 },
+      error: null,
+    }));
 
-    const totals = await getChildItemsKitOverdueTotals(
+    const totals = await getChildItemsScheduleKitOverdueTotals(
       clientWithRpc(rpc),
       parseChildItemFilters({}),
       null,
-      "2026-11-12",
+      ["order-1", "order-2"],
     );
 
-    expect(totals).toEqual({ records: 0, qty: 0, weight: 0 });
-    expect(rpc.mock.calls.map(([name]) => name).sort()).toEqual([
-      "get_child_item_groups",
-      "get_child_items_totals",
-    ]);
+    expect(totals).toEqual({ records: 2, qty: 6, weight: 3.5 });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith(
+      "get_child_items_schedule_kit_overdue_totals",
+      expect.objectContaining({ p_scheduled_order_ids: ["order-1", "order-2"] }),
+    );
   });
 });

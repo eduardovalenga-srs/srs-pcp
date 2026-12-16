@@ -3316,6 +3316,61 @@ export type Database = {
         };
         Returns: Json;
       };
+      get_child_items_schedule_kit_overdue_totals: {
+        // Resumo KIT usando as janelas reais do sequenciamento calculadas no servidor (158).
+        Args: {
+          p_search?: string | null;
+          p_order_code?: string | null;
+          p_customer?: string | null;
+          p_child_item?: string | null;
+          p_description?: string | null;
+          p_material?: string | null;
+          p_parent_ids?: string[] | null;
+          p_delivery_from?: string | null;
+          p_delivery_to?: string | null;
+          p_process_id?: string | null;
+          p_process_status?: string | null;
+          p_seq?: number | null;
+          p_qty_min?: number | null;
+          p_qty_max?: number | null;
+          p_weight_min?: number | null;
+          p_weight_max?: number | null;
+          p_weight_unit_min?: number | null;
+          p_weight_unit_max?: number | null;
+          p_scheduled_order_ids?: string[] | null;
+        };
+        Returns: Json;
+      };
+      get_fabrica1_expedition_totals: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      get_fabrica2_filtered_summary: {
+        Args: {
+          p_search?: string | null;
+          p_order_status?: string | null;
+          p_process_code?: string | null;
+          p_process_status?: string | null;
+          p_delivery_filter?: string | null;
+          p_today?: string | null;
+          p_order_code?: string | null;
+          p_customer?: string | null;
+          p_family?: string | null;
+          p_parent_item?: string | null;
+          p_description?: string | null;
+          p_qty_min?: number | null;
+          p_qty_max?: number | null;
+          p_weight_min?: number | null;
+          p_weight_max?: number | null;
+          p_delivery_from?: string | null;
+          p_delivery_to?: string | null;
+          p_seq?: number | null;
+          p_op?: string | null;
+          p_order_family_abbreviation?: string | null;
+          p_acab_overdue_order_ids?: string[] | null;
+        };
+        Returns: Json;
+      };
       reorder_processes: {
         Args: { p_ids: string[] };
         Returns: undefined;

@@ -1,4 +1,4 @@
-import { DELIVERY_FILTERS, DELIVERY_LABELS, PRODUCTION_PAGE_SIZE, PRODUCTION_PAGE_SIZE_OPTIONS, MAX_PAGE_SIZE, ORDERS_PAGE_SIZE, CHILD_ITEMS_PAGE_SIZE, ROMANEIO_PAGE_SIZE, type DeliveryFilter } from "@/lib/constants/pagination";
+import { DELIVERY_FILTERS, DELIVERY_LABELS, PRODUCTION_MAX_PAGE_SIZE, PRODUCTION_PAGE_SIZE, PRODUCTION_PAGE_SIZE_OPTIONS, MAX_PAGE_SIZE, ORDERS_PAGE_SIZE, CHILD_ITEMS_PAGE_SIZE, ROMANEIO_PAGE_SIZE, type DeliveryFilter } from "@/lib/constants/pagination";
 import { ORDER_STATUSES, ORDER_STATUS_LABELS, type OrderStatus } from "@/lib/constants/orders";
 import { PROCESS_OVERDUE_LABEL, PROCESS_STATUSES, PROCESS_STATUS_LABELS, type ProcessStatus } from "@/lib/constants/production";
 import type { ChildItemFilters, OrderFilters } from "@/lib/types/order";
@@ -157,10 +157,10 @@ function dateParam(params: SearchParamsRecord, key: string): string | null {
   return valid ? value : null;
 }
 
-function clampPageSize(value: number, fallback: number): number {
+function clampPageSize(value: number, fallback: number, max = MAX_PAGE_SIZE): number {
   if (!Number.isFinite(value) || value <= 0) return fallback;
   const rounded = Math.floor(value);
-  return Math.min(Math.max(rounded, 1), MAX_PAGE_SIZE);
+  return Math.min(Math.max(rounded, 1), max);
 }
 
 export type DeliveryPeriodError = "invalid" | "inverted" | null;
@@ -252,7 +252,7 @@ export function parseProductionFilters(params: SearchParamsRecord): ProductionFi
   const pageSizeRaw = Number.parseInt(firstValue(params.porpagina), 10);
   const pageSize = (PRODUCTION_PAGE_SIZE_OPTIONS as readonly number[]).includes(pageSizeRaw)
     ? pageSizeRaw
-    : clampPageSize(pageSizeRaw, PRODUCTION_PAGE_SIZE);
+    : clampPageSize(pageSizeRaw, PRODUCTION_PAGE_SIZE, PRODUCTION_MAX_PAGE_SIZE);
 
   return {
     search,

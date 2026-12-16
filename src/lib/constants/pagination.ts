@@ -5,8 +5,11 @@
  * recebem p_limit explícito e o banco não impõe teto (só piso).
  */
 
-export const PRODUCTION_PAGE_SIZE = 200;
-export const PRODUCTION_PAGE_SIZE_OPTIONS = [200, 500, 1000] as const;
+/** Tamanho inicial menor para limitar JSON de processos e hidratação das tabelas. */
+export const PRODUCTION_PAGE_SIZE = 50;
+/** Teto operacional para Gestão/Fábrica 2; exportações continuam em lotes de 1000. */
+export const PRODUCTION_MAX_PAGE_SIZE = 100;
+export const PRODUCTION_PAGE_SIZE_OPTIONS = [50, 100] as const;
 
 export const ORDERS_PAGE_SIZE = 200;
 /** Opções do seletor "Por página" da listagem de pedidos. */

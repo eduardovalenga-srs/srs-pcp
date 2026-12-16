@@ -101,23 +101,22 @@ describe("Fabrica2Summary — cards Atrasados/Acabamento filtrados (041/065)", (
   });
 });
 
-describe("Fabrica2Summary — carregamento assíncrono dos KPIs", () => {
-  it("renderiza Eventos sem esperar a varredura dos cards", () => {
+describe("Fabrica2Summary — indicadores carregados junto com a página", () => {
+  it("renderiza todos os cards sem botão de cálculo sob demanda", () => {
     const html = renderToStaticMarkup(
       createElement(Fabrica2Summary, {
         total: 20,
         qtyTotal: 45,
         weightTotal: 200,
         filters: parseProductionFilters({}),
-        overdue: null,
-        acabamento: null,
+        overdue: { records: 5, qty: 11, weight: 30 },
+        acabamento: { records: 7, qty: 14, weight: 21 },
       }),
     );
 
     expect(cardSection(html, "Eventos", "Atrasados")).toContain(">20<");
-    expect(html).toContain("Atrasados");
-    expect(html).toContain("Acabamento");
-    expect(html).toContain("Calcular resumo");
-    expect(html).toContain('aria-busy="false"');
+    expect(cardSection(html, "Atrasados", "Acabamento")).toContain(">5<");
+    expect(cardSection(html, "Acabamento")).toContain(">7<");
+    expect(html).not.toContain("Calcular resumo");
   });
 });

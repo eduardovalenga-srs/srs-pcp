@@ -2,29 +2,34 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { PGlite } from "@electric-sql/pglite";
 
-import { asSuperUser, createTestDatabase } from "./helpers/test-db";
+import { asSuperUser, asUser, createTestDatabase, createUser } from "./helpers/test-db";
 
 /**
- * Meta de performance (024): cada RPC deve responder em ≤ 3,5 s com base
- * grande. Este teste semeia ~10 mil itens e mede as RPCs agregadas que
- * sustentam as telas de maior volume:
+ * Base de regressão: ~10 mil itens. O orçamento legado de 3,5 s cobre RPCs
+ * gerais; os caminhos críticos de página, sequenciamento e cards devem ficar
+ * abaixo de 2 s:
  *
  *  - get_production_rows   -> gestão de entregas / atrasados (paginação + cards)
  *  - get_production_stats  -> cards do dashboard
  *  - get_dashboard_orders  -> top clientes + envelhecimento
  *  - get_child_item_groups_page -> página, totais e card da Fábrica 1
+ *  - get_all_process_scheduling -> filas do índice de datas compartilhado
+ *  - resumos compactos da Fábrica 1/2 -> cards no carregamento inicial
  *
  * Os limites são generosos para CI lento; o ponto é pegar regressão de
  * ordem de grandeza (ex.: voltar a varrer tudo no JavaScript).
  */
 
 const BUDGET_MS = 3500;
+const PAGE_RPC_BUDGET_MS = 2000;
+const PROCESS_SCHEDULING_BUDGET_MS = 2000;
 const ORDER_COUNT = 200;
 const PARENTS_PER_ORDER = 6;
 const CHILDREN_PER_PARENT = 7;
 
 let db: PGlite;
 let close: () => Promise<void>;
+let perfAdminId: string;
 
 async function seed(): Promise<void> {
   // Seed em SQL puro: 200 OFs × 6 pais × (1 linha própria + 7 filhos)
@@ -124,6 +129,8 @@ beforeAll(async () => {
   db = created.db;
   close = created.close;
   await asSuperUser(db);
+  perfAdminId = await createUser(db, "perf-admin@example.test", "ADMIN");
+  await asSuperUser(db);
   await seed();
 }, 300_000);
 
@@ -150,7 +157,7 @@ describe(`performance com base grande (${ORDER_COUNT} OFs)`, () => {
       ),
     );
     expect(Number(value.rows[0]?.n)).toBeGreaterThan(0);
-    expect(ms).toBeLessThan(BUDGET_MS);
+    expect(ms).toBeLessThan(PAGE_RPC_BUDGET_MS);
   });
 
   it("get_production_rows ordenado por coluna de processo responde dentro do orçamento", async () => {
@@ -176,7 +183,89 @@ describe(`performance com base grande (${ORDER_COUNT} OFs)`, () => {
       ),
     );
     expect(Number(value.rows[0]?.n)).toBeGreaterThan(0);
-    expect(ms).toBeLessThan(BUDGET_MS);
+    expect(ms).toBeLessThan(PAGE_RPC_BUDGET_MS);
+  });
+
+  it("get_all_process_scheduling monta as filas globais em até 2 segundos", async () => {
+    await asUser(db, "authenticated", perfAdminId);
+    const { value, ms } = await timed(() =>
+      db.query<{ process_count: number; queue_rows: number }>(
+        `select count(*)::int as process_count,
+                coalesce(sum(jsonb_array_length(s.rows)), 0)::int as queue_rows
+           from public.get_all_process_scheduling() s`,
+      ),
+    );
+
+    expect(Number(value.rows[0]?.process_count)).toBeGreaterThan(0);
+    expect(Number(value.rows[0]?.queue_rows)).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(PROCESS_SCHEDULING_BUDGET_MS);
+    await asSuperUser(db);
+  });
+
+  it("os resumos compactos das fábricas respondem em até 2 segundos", async () => {
+    const { rows: orderRows } = await db.query<{ id: string }>(
+      `select id
+         from public.orders
+        where code = 'OF-PERF-00002'`,
+    );
+    const orderId = orderRows[0]?.id;
+    expect(orderId).toBeTruthy();
+
+    await asUser(db, "authenticated", perfAdminId);
+    const { value: childSummaryResult, ms: childMs } = await timed(() =>
+      db.query<{ summary: { records: number; qty: number; weight: number } }>(
+        `select public.get_child_items_schedule_kit_overdue_totals(
+           p_scheduled_order_ids => array[$1::uuid]
+         ) as summary`,
+        [orderId],
+      ),
+    );
+    expect(Number(childSummaryResult.rows[0]?.summary.records)).toBe(42);
+    expect(Number(childSummaryResult.rows[0]?.summary.qty)).toBe(120);
+    expect(Number(childSummaryResult.rows[0]?.summary.weight)).toBe(234);
+    expect(childMs).toBeLessThan(PROCESS_SCHEDULING_BUDGET_MS);
+
+    const { value: expeditionResult, ms: expeditionMs } = await timed(() =>
+      db.query<{ summary: { count: number; qty: number; weight: number } }>(
+        `select public.get_fabrica1_expedition_totals() as summary`,
+      ),
+    );
+    expect(Number(expeditionResult.rows[0]?.summary.count)).toBeGreaterThan(0);
+    expect(expeditionMs).toBeLessThan(PROCESS_SCHEDULING_BUDGET_MS);
+    await asSuperUser(db);
+
+    await db.query(`
+      insert into public.production_processes (order_item_id, process_id, status)
+      select oi.id, p.id,
+             case when oi.parent_item = 'P-2-OF-PERF-00002'
+                  then 'CONCLUIDO' else 'NAO_INICIADO' end
+        from public.order_items oi
+        join public.processes p on p.code = 'ACAB'
+       where oi.order_id = $1::uuid
+         and oi.parent_order_item_id is null
+         and oi.parent_item in ('P-2-OF-PERF-00002', 'P-3-OF-PERF-00002')
+    `, [orderId]);
+
+    await asUser(db, "authenticated", perfAdminId);
+    const { value: productionSummaryResult, ms: productionMs } = await timed(() =>
+      db.query<{
+        summary: {
+          overdue: { records: number; qty: number; weight: number };
+          acabamento: { records: number; qty: number; weight: number };
+        };
+      }>(
+        `select public.get_fabrica2_filtered_summary(
+           p_acab_overdue_order_ids => array[$1::uuid]
+         ) as summary`,
+        [orderId],
+      ),
+    );
+    expect(Number(productionSummaryResult.rows[0]?.summary.overdue.records)).toBe(1);
+    expect(Number(productionSummaryResult.rows[0]?.summary.overdue.qty)).toBe(4);
+    expect(Number(productionSummaryResult.rows[0]?.summary.acabamento.records)).toBe(1);
+    expect(Number(productionSummaryResult.rows[0]?.summary.acabamento.qty)).toBe(3);
+    expect(productionMs).toBeLessThan(PROCESS_SCHEDULING_BUDGET_MS);
+    await asSuperUser(db);
   });
 
   it("get_production_stats (cards do dashboard) responde dentro do orçamento", async () => {

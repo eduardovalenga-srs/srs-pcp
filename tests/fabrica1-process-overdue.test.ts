@@ -45,13 +45,22 @@ const SCHEDULE: OrderScheduleIndex = {
 
 vi.mock("server-only", () => ({}));
 
-const { listChildItemGroupsMock, getActiveProcessesMock, getOrderFamilyAbbreviationsMock } = vi.hoisted(() => ({
+const {
+  listChildItemGroupsMock,
+  getChildItemsScheduleKitOverdueTotalsMock,
+  getActiveProcessesMock,
+  getFabrica1ExpeditionTotalsMock,
+  getOrderFamilyAbbreviationsMock,
+} = vi.hoisted(() => ({
   listChildItemGroupsMock: vi.fn(),
+  getChildItemsScheduleKitOverdueTotalsMock: vi.fn(),
   getActiveProcessesMock: vi.fn(),
+  getFabrica1ExpeditionTotalsMock: vi.fn(),
   getOrderFamilyAbbreviationsMock: vi.fn().mockResolvedValue(new Map()),
 }));
 
 vi.mock("@/lib/repositories/order-items.repository", () => ({
+  getChildItemsScheduleKitOverdueTotals: getChildItemsScheduleKitOverdueTotalsMock,
   getOrderItemWithProcesses: vi.fn(),
   listChildItemGroups: listChildItemGroupsMock,
 }));
@@ -71,6 +80,7 @@ vi.mock("@/lib/repositories/materials.repository", () => ({ replaceItemMaterials
 vi.mock("@/lib/repositories/import.repository", () => ({ applyPlan: vi.fn() }));
 vi.mock("@/lib/repositories/production.repository", () => ({
   getActiveProcesses: getActiveProcessesMock,
+  getFabrica1ExpeditionTotals: getFabrica1ExpeditionTotalsMock,
 }));
 vi.mock("@/lib/services/scheduling.service", () => ({
   getScheduleIndex: vi.fn().mockResolvedValue({
@@ -254,8 +264,16 @@ describe("getChildItemsPage — filtro de processo 'Atrasados' (052)", () => {
 
   beforeEach(() => {
     listChildItemGroupsMock.mockReset();
+    getChildItemsScheduleKitOverdueTotalsMock.mockReset();
     getActiveProcessesMock.mockReset();
+    getFabrica1ExpeditionTotalsMock.mockReset();
     getActiveProcessesMock.mockResolvedValue(CATALOG);
+    getChildItemsScheduleKitOverdueTotalsMock.mockResolvedValue({
+      records: 3,
+      qty: 16,
+      weight: 20,
+    });
+    getFabrica1ExpeditionTotalsMock.mockResolvedValue({ count: 0, qty: 0, weight: 0 });
     listChildItemGroupsMock.mockImplementation(async (_client, filters) => {
       const selected = filters.overdue || filters.processOverdue
         ? applyChildItemOverdueCuts(ALL_ROWS, SCHEDULE, filters, TODAY)
@@ -343,12 +361,13 @@ describe("getChildItemsPage — filtro de processo 'Atrasados' (052)", () => {
     expect(page.kitOverdue).toEqual({ records: 3, qty: 16, weight: 20 });
   });
 
-  it("sem recortes, a página carrega sem pedir o resumo KIT", async () => {
+  it("sem recortes, carrega o resumo KIT compacto junto com a página", async () => {
     const page = await getChildItemsPage({} as never, parseChildItemFilters({}));
 
     expect(page.items).toHaveLength(ALL_ROWS.length);
-    expect(page.kitOverdue).toBeNull();
+    expect(page.kitOverdue).toEqual({ records: 3, qty: 16, weight: 20 });
     expect(page.qtyTotal).toBe(17);
     expect(listChildItemGroupsMock).toHaveBeenCalledTimes(1);
+    expect(getChildItemsScheduleKitOverdueTotalsMock).toHaveBeenCalledTimes(1);
   });
 });

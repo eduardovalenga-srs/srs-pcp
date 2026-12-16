@@ -16,18 +16,29 @@ import {
   listOrders,
 } from "@/lib/repositories/orders.repository";
 import { replaceItemMaterials } from "@/lib/repositories/materials.repository";
-import { getOrderItemWithProcesses, listChildItemGroups } from "@/lib/repositories/order-items.repository";
+import {
+  getChildItemsScheduleKitOverdueTotals,
+  getOrderItemWithProcesses,
+  listChildItemGroups,
+} from "@/lib/repositories/order-items.repository";
 import { summarizeKitOverdue, type KitOverdueTotals } from "@/lib/utils/child-item-groups";
 import { applyPlan } from "@/lib/repositories/import.repository";
-import { getActiveProcesses } from "@/lib/repositories/production.repository";
+import {
+  getActiveProcesses,
+  getFabrica1ExpeditionTotals,
+} from "@/lib/repositories/production.repository";
 import { orderWithItemsSchema, type OrderWithItemsOutput } from "@/lib/validators/order-item.schema";
-import { MP_PROCESS_CODE } from "@/lib/constants/processes";
+import { KIT_PROCESS_CODE, MP_PROCESS_CODE } from "@/lib/constants/processes";
 import { firstZodMessage } from "@/lib/validators/common";
 import { deriveOrderItemStatus, deriveOrderStatus } from "@/lib/utils/production";
 import { calculateTotalWeight, roundWeight } from "@/lib/utils/formatting";
 import { getScheduleIndex } from "@/lib/services/scheduling.service";
 import type { OrderScheduleIndex } from "@/lib/types/scheduling";
-import { expeditionForOrder } from "@/lib/utils/sequenced-schedule";
+import {
+  expeditionForOrder,
+  scheduleIndexForOrders,
+  scheduledOrderIdsOverdue,
+} from "@/lib/utils/sequenced-schedule";
 import { collectAllPages, EXPORT_PAGE_SIZE } from "@/lib/utils/collect-pages";
 import { filterAndSortByOrderFamily } from "@/lib/utils/order-family";
 import { DEFAULT_CHILD_ITEM_SORT } from "@/lib/utils/filters";
@@ -82,9 +93,11 @@ export interface ChildItemPage extends ChildItemGroupsResult {
   today: string;
   /**
    * Regra do KIT: totais do card "Atrasados", agregados no banco sobre o
-   * conjunto filtrado, sem carregar as demais páginas para calculá-los.
+   * conjunto filtrado, agregado no banco sem carregar todas as linhas.
    */
-  kitOverdue: KitOverdueTotals | null;
+  kitOverdue: KitOverdueTotals;
+  /** KPI global de itens com expedição concluída, usado no card KIT. */
+  expedition: { count: number; qty: number; weight: number };
   /** Datas previstas por OF, vindas do sequenciamento (093). */
   schedule: OrderScheduleIndex;
 }
@@ -94,17 +107,19 @@ export interface ChildItemPage extends ChildItemGroupsResult {
  * O catálogo é carregado antes da lista porque resolve o `processCode`
  * do filtro para o id da linha de processo (filtro no banco).
  *
- * A listagem normal usa as RPCs paginadas existentes. Os recortes de atraso
- * usam as janelas do Sequenciamento em memória; o resumo do KIT fica sob demanda.
+ * A listagem normal usa as RPCs paginadas existentes. Os recortes especiais
+ * usam as janelas do Sequenciamento; os cards recebem agregados do banco no
+ * próprio carregamento da página.
  */
 export async function getChildItemsPage(
   client: SupabaseServer,
   filters: ChildItemFilters,
 ): Promise<ChildItemPage> {
   const processesPromise = getActiveProcesses(client);
-  const [processes, schedule] = await Promise.all([
+  const [processes, schedule, expedition] = await Promise.all([
     processesPromise,
     getScheduleIndex(client, processesPromise),
+    getFabrica1ExpeditionTotals(client),
   ]);
   const today = todayISODate();
 
@@ -123,7 +138,8 @@ export async function getChildItemsPage(
       processes,
       today,
       kitOverdue: { records: 0, qty: 0, weight: 0 },
-      schedule,
+      expedition,
+      schedule: scheduleIndexForOrders(schedule, []),
     };
   }
 
@@ -169,15 +185,25 @@ export async function getChildItemsPage(
       weightTotal: roundWeight(filteredItems.reduce((sum, item) => sum + (item.weightTotal ?? 0), 0)),
       processes,
       today,
-      kitOverdue:
-        filters.overdue || filters.processOverdue
-          ? summarizeKitOverdue(filteredItems, schedule, today)
-          : null,
-      schedule,
+      kitOverdue: summarizeKitOverdue(filteredItems, schedule, today),
+      expedition,
+      schedule: scheduleIndexForOrders(schedule, pageItems.map((item) => item.orderId)),
     };
   }
 
-  const result = await listChildItemGroups(client, filters, processId, today, schedule);
+  const scheduledKitOverdueOrderIds = scheduledOrderIdsOverdue(schedule, KIT_PROCESS_CODE, today);
+  const [result, scheduleKitOverdue] = await Promise.all([
+    listChildItemGroups(client, filters, processId, today, schedule),
+    filters.overdue || filters.processOverdue
+      ? Promise.resolve(null)
+      : getChildItemsScheduleKitOverdueTotals(
+          client,
+          filters,
+          processId,
+          scheduledKitOverdueOrderIds,
+        ),
+  ]);
+  const kitOverdue = result.kitOverdue ?? scheduleKitOverdue ?? { records: 0, qty: 0, weight: 0 };
   const familyAbbreviations = await getOrderFamilyAbbreviations(
     client,
     result.items.map((item) => item.orderId),
@@ -190,9 +216,11 @@ export async function getChildItemsPage(
         ? { orderFamilyAbbreviation: familyAbbreviations.get(item.orderId) }
         : {}),
     })),
+    kitOverdue,
+    expedition,
     processes,
     today,
-    schedule,
+    schedule: scheduleIndexForOrders(schedule, result.items.map((item) => item.orderId)),
   };
 }
 
