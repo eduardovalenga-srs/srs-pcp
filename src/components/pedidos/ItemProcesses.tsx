@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CalendarClock, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -56,7 +55,6 @@ export function ItemProcesses({
   schedule,
   capabilities,
 }: ItemProcessesProps) {
-  const router = useRouter();
   const [rows, setRows] = useState<ItemProcess[]>(processes);
   // Sincroniza o estado quando as props do servidor mudam (router.refresh).
   const [syncedProcesses, setSyncedProcesses] = useState<ItemProcess[]>(processes);
@@ -95,7 +93,6 @@ export function ItemProcesses({
       }
       if (result.changed) {
         toast.success(result.message);
-        router.refresh();
       } else {
         toast.info(result.message);
       }

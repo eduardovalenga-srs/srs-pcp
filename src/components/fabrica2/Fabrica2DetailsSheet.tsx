@@ -214,7 +214,6 @@ function ProcessForm({
         return;
       }
       toast.success(result.message);
-      router.refresh();
       onClose();
     } finally {
       setSaving(false);

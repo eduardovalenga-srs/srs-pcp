@@ -15,8 +15,8 @@ interface CreatedOrder {
 }
 
 /**
- * OFs com EXP concluído saem do sequenciamento, ficam sem seq na Gestão
- * e deixam a fila ativa compactada.
+ * OFs com EXP concluído saem do sequenciamento e ficam sem seq na Gestão;
+ * a prioridade relativa das OFs ativas é preservada (seq pode ter lacunas).
  */
 async function createOrder(
   code: string,
@@ -116,7 +116,7 @@ afterAll(async () => {
 });
 
 describe("visibilidade da OF após concluir expedição", () => {
-  it("remove a OF do sequenciamento, apaga seu seq e compacta a fila ativa", async () => {
+  it("remove a OF da fila e limpa só seu seq, preservando a prioridade ativa", async () => {
     const first = await createOrder("OF-EXP-A", 1, ["NAO_INICIADO"]);
     const second = await createOrder("OF-EXP-B", 2, ["NAO_INICIADO"]);
     const third = await createOrder("OF-EXP-C", 3, ["NAO_INICIADO"]);
@@ -128,8 +128,8 @@ describe("visibilidade da OF após concluir expedição", () => {
     expect(await expConcluded(first.orderId)).toBe(true);
     expect(await schedulingCodes()).toEqual(["OF-EXP-B", "OF-EXP-C"]);
     expect(await sequenceByOrder(["OF-EXP-A", "OF-EXP-B", "OF-EXP-C"])).toEqual([
-      ["OF-EXP-B", 1],
-      ["OF-EXP-C", 2],
+      ["OF-EXP-B", 2],
+      ["OF-EXP-C", 3],
       ["OF-EXP-A", null],
     ]);
 
@@ -158,8 +158,8 @@ describe("visibilidade da OF após concluir expedição", () => {
     expect(await expConcluded(multi.orderId)).toBe(true);
     expect(await schedulingCodes()).not.toContain("OF-EXP-D");
     expect(await sequenceByOrder(["OF-EXP-A", "OF-EXP-B", "OF-EXP-C", "OF-EXP-D"])).toEqual([
-      ["OF-EXP-B", 1],
-      ["OF-EXP-C", 2],
+      ["OF-EXP-B", 2],
+      ["OF-EXP-C", 3],
       ["OF-EXP-A", null],
       ["OF-EXP-D", null],
     ]);
@@ -229,16 +229,15 @@ describe("visibilidade da OF após concluir expedição", () => {
 });
 
 describe("expedição em lote (092)", () => {
-  it("um único UPDATE concluindo o EXP de várias OFs compacta a fila", async () => {
+  it("um UPDATE de EXP limpa as sequências das OFs recém expedidas", async () => {
     const first = await createOrder("OF-EXP-F", 6, ["NAO_INICIADO"]);
     const second = await createOrder("OF-EXP-G", 7, ["NAO_INICIADO"]);
     const third = await createOrder("OF-EXP-H", 8, ["NAO_INICIADO"]);
 
     expect(await schedulingCodes()).toEqual(["OF-EXP-C", "OF-EXP-B", "OF-EXP-F", "OF-EXP-G", "OF-EXP-H"]);
 
-    // 092: uma única instrução conclui o EXP das três OFs. O trigger de
-    // statement resequencia a fila UMA vez ao final, já com as três
-    // expedidas — nenhuma fica com seq preso.
+    // O trigger de statement retira as OFs recém expedidas da prioridade
+    // sem reescrever a sequência das demais OFs ativas.
     await asSuperUser(db);
     await db.query(
       `update public.production_processes

@@ -3406,6 +3406,14 @@ export type Database = {
         };
         Returns: ProcessSchedulingRowRecord[];
       };
+      get_process_scheduling_bundle: {
+        // Linhas do processo selecionado + todas as filas numa única leitura (159).
+        Args: {
+          p_process_id: string | null;
+          p_family_group_id?: number | null;
+        };
+        Returns: Json;
+      };
       get_all_process_scheduling: {
         // 093: filas de TODOS os processos ativos de uma vez (índice de datas)
         Args: Record<string, never>;

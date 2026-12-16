@@ -576,9 +576,12 @@ tests/                      testes de migrations, RLS, RPC, produção, RH e imp
   entrega como desempate (sem número em lugar nenhum = ordem de sempre). A importação não
   toca na coluna: a re-importação preserva o número e itens novos nascem sem seq.
   **Unicidade por OF (038)**: o número é exclusivo ENTRE OFs — trigger em `order_items`
-  (insert ou update de seq) recusa seq em uso por outra OF com mensagem pt-BR; dentro da
-  MESMA OF a repetição segue permitida (o sequenciamento grava o mesmo número em todos os
-  itens da OF; o agrupamento usa o menor).
+   (insert ou update de seq) recusa seq em uso por outra OF com mensagem pt-BR; dentro da
+   MESMA OF a repetição segue permitida (o sequenciamento grava o mesmo número em todos os
+   itens da OF; o agrupamento usa o menor). Ao concluir a última EXP de uma OF, sua sequência
+   é limpa sem renumerar as demais: lacunas são válidas e preservam a prioridade relativa,
+   evitando reescrever a fila inteira dentro da transação do apontamento. Um novo
+   `save_process_schedule` recompõe a numeração.
   Redefinidas
   pela 036 (e novamente pela **038**, acrescentando `p_seq`): `get_child_item_groups`, `get_production_rows` e `get_production_rows_by_order`.
 - **Quebra por família nos cards — removida da UI** (migração 037, saída na **038**):

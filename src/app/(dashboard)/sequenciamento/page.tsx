@@ -9,10 +9,7 @@ import { ProcessScheduling } from "@/components/sequenciamento/ProcessScheduling
 import { getSessionUser } from "@/lib/auth/session";
 import { getAllProcesses } from "@/lib/repositories/production.repository";
 import { getAllProductGroups } from "@/lib/repositories/product-groups.repository";
-import {
-  getAllProcessScheduling,
-  getProcessScheduling,
-} from "@/lib/repositories/scheduling.repository";
+import { getProcessSchedulingBundle } from "@/lib/repositories/scheduling.repository";
 import { createClient } from "@/lib/supabase/server";
 import { MP_PROCESS_CODE } from "@/lib/constants/processes";
 import type { ProcessDefinition } from "@/lib/types/production";
@@ -70,15 +67,14 @@ export default async function SequenciamentoPage({ searchParams }: PageProps) {
     ? requestedFamily
     : null;
 
-  let scheduling: Awaited<ReturnType<typeof getProcessScheduling>> | null = null;
-  let scheduleQueues: Awaited<ReturnType<typeof getAllProcessScheduling>> = [];
+  let scheduling: Awaited<ReturnType<typeof getProcessSchedulingBundle>>["scheduling"] | null = null;
+  let scheduleQueues: Awaited<ReturnType<typeof getProcessSchedulingBundle>>["queues"] = [];
   let loadError: unknown = null;
   try {
     const client = await createClient();
-    [scheduling, scheduleQueues] = await Promise.all([
-      getProcessScheduling(client, { processId, familyGroupId }),
-      getAllProcessScheduling(client),
-    ]);
+    const bundle = await getProcessSchedulingBundle(client, { processId, familyGroupId });
+    scheduling = bundle.scheduling;
+    scheduleQueues = bundle.queues;
   } catch (error) {
     loadError = error;
   }

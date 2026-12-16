@@ -158,6 +158,39 @@ async function idOf(code: string): Promise<string> {
 }
 
 describe("migration 070 — get_process_scheduling", () => {
+  it("o bundle do Sequenciamento devolve detalhes e filas sem duplicar a leitura", async () => {
+    await asUser(db, "authenticated", adminId);
+
+    const { rows } = await db.query<{
+      bundle: {
+        process_id: string;
+        rows: { order_code: string; process_status: string; mp_state: string }[];
+        queues: {
+          process_id: string;
+          process_code: string;
+          rows: { order_id: string }[];
+        }[];
+      };
+    }>(
+      `select public.get_process_scheduling_bundle($1, null) as bundle`,
+      [processId],
+    );
+    const bundle = rows[0]?.bundle;
+
+    expect(bundle?.process_id).toBe(processId);
+    expect(bundle?.rows.map((row) => row.order_code)).toEqual([
+      "OF-SEQ-2",
+      "OF-SEQ-1",
+      "OF-SEQ-SEM",
+    ]);
+    expect(bundle?.rows.find((row) => row.order_code === "OF-SEQ-1")?.process_status).toBe(
+      "NAO_INICIADO",
+    );
+    expect(bundle?.rows.find((row) => row.order_code === "OF-SEQ-1")?.mp_state).toBe("PARCIAL");
+    expect(bundle?.queues.some((queue) => queue.process_code === "LASER")).toBe(true);
+    expect(bundle?.queues.some((queue) => queue.process_code === "SOLDA")).toBe(true);
+  });
+
   it("uma linha por OF ativa com peso dos itens raiz e capacidade KG/dia", async () => {
     await asUser(db, "authenticated", adminId);
 

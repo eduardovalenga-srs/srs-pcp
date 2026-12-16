@@ -81,6 +81,38 @@ export async function getProcessScheduling(
 }
 
 /**
+ * Carrega em uma única RPC as linhas detalhadas do processo selecionado e as
+ * filas globais usadas para simular a cadeia. A página de Sequenciamento não
+ * precisa executar duas agregações globais em paralelo.
+ */
+export async function getProcessSchedulingBundle(
+  client: SupabaseServer,
+  input: { processId: string | null; familyGroupId: number | null },
+): Promise<{ scheduling: ProcessSchedulingData; queues: ProcessScheduleQueue[] }> {
+  const { data, error } = await client.rpc("get_process_scheduling_bundle", {
+    p_process_id: input.processId,
+    p_family_group_id: input.familyGroupId,
+  });
+  assertOk(error, "Não foi possível carregar o sequenciamento");
+
+  const payload = (data ?? {}) as unknown as {
+    process_id?: string | null;
+    anchor_date?: string | null;
+    rows?: ProcessSchedulingRowRecord[];
+    queues?: AllProcessSchedulingQueueRecord[];
+  };
+
+  return {
+    scheduling: {
+      processId: payload.process_id ?? input.processId,
+      anchorDate: payload.anchor_date ?? todayISODate(),
+      rows: (payload.rows ?? []).map(mapRow),
+    },
+    queues: mapProcessScheduleQueues(payload.queues ?? []),
+  };
+}
+
+/**
  * Filas de TODOS os processos ativos em uma única chamada (093).
  *
  * Cada fila sai na ordem global do sequenciamento; o índice por OF é
@@ -92,7 +124,13 @@ export async function getAllProcessScheduling(
   const { data, error } = await client.rpc("get_all_process_scheduling");
   assertOk(error, "Não foi possível carregar o sequenciamento");
 
-  return ((data ?? []) as AllProcessSchedulingQueueRecord[]).map((raw) => {
+  return mapProcessScheduleQueues((data ?? []) as AllProcessSchedulingQueueRecord[]);
+}
+
+function mapProcessScheduleQueues(
+  records: readonly AllProcessSchedulingQueueRecord[],
+): ProcessScheduleQueue[] {
+  return records.map((raw) => {
     const rows = Array.isArray(raw.rows)
       ? (raw.rows as unknown as {
           order_id: string;

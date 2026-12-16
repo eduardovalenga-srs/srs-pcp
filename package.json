@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run",
+    "test": "npm run test:unit && npm run test:perf",
+    "test:unit": "vitest run --exclude tests/perf.test.ts",
+    "test:perf": "vitest run tests/perf.test.ts",
     "test:watch": "vitest",
     "validate": "npm run typecheck && npm run lint && npm run test"
   },

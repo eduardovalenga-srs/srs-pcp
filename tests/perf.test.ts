@@ -23,6 +23,7 @@ import { asSuperUser, asUser, createTestDatabase, createUser } from "./helpers/t
 const BUDGET_MS = 3500;
 const PAGE_RPC_BUDGET_MS = 2000;
 const PROCESS_SCHEDULING_BUDGET_MS = 2000;
+const EXPEDITION_RESEQUENCE_BUDGET_MS = 2000;
 const ORDER_COUNT = 200;
 const PARENTS_PER_ORDER = 6;
 const CHILDREN_PER_PARENT = 7;
@@ -202,6 +203,51 @@ describe(`performance com base grande (${ORDER_COUNT} OFs)`, () => {
     await asSuperUser(db);
   });
 
+  it("get_process_scheduling monta a fila selecionada em até 2 segundos", async () => {
+    const { rows: processRows } = await db.query<{ id: string }>(
+      `select id from public.processes where code = 'LASER'`,
+    );
+    const processId = processRows[0]?.id;
+    expect(processId).toBeTruthy();
+
+    await asUser(db, "authenticated", perfAdminId);
+    const { value, ms } = await timed(() =>
+      db.query<{ row_count: number }>(
+        `select count(*)::int as row_count
+           from public.get_process_scheduling($1::uuid, null)`,
+        [processId],
+      ),
+    );
+    expect(Number(value.rows[0]?.row_count)).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(PROCESS_SCHEDULING_BUDGET_MS);
+    await asSuperUser(db);
+  });
+
+  it("o bundle do Sequenciamento carrega detalhes e todas as filas em até 2 segundos", async () => {
+    const { rows: processRows } = await db.query<{ id: string }>(
+      `select id from public.processes where code = 'LASER'`,
+    );
+    const processId = processRows[0]?.id;
+    expect(processId).toBeTruthy();
+
+    await asUser(db, "authenticated", perfAdminId);
+    const { value, ms } = await timed(() =>
+      db.query<{
+        bundle: {
+          rows: unknown[];
+          queues: { rows: unknown[] }[];
+        };
+      }>(
+        `select public.get_process_scheduling_bundle($1::uuid, null) as bundle`,
+        [processId],
+      ),
+    );
+    expect(value.rows[0]?.bundle.rows.length).toBeGreaterThan(0);
+    expect(value.rows[0]?.bundle.queues.length).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(PROCESS_SCHEDULING_BUDGET_MS);
+    await asSuperUser(db);
+  });
+
   it("os resumos compactos das fábricas respondem em até 2 segundos", async () => {
     const { rows: orderRows } = await db.query<{ id: string }>(
       `select id
@@ -374,5 +420,34 @@ describe(`performance com base grande (${ORDER_COUNT} OFs)`, () => {
     expect(Number(totals?.records)).toBeGreaterThan(0);
     expect(Number(totals?.qty)).toBeGreaterThan(0);
     expect(ms).toBeLessThan(BUDGET_MS);
+  });
+
+  it("concluir a última EXP atualiza apenas a sequência afetada em até 2 segundos", async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `select id from public.orders where code = 'OF-PERF-00001'`,
+    );
+    const orderId = rows[0]?.id;
+    expect(orderId).toBeTruthy();
+
+    const { ms } = await timed(() =>
+      db.query(
+        `update public.production_processes pp
+            set status = 'CONCLUIDO'
+           from public.processes p, public.order_items oi
+          where p.id = pp.process_id
+            and p.code = 'EXP'
+            and oi.id = pp.order_item_id
+            and oi.order_id = $1::uuid
+            and pp.status = 'NAO_INICIADO'`,
+        [orderId],
+      ),
+    );
+
+    const { rows: expState } = await db.query<{ concluded: boolean }>(
+      `select public.order_exp_concluded($1::uuid) as concluded`,
+      [orderId],
+    );
+    expect(expState[0]?.concluded).toBe(true);
+    expect(ms).toBeLessThan(EXPEDITION_RESEQUENCE_BUDGET_MS);
   });
 });

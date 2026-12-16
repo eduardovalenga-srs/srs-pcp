@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 
@@ -70,7 +69,6 @@ export function ProcessBatchEditor({ selection, onOpenChange }: ProcessBatchEdit
 }
 
 function BatchForm({ selection, onClose }: { selection: ProcessBatchSelection; onClose: () => void }) {
-  const router = useRouter();
   const { cell } = selection;
 
   // "Não aplicável" NUNCA é opção de lote: a célula "—" (0 itens
@@ -103,7 +101,6 @@ function BatchForm({ selection, onClose }: { selection: ProcessBatchSelection; o
         return;
       }
       toast.success(result.message);
-      router.refresh();
       onClose();
     } finally {
       setSaving(false);
