@@ -771,6 +771,16 @@ describe("migration 070 — save_process_schedule", () => {
     await expect(
       db.query(`select public.save_process_schedule($1, null, $2::jsonb)`, [processId, "[]"]),
     ).rejects.toThrow(/data de início/i);
+
+    await expect(
+      db.query(`select public.save_process_schedule($1, $2, $3::jsonb)`, [
+        null,
+        null,
+        JSON.stringify([
+          { order_id: "00000000-0000-0000-0000-000000000001", position: 1, notes: null },
+        ]),
+      ]),
+    ).rejects.toThrow(/não estão ativas/i);
   });
 
   it("salva uma fila grande em lote e atribui uma única posição por OF", async () => {
@@ -802,16 +812,23 @@ describe("migration 070 — save_process_schedule", () => {
         order by code desc`,
     );
     await asUser(db, "authenticated", adminId);
+    const rowsToSave = bulkOrders.map((order, index) => ({
+      order_id: order.id,
+      position: index + 1,
+      notes: index === 0 ? "Prioridade em lote" : null,
+    }));
     await db.query(`select public.save_process_schedule($1, $2, $3::jsonb)`, [
       processId,
       "2026-10-11",
-      JSON.stringify(
-        bulkOrders.map((order, index) => ({
-          order_id: order.id,
-          position: index + 1,
-          notes: index === 0 ? "Prioridade em lote" : null,
-        })),
-      ),
+      JSON.stringify(rowsToSave),
+    ]);
+
+    // Segunda gravação percorre OFs que já possuem sequência; evita regressão
+    // para classificação individual de cada OF sequenciada.
+    await db.query(`select public.save_process_schedule($1, $2, $3::jsonb)`, [
+      processId,
+      "2026-10-11",
+      JSON.stringify(rowsToSave),
     ]);
 
     const { rows: saved } = await db.query<{
@@ -845,12 +862,15 @@ describe("migration 070 — save_process_schedule", () => {
 
   it("limita o timeout de 60s à RPC de salvamento", async () => {
     await asSuperUser(db);
-    const { rows } = await db.query<{ config: string[] | null }>(
-      `select p.proconfig as config
+    const { rows } = await db.query<{ config: string[] | null; definition: string }>(
+      `select p.proconfig as config,
+              pg_get_functiondef(p.oid) as definition
          from pg_proc p
         where p.oid = 'public.save_process_schedule(uuid,date,jsonb)'::regprocedure`,
     );
     expect(rows[0]?.config).toContain("statement_timeout=60s");
+    expect(rows[0]?.definition).toContain("order_exp_concluded_bulk");
+    expect(rows[0]?.definition).not.toContain("public.order_exp_concluded(");
   });
 });
 

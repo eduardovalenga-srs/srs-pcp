@@ -98,6 +98,16 @@ async function expConcluded(orderId: string): Promise<boolean> {
   return rows[0]?.concluded === true;
 }
 
+async function expConcludedBulk(orderIds: string[]): Promise<Map<string, boolean>> {
+  await asSuperUser(db);
+  const { rows } = await db.query<{ order_id: string; exp_concluded: boolean }>(
+    `select order_id, exp_concluded
+       from public.order_exp_concluded_bulk($1::uuid[])`,
+    [orderIds],
+  );
+  return new Map(rows.map((row) => [row.order_id, row.exp_concluded]));
+}
+
 beforeAll(async () => {
   const testDb = await createTestDatabase();
   db = testDb.db;
@@ -120,12 +130,22 @@ describe("visibilidade da OF após concluir expedição", () => {
     const first = await createOrder("OF-EXP-A", 1, ["NAO_INICIADO"]);
     const second = await createOrder("OF-EXP-B", 2, ["NAO_INICIADO"]);
     const third = await createOrder("OF-EXP-C", 3, ["NAO_INICIADO"]);
+    const orderIds = [first.orderId, second.orderId, third.orderId];
+
+    const initialBulkFlags = await expConcludedBulk(orderIds);
+    for (const orderId of orderIds) {
+      expect(initialBulkFlags.get(orderId)).toBe(await expConcluded(orderId));
+    }
 
     expect(await schedulingCodes()).toEqual(["OF-EXP-A", "OF-EXP-B", "OF-EXP-C"]);
 
     await concludeExp(first.itemIds[0]!);
 
     expect(await expConcluded(first.orderId)).toBe(true);
+    const completedBulkFlags = await expConcludedBulk(orderIds);
+    for (const orderId of orderIds) {
+      expect(completedBulkFlags.get(orderId)).toBe(await expConcluded(orderId));
+    }
     expect(await schedulingCodes()).toEqual(["OF-EXP-B", "OF-EXP-C"]);
     expect(await sequenceByOrder(["OF-EXP-A", "OF-EXP-B", "OF-EXP-C"])).toEqual([
       ["OF-EXP-B", 2],

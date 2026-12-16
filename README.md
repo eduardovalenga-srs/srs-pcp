@@ -581,7 +581,9 @@ tests/                      testes de migrations, RLS, RPC, produção, RH e imp
    itens da OF; o agrupamento usa o menor). Ao concluir a última EXP de uma OF, sua sequência
    é limpa sem renumerar as demais: lacunas são válidas e preservam a prioridade relativa,
    evitando reescrever a fila inteira dentro da transação do apontamento. Um novo
-   `save_process_schedule` recompõe a numeração.
+   `save_process_schedule` recompõe a numeração. A migração **160** classifica as OFs da
+   gravação em lote para evitar consultas repetidas de expedição por OF; o limite da RPC
+   permanece em 60 s.
   Redefinidas
   pela 036 (e novamente pela **038**, acrescentando `p_seq`): `get_child_item_groups`, `get_production_rows` e `get_production_rows_by_order`.
 - **Quebra por família nos cards — removida da UI** (migração 037, saída na **038**):
