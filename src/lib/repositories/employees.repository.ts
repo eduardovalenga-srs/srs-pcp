@@ -31,8 +31,8 @@ function isRegistrationCollision(error: { code?: string | null; message: string 
 /**
  * Lê todas as páginas sem COUNT exato: contar o conjunto completo em cada
  * range torna o custo da consulta proporcional ao cadastro, mesmo para buscar
- * apenas a primeira página. Continuar até uma página vazia também respeita
- * projetos cujo limite PostgREST seja menor que EMPLOYEE_PAGE_SIZE.
+ * apenas a primeira página. A última página parcial encerra a leitura sem
+ * fazer uma roundtrip adicional por uma página vazia.
  */
 async function getAllEmployeePages<T>(
   client: SupabaseServer,
@@ -55,7 +55,7 @@ async function getAllEmployeePages<T>(
     const page = (data ?? []) as unknown as T[];
     employees.push(...page);
 
-    if (page.length === 0) break;
+    if (page.length < EMPLOYEE_PAGE_SIZE) break;
     from += page.length;
   }
 

@@ -11,7 +11,11 @@ import type {
 import { MP_PROCESS_CODE } from "@/lib/constants/processes";
 import type { ProcessStatus } from "@/lib/constants/production";
 import { listConfirmedQuantityByItemIds } from "@/lib/repositories/romaneio.repository";
-import { buildChildItemGroup, applyChildItemOverdueCuts, summarizeKitOverdue } from "@/lib/utils/child-item-groups";
+import {
+  applyChildItemOverdueCuts,
+  buildChildItemGroup,
+  summarizeKitOverdue,
+} from "@/lib/utils/child-item-groups";
 import { escapeFilterTerm } from "@/lib/utils/filters";
 import { roundWeight } from "@/lib/utils/formatting";
 import { mpReceiptFromCell } from "@/lib/utils/mp-receipt";
@@ -550,21 +554,21 @@ export async function listChildItemGroups(
   filters: ChildItemFilters,
   processId: string | null = null,
   today: string = todayISODate(),
-  schedule: OrderScheduleIndex = EMPTY_SCHEDULE_INDEX,
+  _schedule: OrderScheduleIndex = EMPTY_SCHEDULE_INDEX,
 ): Promise<ChildItemGroupsResult & { kitOverdue: KitOverdueTotals | null }> {
   if (filters.overdue || filters.processOverdue) {
-    // Datas previstas vêm do sequenciamento (por OF): os recortes de
-    // atraso são aplicados EM MEMÓRIA sobre o conjunto filtrado inteiro.
+    // Datas previstas vêm do Sequenciamento por OF. Aplicar o recorte no
+    // conjunto completo preserva essa semântica antes de paginar o resultado.
     const groups = await collectAllPages((page) =>
       listChildItemGroups(
         client,
         { ...filters, overdue: false, processOverdue: false, page, pageSize: EXPORT_PAGE_SIZE },
         processId,
         today,
-        schedule,
+        _schedule,
       ).then((result) => ({ rows: result.items, total: result.total })),
     );
-    const cut = applyChildItemOverdueCuts(groups, schedule, filters, today);
+    const cut = applyChildItemOverdueCuts(groups, _schedule, filters, today);
     const from = (filters.page - 1) * filters.pageSize;
 
     return {
@@ -572,7 +576,7 @@ export async function listChildItemGroups(
       total: cut.length,
       qtyTotal: cut.reduce((sum, item) => sum + item.quantity, 0),
       weightTotal: roundWeight(cut.reduce((sum, item) => sum + (item.weightTotal ?? 0), 0)),
-      kitOverdue: summarizeKitOverdue(cut, schedule, today),
+      kitOverdue: summarizeKitOverdue(cut, _schedule, today),
     };
   }
 
@@ -602,25 +606,17 @@ export async function listChildItemGroups(
     };
     groups?: GroupRow[];
   };
-  const kitOverdue: KitOverdueTotals | null = null;
-
-  const [groupsResult, totalsResult] = await Promise.all([
-    client.rpc("get_child_item_groups", {
-      ...groupsRpcFilters,
-      p_offset: from,
-      p_limit: filters.pageSize,
-    }),
-    client.rpc("get_child_items_totals", rpcFilters),
-  ]);
-  assertOk(groupsResult.error, "Não foi possível carregar os itens filhos");
-  assertOk(totalsResult.error, "Não foi possível carregar os itens filhos");
-  const groupsPayload = (groupsResult.data ?? {}) as unknown as GroupsPayload;
-  const totals = (totalsResult.data ?? {}) as unknown as {
-    qtyTotal?: number | string;
-    weightTotal?: number | string;
-  };
-  groupsPayload.qtyTotal = totals.qtyTotal;
-  groupsPayload.weightTotal = totals.weightTotal;
+  const { data, error } = await client.rpc("get_child_item_groups_page", {
+    ...groupsRpcFilters,
+    p_offset: from,
+    p_limit: filters.pageSize,
+    p_kit_overdue: filters.overdue,
+    p_process_overdue: filters.processOverdue,
+    p_process_code: filters.processCode,
+    p_today: today,
+  });
+  assertOk(error, "Não foi possível carregar os itens filhos");
+  const groupsPayload = (data ?? {}) as unknown as GroupsPayload;
 
   const groupRows = groupsPayload.groups ?? [];
   const memberIds = [
@@ -632,7 +628,10 @@ export async function listChildItemGroups(
     total: toNumber(groupsPayload.total ?? null) ?? 0,
     qtyTotal: toNumber(groupsPayload.qtyTotal ?? null) ?? 0,
     weightTotal: roundWeight(toNumber(groupsPayload.weightTotal ?? null) ?? 0),
-    kitOverdue,
+    // O resumo KIT precisa usar a janela real do Sequenciamento, carregada
+    // separadamente no service. Este campo só é calculado em memória nos
+    // recortes especiais acima.
+    kitOverdue: null,
   };
   if (memberIds.length === 0) {
     return { items: [], ...aggregated };

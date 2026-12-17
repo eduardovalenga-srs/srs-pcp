@@ -11,6 +11,7 @@ const {
   uploadEmployeePhotoMock,
   removeEmployeePhotoMock,
   revalidatePathMock,
+  createSignedUrlMock,
 } = vi.hoisted(() => ({
   getSessionUserMock: vi.fn(),
   hasPermissionMock: vi.fn(),
@@ -20,6 +21,7 @@ const {
   uploadEmployeePhotoMock: vi.fn(),
   removeEmployeePhotoMock: vi.fn(),
   revalidatePathMock: vi.fn(),
+  createSignedUrlMock: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: getSessionUserMock }));
@@ -31,6 +33,7 @@ vi.mock("@/lib/repositories/employees.repository", () => ({
   getEmployeeById: getEmployeeByIdMock,
 }));
 vi.mock("@/lib/repositories/employee-photos.repository", () => ({
+  EMPLOYEE_PHOTO_BUCKET: "employee-photos",
   EMPLOYEE_PHOTO_MAX_BYTES: 5 * 1024 * 1024,
   uploadEmployeePhoto: uploadEmployeePhotoMock,
   removeEmployeePhoto: removeEmployeePhotoMock,
@@ -38,13 +41,13 @@ vi.mock("@/lib/repositories/employee-photos.repository", () => ({
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientMock }));
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 
-const { DELETE, POST } = await import("@/app/api/rh/funcionarios/[id]/foto/route");
+const { DELETE, GET, POST } = await import("@/app/api/rh/funcionarios/[id]/foto/route");
 
 const employeeId = "8d1dce74-9b67-4c79-8fb2-948d943f47a1";
 const employee = {
   id: employeeId,
   created_by: "employee-creator",
-  photo_path: null,
+  photo_path: `${employeeId}/photo.jpg`,
 };
 
 function request(
@@ -74,7 +77,17 @@ beforeEach(() => {
   );
   isExternalAccessMock.mockReset().mockReturnValue(false);
   getEmployeeByIdMock.mockReset().mockResolvedValue(employee);
-  createClientMock.mockReset().mockResolvedValue({});
+  createClientMock.mockReset().mockResolvedValue({
+    storage: {
+      from: vi.fn(() => ({
+        createSignedUrl: createSignedUrlMock,
+      })),
+    },
+  });
+  createSignedUrlMock.mockReset().mockResolvedValue({
+    data: { signedUrl: "https://storage.example.test/signed-photo" },
+    error: null,
+  });
   uploadEmployeePhotoMock.mockReset().mockResolvedValue(`${employeeId}/photo.jpg`);
   removeEmployeePhotoMock.mockReset().mockResolvedValue(true);
   revalidatePathMock.mockReset();
@@ -117,7 +130,7 @@ describe("API de foto de funcionário", () => {
 
     expect(response.status).toBe(200);
     expect(uploadEmployeePhotoMock).toHaveBeenCalledWith(
-      {},
+      expect.objectContaining({ storage: expect.any(Object) }),
       expect.objectContaining({ employeeId, file: expect.any(File) }),
     );
     expect(revalidatePathMock).toHaveBeenCalledWith("/rh/funcionarios");
@@ -143,6 +156,29 @@ describe("API de foto de funcionário", () => {
 
     const deleteResponse = await DELETE(request("DELETE"), context);
     expect(deleteResponse.status).toBe(200);
-    expect(removeEmployeePhotoMock).toHaveBeenCalledWith({}, employeeId);
+    expect(removeEmployeePhotoMock).toHaveBeenCalledWith(
+      expect.objectContaining({ storage: expect.any(Object) }),
+      employeeId,
+    );
+  });
+
+  it("assina a foto somente quando a miniatura visível solicita a rota", async () => {
+    const response = await GET(request("GET"), context);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("https://storage.example.test/signed-photo");
+    expect(createSignedUrlMock).toHaveBeenCalledWith(`${employeeId}/photo.jpg`, 15 * 60);
+  });
+
+  it("não assina caminhos de foto que não pertencem ao funcionário", async () => {
+    getEmployeeByIdMock.mockResolvedValueOnce({
+      ...employee,
+      photo_path: "outro-funcionario/photo.jpg",
+    });
+
+    const response = await GET(request("GET"), context);
+
+    expect(response.status).toBe(404);
+    expect(createSignedUrlMock).not.toHaveBeenCalled();
   });
 });

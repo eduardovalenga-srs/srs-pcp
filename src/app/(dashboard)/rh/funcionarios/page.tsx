@@ -7,7 +7,6 @@ import {
   getEmployeeDismissalPlans,
   getEmployees,
 } from "@/lib/repositories/employees.repository";
-import { getEmployeePhotoUrls } from "@/lib/repositories/employee-photos.repository";
 import { getEmployeePayrollBases } from "@/lib/repositories/employee-payroll-basis.repository";
 import { getEmployeeRemunerations } from "@/lib/repositories/employee-remunerations.repository";
 import {
@@ -55,7 +54,6 @@ export default async function FuncionariosPage() {
   let payrollBases: EmployeePayrollBasisSummary[] = [];
   let remunerations: EmployeeRemunerationSummary[] = [];
   let dismissalPlans: EmployeeDismissalPlanSummary[] = [];
-  let photoUrls: Record<string, string> = {};
   try {
     const client = await createClient();
     const [employeeRows, allocationAssignments] = await Promise.all([
@@ -63,12 +61,7 @@ export default async function FuncionariosPage() {
       getActiveWorkforceAllocationAssignments(client),
     ]);
     employees = withWorkforceAllocations(employeeRows, allocationAssignments);
-    const photoPaths = external
-      ? []
-      : employees
-          .map((employee) => employee.photo_path)
-          .filter((path): path is string => Boolean(path));
-    const [loadedPayrollBases, loadedPhotoUrls, loadedRemunerations, loadedDismissalPlans] =
+    const [loadedPayrollBases, loadedRemunerations, loadedDismissalPlans] =
       await Promise.all([
         !external
           ? getEmployeePayrollBases(client).catch((error: unknown) => {
@@ -80,16 +73,6 @@ export default async function FuncionariosPage() {
               return [];
             })
           : Promise.resolve([]),
-        photoPaths.length > 0
-          ? getEmployeePhotoUrls(client, photoPaths).catch((error: unknown) => {
-              // A lista continua disponível mesmo sem as miniaturas.
-              console.error(
-                "[funcionarios] Não foi possível gerar as URLs das fotos.",
-                error instanceof Error ? error.message : error,
-              );
-              return {};
-            })
-          : Promise.resolve({}),
         canViewRemuneration
           ? getEmployeeRemunerations(client).catch((error: unknown) => {
               // O salário nunca é registrado em log.
@@ -112,7 +95,6 @@ export default async function FuncionariosPage() {
           : Promise.resolve([]),
       ]);
     payrollBases = loadedPayrollBases;
-    photoUrls = loadedPhotoUrls;
     remunerations = loadedRemunerations;
     dismissalPlans = loadedDismissalPlans;
 
@@ -168,7 +150,11 @@ export default async function FuncionariosPage() {
         return {
           ...employee,
           payroll_basis: payrollBasisByEmployee[employee.id] ?? null,
-          photo_url: employee.photo_path ? photoUrls[employee.photo_path] ?? null : null,
+          // A rota autoriza e assina a foto sob demanda. `loading="lazy"` na
+          // miniatura evita assinar todas as fotos no carregamento da tela.
+          photo_url: employee.photo_path
+            ? `/api/rh/funcionarios/${employee.id}/foto`
+            : null,
         };
       });
 

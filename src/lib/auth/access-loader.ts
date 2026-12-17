@@ -21,6 +21,20 @@ interface AccessContextPayload {
   workforceWorkIds?: string[];
 }
 
+function fallbackAccessContext(
+  profile: Pick<ProfileRow, "id" | "role"> & { account_type?: AccountType | null },
+): AccessContext {
+  const accountType: AccountType = profile.account_type ?? "INTERNAL";
+  return {
+    accountType,
+    permissions: roleDefaultPermissions(profile.role).filter((key) =>
+      permissionAllowedForAccountType(key, accountType),
+    ),
+    companyCodes: [],
+    workforceWorkIds: [],
+  };
+}
+
 /**
  * Carrega o contexto de acesso efetivo do usuário (perfil-modelo,
  * overrides e escopos) via RPC `security definer` da migration 101.
@@ -32,30 +46,29 @@ export async function loadAccessContext(
   client: SupabaseServer,
   profile: Pick<ProfileRow, "id" | "role"> & { account_type?: AccountType | null },
 ): Promise<AccessContext> {
-  const fallbackAccountType: AccountType = profile.account_type ?? "INTERNAL";
-
-  const fallback = (): AccessContext => ({
-    accountType: fallbackAccountType,
-    permissions: roleDefaultPermissions(profile.role).filter((key) =>
-      permissionAllowedForAccountType(key, fallbackAccountType),
-    ),
-    companyCodes: [],
-    workforceWorkIds: [],
-  });
-
   let data: unknown;
   try {
     const result = await client.rpc("current_profile_access_context");
     if (result.error) {
       console.error("[loadAccessContext]", result.error.message);
-      return fallback();
+      return fallbackAccessContext(profile);
     }
     data = result.data;
   } catch (error) {
     // RPC ausente (migration 101 ainda não aplicada) ou client de teste.
     console.error("[loadAccessContext]", error);
-    return fallback();
+    return fallbackAccessContext(profile);
   }
+
+  return normalizeAccessContext(profile, data);
+}
+
+/** Normaliza o contexto efetivo vindo de uma RPC, sem outra ida ao banco. */
+export function normalizeAccessContext(
+  profile: Pick<ProfileRow, "id" | "role"> & { account_type?: AccountType | null },
+  data: unknown,
+): AccessContext {
+  const fallbackAccountType: AccountType = profile.account_type ?? "INTERNAL";
 
   const payload = (data ?? {}) as AccessContextPayload;
   const accountType: AccountType =

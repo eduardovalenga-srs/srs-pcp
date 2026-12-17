@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Host local de desenvolvimento para acessar o Next de outro dispositivo.
+  allowedDevOrigins: ["192.168.45.116"],
+
   /**
    * xlsx (SheetJS) é CJS e usa fs/streams no servidor:
    * mantemos o pacote externo para o build não reescrevê-lo.
@@ -35,7 +38,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-module.exports = {
-  allowedDevOrigins: ['192.168.45.116'],
-}
 export default nextConfig;

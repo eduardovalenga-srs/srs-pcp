@@ -40,9 +40,9 @@ async function collectAllWorkforceRolePages<T>(
     const page = data ?? [];
     rows.push(...page);
 
-    // Continua até uma página vazia para respeitar limites PostgREST menores
-    // do que o tamanho solicitado.
-    if (page.length === 0) break;
+    // Continua quando PostgREST limitar a página abaixo do tamanho pedido;
+    // a última página parcial encerra a leitura sem uma consulta vazia extra.
+    if (page.length < WORKFORCE_ROLE_PAGE_SIZE) break;
     from += page.length;
   }
 

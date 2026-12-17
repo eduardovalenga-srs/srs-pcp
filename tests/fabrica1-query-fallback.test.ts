@@ -12,11 +12,19 @@ function clientWithRpc(rpc: ReturnType<typeof vi.fn>) {
 
 describe("Fábrica 1 — caminho paginado e resumo de atraso", () => {
   it("a listagem inicial usa as RPCs paginadas e não chama a função lenta", async () => {
-    const rpc = vi.fn(async (name: string) =>
-      name === "get_child_item_groups"
-        ? { data: { total: 0, groups: [] }, error: null }
-        : { data: { qtyTotal: 0, weightTotal: 0 }, error: null },
-    );
+    const rpc = vi.fn(async (name: string) => {
+      expect(name).toBe("get_child_item_groups_page");
+      return {
+        data: {
+          total: 0,
+          qtyTotal: 0,
+          weightTotal: 0,
+          kitOverdue: { records: 0, qty: 0, weight: 0 },
+          groups: [],
+        },
+        error: null,
+      };
+    });
 
     const result = await listChildItemGroups(
       clientWithRpc(rpc),
@@ -25,10 +33,7 @@ describe("Fábrica 1 — caminho paginado e resumo de atraso", () => {
       "2026-11-12",
     );
 
-    expect(rpc.mock.calls.map(([name]) => name).sort()).toEqual([
-      "get_child_item_groups",
-      "get_child_items_totals",
-    ]);
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(["get_child_item_groups_page"]);
     expect(result.kitOverdue).toBeNull();
     expect(result.items).toEqual([]);
   });

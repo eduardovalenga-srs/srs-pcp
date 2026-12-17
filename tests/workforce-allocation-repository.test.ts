@@ -49,7 +49,7 @@ async function expectAllPages(
 
   const roles = await fetchRoles(client);
 
-  expect(tables).toEqual([table, table, table, table]);
+  expect(tables).toEqual([table, table, table]);
   expect(roles).toHaveLength(2639);
   expect(roles[0]).toMatchObject({ id: "role-0" });
   expect(roles.at(-1)).toMatchObject({ id: "role-2638" });
@@ -57,7 +57,6 @@ async function expectAllPages(
     [0, 999],
     [1000, 1999],
     [2000, 2999],
-    [2639, 3638],
   ]);
   const expectedOrders = [
     ["name", { ascending: true }],
@@ -66,7 +65,6 @@ async function expectAllPages(
     ["id", { ascending: true }],
   ];
   expect(orders).toEqual([
-    ...expectedOrders,
     ...expectedOrders,
     ...expectedOrders,
     ...expectedOrders,

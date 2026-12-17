@@ -59,7 +59,6 @@ describe("getEmployees", () => {
     expect(ranges).toEqual([
       [0, 999],
       [1000, 1999],
-      [1242, 2241],
     ]);
     expect(select).toHaveBeenCalledWith(
       "id, company_code, company_name, registration, name, phone, photo_path, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, created_at, updated_at, created_by, updated_by",

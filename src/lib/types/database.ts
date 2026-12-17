@@ -2430,6 +2430,10 @@ export type Database = {
         Args: Record<string, never>;
         Returns: Json;
       };
+      current_profile_session_bootstrap: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
       current_profile_has_permission: {
         Args: { p_key: string };
         Returns: boolean;

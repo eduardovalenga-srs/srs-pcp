@@ -2426,6 +2426,64 @@ describe("get_child_item_groups (033) — grupos por código do filho", () => {
     return rows[0]?.data;
   }
 
+  it("o classificador KIT em lote é equivalente ao helper por OF", async () => {
+    await asSuperUser(db);
+
+    const noChildren = await createOrder("OF-KIT-BULK-EMPTY", "2026-10-20");
+    const allConcluded = await createOrder("OF-KIT-BULK-DONE", "2026-10-20");
+    const concludedAndSkipped = await createOrder("OF-KIT-BULK-SKIP", "2026-10-20");
+    const hasPending = await createOrder("OF-KIT-BULK-PENDING", "2026-10-20");
+    const onlySkipped = await createOrder("OF-KIT-BULK-NA", "2026-10-20");
+
+    const rootIds = await Promise.all(
+      [allConcluded, concludedAndSkipped, hasPending, onlySkipped].map((orderId) =>
+        createRootItem(orderId, "ROOT", "Pai", 2, 1, []),
+      ),
+    );
+    await createChild(allConcluded, rootIds[0]!, "DONE", "Concluído", 1, [
+      { code: "KIT", status: "CONCLUIDO" },
+    ]);
+    await createChild(concludedAndSkipped, rootIds[1]!, "DONE", "Concluído", 1, [
+      { code: "KIT", status: "CONCLUIDO" },
+    ]);
+    await createChild(concludedAndSkipped, rootIds[1]!, "SKIP", "Não aplicável", 1, [
+      { code: "KIT", status: "NAO_APLICAVEL" },
+    ]);
+    await createChild(hasPending, rootIds[2]!, "DONE", "Concluído", 1, [
+      { code: "KIT", status: "CONCLUIDO" },
+    ]);
+    await createChild(hasPending, rootIds[2]!, "PENDING", "Pendente", 1, [
+      { code: "KIT", status: "NAO_INICIADO" },
+    ]);
+    await createChild(onlySkipped, rootIds[3]!, "SKIP", "Não aplicável", 1, [
+      { code: "KIT", status: "NAO_APLICAVEL" },
+    ]);
+
+    const orderIds = [noChildren, allConcluded, concludedAndSkipped, hasPending, onlySkipped];
+    const { rows: scalar } = await db.query<{ id: string; concluded: boolean }>(
+      `select id, public.order_kit_concluded(id) as concluded
+         from unnest($1::uuid[]) as requested(id)`,
+      [orderIds],
+    );
+    const { rows: bulk } = await db.query<{ order_id: string; kit_concluded: boolean }>(
+      `select order_id, kit_concluded
+         from public.order_kit_concluded_bulk($1::uuid[])`,
+      [orderIds],
+    );
+    const bulkById = new Map(bulk.map((row) => [row.order_id, row.kit_concluded]));
+
+    expect(bulkById).toEqual(new Map(scalar.map((row) => [row.id, row.concluded])));
+    expect(bulkById).toEqual(
+      new Map([
+        [noChildren, false],
+        [allConcluded, true],
+        [concludedAndSkipped, true],
+        [hasPending, false],
+        [onlySkipped, false],
+      ]),
+    );
+  });
+
   it("agrupa por código dentro da OF: mesmo filho em dois pais vira 1 grupo", async () => {
     const data = await callGroups({ p_order_code: "OF-9001" });
     expect(Number(data?.total)).toBe(3);

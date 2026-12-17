@@ -3,7 +3,7 @@ import "server-only";
 import { cache } from "react";
 
 import { createClient } from "@/lib/supabase/server";
-import { loadAccessContext } from "@/lib/auth/access-loader";
+import { loadAccessContext, normalizeAccessContext } from "@/lib/auth/access-loader";
 import type { AccessContext } from "@/lib/auth/access";
 import type { Role } from "@/lib/constants/orders";
 import type { ProfileRow } from "@/lib/types/database";
@@ -15,6 +15,8 @@ export interface SessionUser {
   role: Role;
   /** 101: permissões efetivas + escopo de dados. */
   access: AccessContext;
+  /** 165: valor incluído na carga única da sessão; ausente no fallback legado. */
+  systemHasAdmin?: boolean;
 }
 
 /**
@@ -49,14 +51,42 @@ export const getSessionState = cache(async (): Promise<SessionState> => {
   if (claimsError || !data?.claims.sub) return { status: "anonimo" };
   const claims = data.claims;
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", claims.sub)
-    .maybeSingle();
+  // A RPC 165 combina o perfil próprio, o contexto de permissões e o estado
+  // do bootstrap administrativo em uma ida. O fallback mantém compatibilidade
+  // com ambientes em que a migration ainda não foi aplicada.
+  let bootstrapData: unknown;
+  try {
+    const bootstrapResult = await supabase.rpc("current_profile_session_bootstrap");
+    if (!bootstrapResult.error) bootstrapData = bootstrapResult.data;
+  } catch {
+    // O client mockado em testes antigos ou um deploy gradual pode não expor
+    // a RPC nova; nesse caso segue o fluxo legado logo abaixo.
+  }
+  const bootstrap =
+    bootstrapData && typeof bootstrapData === "object"
+      ? (bootstrapData as {
+          profile?: ProfileRow | null;
+          access?: unknown;
+          systemHasAdmin?: boolean;
+        })
+      : null;
 
-  if (profileError || !profile) {
-    // Sem perfil (RLS/user recém-criado): sessão inválida para a app.
+  let profile = bootstrap?.profile ?? null;
+  if (!bootstrap) {
+    const { data: legacyProfile, error: profileError } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", claims.sub)
+      .maybeSingle();
+
+    if (profileError || !legacyProfile) {
+      // Sem perfil (RLS/user recém-criado): sessão inválida para a app.
+      return { status: "sem-perfil" };
+    }
+    profile = legacyProfile as ProfileRow;
+  }
+
+  if (!profile) {
     return { status: "sem-perfil" };
   }
 
@@ -65,7 +95,9 @@ export const getSessionState = cache(async (): Promise<SessionState> => {
     return { status: "inativo" };
   }
 
-  const access = await loadAccessContext(supabase, profile);
+  const access = bootstrap
+    ? normalizeAccessContext(profile, bootstrap.access)
+    : await loadAccessContext(supabase, profile);
 
   return {
     status: "ok",
@@ -75,6 +107,9 @@ export const getSessionState = cache(async (): Promise<SessionState> => {
       profile,
       role: profile.role,
       access,
+      ...(typeof bootstrap?.systemHasAdmin === "boolean"
+        ? { systemHasAdmin: bootstrap.systemHasAdmin }
+        : {}),
     },
   };
 });

@@ -15,11 +15,13 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   // o usuário (memorizado por request via React cache).
   const sessionUser = await DashboardLayoutGuard();
 
-  const supabase = await createClient();
   const isInternal = sessionUser.access.accountType === "INTERNAL";
   // Contas externas não devem depender de visibilidade sobre a tabela
   // profiles para decidir se existe administrador, nem podem reivindicá-lo.
-  const adminExists = isInternal ? await hasAdmin(supabase).catch(() => true) : true;
+  const adminExists = isInternal
+    ? sessionUser.systemHasAdmin ??
+      (await createClient().then((client) => hasAdmin(client).catch(() => true)))
+    : true;
   const showClaimFirstAdmin = isInternal && !adminExists;
 
   const user = {
