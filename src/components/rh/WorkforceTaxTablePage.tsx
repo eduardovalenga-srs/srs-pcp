@@ -6,7 +6,7 @@ import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { hasPermission, type PermissionKey } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
-import { getWorkforceCostManagementData } from "@/lib/repositories/workforce-cost.repository";
+import { getIndependentWorkforceCostManagementData } from "@/lib/repositories/workforce-cost.repository";
 import {
   getWorkforceAllocationCostAssignments,
   getWorkforceAllocationSubworks,
@@ -22,14 +22,14 @@ import type { TaxTableKind } from "@/lib/workforce-costs";
 const PAGE_CONFIG = {
   ENCARGOS: {
     title: "Encargos",
-    description: "Tabelas reutilizáveis de encargos patronais, vinculadas a uma ou mais sub-obras.",
+    description: "Tabelas reutilizáveis de encargos patronais, vinculadas a sub-obras da Estrutura Atual.",
     view: "rh.encargos.view",
     manage: "rh.encargos.manage",
     error: "Não foi possível carregar os encargos",
   },
   PROVISOES: {
     title: "Provisões",
-    description: "Tabelas reutilizáveis de provisões trabalhistas, vinculadas a uma ou mais sub-obras.",
+    description: "Tabelas reutilizáveis de provisões trabalhistas, vinculadas a sub-obras da Estrutura Atual.",
     view: "rh.provisoes.view",
     manage: "rh.provisoes.manage",
     error: "Não foi possível carregar as provisões",
@@ -59,7 +59,7 @@ export async function WorkforceTaxTablePage({ tableKind }: { tableKind: TaxTable
   try {
     const client = await createClient();
     const [costData, works, subworks, assignments] = await Promise.all([
-      getWorkforceCostManagementData(client),
+      getIndependentWorkforceCostManagementData(client),
       getWorkforceAllocationWorks(client),
       getWorkforceAllocationSubworks(client),
       getWorkforceAllocationCostAssignments(client),

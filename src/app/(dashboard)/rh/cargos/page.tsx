@@ -1,14 +1,11 @@
 import { redirect } from "next/navigation";
 
 import { Header } from "@/components/layout/Header";
-import { WorkforceFunctionsManager } from "@/components/rh/WorkforceFunctionsManager";
 import { WorkforceAllocationRolesManager } from "@/components/rh/WorkforceAllocationRolesManager";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { hasPermission } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
-import { getWorkforceCostManagementData } from "@/lib/repositories/workforce-cost.repository";
 import { createClient } from "@/lib/supabase/server";
 import {
   getWorkforceAllocationRoles,
@@ -16,7 +13,6 @@ import {
   getWorkforceAllocationSubworks,
   getWorkforceAllocationWorks,
 } from "@/lib/repositories/workforce-allocation.repository";
-import type { WorkforceCostManagementData } from "@/lib/types/workforce-cost";
 import type {
   WorkforceAllocationRoleRow,
   WorkforceAllocationSubworkRow,
@@ -38,7 +34,6 @@ export default async function WorkforceRolesPage() {
     );
   }
 
-  let data: WorkforceCostManagementData | null = null;
   let newWorks: WorkforceAllocationWorkRow[] = [];
   let newSubworks: WorkforceAllocationSubworkRow[] = [];
   let newRoles: WorkforceAllocationRoleRow[] = [];
@@ -46,14 +41,12 @@ export default async function WorkforceRolesPage() {
   let loadError: unknown = null;
   try {
     const client = await createClient();
-    const [costData, works, subworks, roles, settings] = await Promise.all([
-      getWorkforceCostManagementData(client),
+    const [works, subworks, roles, settings] = await Promise.all([
       getWorkforceAllocationWorks(client),
       getWorkforceAllocationSubworks(client),
       getWorkforceAllocationRoles(client),
       getWorkforceAllocationCostSettings(client),
     ]);
-    data = costData;
     newWorks = works;
     newSubworks = subworks;
     newRoles = roles;
@@ -64,7 +57,7 @@ export default async function WorkforceRolesPage() {
     loadError = error;
   }
 
-  if (loadError || !data) {
+  if (loadError) {
     return (
       <>
         <Header title="Cargos e salários" />
@@ -80,30 +73,16 @@ export default async function WorkforceRolesPage() {
     <>
       <Header
         title="Cargos e salários"
-        description="Cadastre cargos e níveis na nova estrutura sem alterar os cargos vinculados à estrutura anterior."
+        description="Cadastre cargos e níveis da Estrutura Atual."
       />
-      <Tabs defaultValue="nova" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="nova">Nova estrutura</TabsTrigger>
-          <TabsTrigger value="anterior">Estrutura anterior</TabsTrigger>
-        </TabsList>
-        <TabsContent value="nova">
-          <WorkforceAllocationRolesManager
-            works={newWorks}
-            subworks={newSubworks}
-            roles={newRoles}
-            hoursByWork={newHoursByWork}
-            canManage={hasPermission(user.access, "rh.cargos.manage")}
-            canManageCosts={hasPermission(user.access, "rh.costs.manage")}
-          />
-        </TabsContent>
-        <TabsContent value="anterior">
-          <WorkforceFunctionsManager
-            data={data}
-            canManage={hasPermission(user.access, "rh.cargos.manage")}
-          />
-        </TabsContent>
-      </Tabs>
+      <WorkforceAllocationRolesManager
+        works={newWorks}
+        subworks={newSubworks}
+        roles={newRoles}
+        hoursByWork={newHoursByWork}
+        canManage={hasPermission(user.access, "rh.cargos.manage")}
+        canManageCosts={hasPermission(user.access, "rh.costs.manage")}
+      />
     </>
   );
 }

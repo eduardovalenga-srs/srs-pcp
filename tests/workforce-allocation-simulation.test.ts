@@ -100,7 +100,6 @@ const employee: WorkforceBoardEmployee = {
   id: "employee-1",
   registration: "001",
   name: "João da Silva",
-  legacyPositionId: null,
   workforcePositionId: "official-position-1",
   workforceStartedAt: timestamp,
 };

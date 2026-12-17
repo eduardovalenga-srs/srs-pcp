@@ -291,12 +291,12 @@ export function WorkforceAllocationRolesManager({
     <div className="space-y-5">
       {works.length === 0 ? (
         <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-          Cadastre uma obra na aba Alocações → Nova estrutura antes de cadastrar cargos.
+          Cadastre uma obra na aba Alocações → Estrutura Atual antes de cadastrar cargos.
         </p>
       ) : (
         <>
           <div className="space-y-1.5">
-            <Label htmlFor="workforce-role-work">Obra da nova estrutura</Label>
+            <Label htmlFor="workforce-role-work">Obra da Estrutura Atual</Label>
             <select
               id="workforce-role-work"
               className={selectClass}
@@ -434,7 +434,7 @@ export function WorkforceAllocationRolesManager({
             </div>
             {workRoleGroups.length === 0 ? (
               <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-                Nenhum cargo cadastrado nesta obra da nova estrutura.
+                  Nenhum cargo cadastrado nesta obra da Estrutura Atual.
               </p>
             ) : (
               <div className="overflow-x-auto rounded-lg border bg-card">

@@ -83,7 +83,7 @@ describe("WorkforceAllocationTableAssignmentsManager", () => {
       }),
     );
 
-    expect(markup).toContain("Nova estrutura — sub-obras vinculadas");
+    expect(markup).toContain("Estrutura Atual — sub-obras vinculadas");
     expect(markup).toContain("Obra nova");
     expect(markup).toContain("Sub-obra nova");
     expect(markup).toContain("Atualmente: Encargos antigos; será substituída");

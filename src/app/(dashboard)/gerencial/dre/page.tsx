@@ -51,58 +51,44 @@ export default async function WorkforceDrePage() {
     );
   }
 
-  const clients = data.nodes.filter((node) => node.node_type === "CLIENT");
-  const locations = data.nodes.filter((node) => node.node_type === "LOCATION");
-  const clientById = new Map(clients.map((client) => [client.id, client]));
-  const clientIdByLocation = new Map(
-    locations.map((location) => [location.id, location.parent_id]),
-  );
   const roleCostByRoleId = buildRoleCostMap({
     roles: data.roles.flatMap((role) => {
-      const applicableLocations = locations.filter((location) => {
-        const clientId = location.parent_id;
-        if (!clientId) return false;
-        return role.client_id === null || role.client_id === clientId;
-      });
-      return applicableLocations.map((location) => ({
+      const applicableSubworks = data.subworks.filter((subwork) =>
+        subwork.work_id === role.work_id &&
+        (role.subwork_id === null || role.subwork_id === subwork.id),
+      );
+      return applicableSubworks.map((subwork) => ({
         id: role.id,
-        client_id: location.parent_id as string,
-        location_id: location.id,
+        work_id: role.work_id,
+        subwork_id: subwork.id,
         name: `${role.name} — ${role.level}`,
         base_salary: role.base_salary,
       }));
     }),
     items: data.items.map((item) => ({ ...item, value: Number(item.value) })),
-    hoursByClient: new Map(Object.entries(data.hoursByClient)),
+    hoursByWork: new Map(Object.entries(data.hoursByWork)),
   });
 
   const dre = buildDre({
-    nodes: data.nodes.map((node) => ({
-      id: node.id,
-      parent_id: node.parent_id,
-      node_type: node.node_type,
-      active: node.active,
-      role_id: node.role_id,
-      name: node.name,
-    })),
+    works: data.works.map(({ id, name }) => ({ id, name })),
+    subworks: data.subworks.map(({ id, work_id, name }) => ({ id, work_id, name })),
     employees: data.employees,
     roleCostByRoleId,
   });
   const roleCosts = data.roles
     .filter((role) => role.active)
     .flatMap((role) => {
-      const applicableLocations = locations.filter((location) => {
-        const clientId = location.parent_id;
-        if (!clientId) return false;
-        return role.client_id === null || role.client_id === clientId;
-      });
-      return applicableLocations.map((location) => {
-        const clientId = clientIdByLocation.get(location.id) ?? null;
+      const applicableSubworks = data.subworks.filter((subwork) =>
+        subwork.work_id === role.work_id &&
+        (role.subwork_id === null || role.subwork_id === subwork.id),
+      );
+      return applicableSubworks.map((subwork) => {
+        const workName = data.works.find((work) => work.id === subwork.work_id)?.name ?? "—";
         return {
           role,
-          clientName: clientId ? clientById.get(clientId)?.name ?? "—" : "—",
-          locationName: location.name,
-          cost: roleCostByRoleId.get(roleCostMapKey(role.id, location.id)),
+          workName,
+          subworkName: subwork.name,
+          cost: roleCostByRoleId.get(roleCostMapKey(role.id, subwork.id)),
         };
       });
     });
@@ -150,14 +136,14 @@ export default async function WorkforceDrePage() {
               {dre.rows.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">
-                    Nenhum funcionário alocado com estrutura completa.
+            Nenhum funcionário alocado na Estrutura Atual.
                   </td>
                 </tr>
               ) : (
                 dre.rows.map((row) => (
-                  <tr key={`${row.clientId}-${row.locationId}-${row.areaId}-${row.shiftName}`}>
-                    <td className="px-3 py-2">{row.clientName}</td>
-                    <td className="px-3 py-2">{row.locationName}</td>
+                  <tr key={`${row.workId}-${row.subworkId}-${row.areaId}-${row.shiftName}`}>
+                    <td className="px-3 py-2">{row.workName}</td>
+                    <td className="px-3 py-2">{row.subworkName}</td>
                     <td className="px-3 py-2">{row.shiftName ?? "—"}</td>
                     <td className="px-3 py-2">{row.areaName}</td>
                     <td className="px-3 py-2 text-right">{row.employees}</td>
@@ -181,19 +167,19 @@ export default async function WorkforceDrePage() {
         </div>
 
         <div className="rounded-lg border bg-card p-4">
-          <h2 className="font-semibold">Parâmetros por cliente</h2>
+          <h2 className="font-semibold">Parâmetros por obra</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             O custo usa o salário-base e os componentes cadastrados por sub-obra/cargo. A DRE não
             inclui provisão de posições vagas.
           </p>
           <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {Object.entries(data.hoursByClient).length === 0 ? (
+            {Object.entries(data.hoursByWork).length === 0 ? (
               <li className="text-sm text-muted-foreground">Nenhuma hora mensal personalizada (padrão 160 h).</li>
             ) : (
-              Object.entries(data.hoursByClient).map(([clientId, hours]) => {
-                const name = data.nodes.find((node) => node.id === clientId)?.name ?? clientId;
+              Object.entries(data.hoursByWork).map(([workId, hours]) => {
+                const name = data.works.find((work) => work.id === workId)?.name ?? workId;
                 return (
-                  <li key={clientId} className="rounded-md border px-3 py-2 text-sm">
+                  <li key={workId} className="rounded-md border px-3 py-2 text-sm">
                     {name}: {hours} h/mês
                   </li>
                 );
@@ -219,11 +205,11 @@ export default async function WorkforceDrePage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {roleCosts.map(({ role, clientName, locationName, cost }) => (
-                    <tr key={`${role.id}-${role.client_id ?? "global"}-${locationName}`}>
+                {roleCosts.map(({ role, workName, subworkName, cost }) => (
+                    <tr key={`${role.id}-${workName}-${subworkName}`}>
                       <td className="px-2 py-2">{role.name} — {role.level}</td>
-                      <td className="px-2 py-2">{clientName}</td>
-                      <td className="px-2 py-2">{locationName}</td>
+                      <td className="px-2 py-2">{workName}</td>
+                      <td className="px-2 py-2">{subworkName}</td>
                       <td className="px-2 py-2 text-right">
                         {role.base_salary === null ? "—" : formatCurrency(Number(role.base_salary))}
                       </td>

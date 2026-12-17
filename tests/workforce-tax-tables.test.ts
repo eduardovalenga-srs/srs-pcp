@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type {
-  WorkforceBenefitTableAssignmentRow,
+  WorkforceAllocationBenefitAssignmentRow,
   WorkforceBenefitTableRow,
-  WorkforceTaxTableAssignmentRow,
+  WorkforceAllocationTaxAssignmentRow,
   WorkforceTaxTableItemRow,
   WorkforceTaxTableRow,
 } from "@/lib/types/database";
@@ -57,15 +57,15 @@ function taxItem(
 
 function assignment(
   id: string,
-  clientId: string,
-  locationId: string | null,
+  workId: string,
+  subworkId: string,
   validFrom: string,
   validTo: string | null = null,
-): WorkforceTaxTableAssignmentRow {
+): WorkforceAllocationTaxAssignmentRow {
   return {
     id,
-    client_id: clientId,
-    location_id: locationId,
+    work_id: workId,
+    subwork_id: subworkId,
     tax_table_id: table.id,
     valid_from: validFrom,
     valid_to: validTo,
@@ -99,15 +99,15 @@ describe("tabelas tributárias reutilizáveis", () => {
       roles: [
         {
           id: "role-a",
-          client_id: "client-a",
-          location_id: "location-a",
+          work_id: "client-a",
+          subwork_id: "location-a",
           name: "Soldador — Júnior",
           base_salary: 1000,
         },
         {
           id: "role-b",
-          client_id: "client-b",
-          location_id: "location-b",
+          work_id: "client-b",
+          subwork_id: "location-b",
           name: "Soldador — Sênior",
           base_salary: 2000,
         },
@@ -134,15 +134,15 @@ describe("tabelas tributárias reutilizáveis", () => {
     expect(items).toEqual([]);
   });
 
-  it("ignora vínculos legados por obra (sem sub-obra)", () => {
+  it("aplica a tabela somente à sub-obra explicitamente vinculada", () => {
     const items = resolveEffectiveTaxTableItems({
       tables: [table],
-      assignments: [assignment("legacy", "client-a", null, "2026-01-01")],
+      assignments: [assignment("current", "client-a", "location-a", "2026-01-01")],
       items: [taxItem("tax", "FGTS", 8)],
       referenceDate: "2026-06-01",
     });
 
-    expect(items).toEqual([]);
+    expect(items.map((item) => item.subwork_id)).toEqual(["location-a"]);
   });
 
   it("não calcula custo quando a sub-obra não tem tabela configurada", () => {
@@ -150,8 +150,8 @@ describe("tabelas tributárias reutilizáveis", () => {
       roles: [
         {
           id: "role-a",
-          client_id: "client-a",
-          location_id: "location-without-table",
+          work_id: "client-a",
+          subwork_id: "location-without-table",
           name: "Soldador — Júnior",
           base_salary: 1000,
         },
@@ -185,10 +185,10 @@ describe("tabelas tributárias reutilizáveis", () => {
       created_by: null,
       updated_by: null,
     };
-    const benefitAssignment: WorkforceBenefitTableAssignmentRow = {
+    const benefitAssignment: WorkforceAllocationBenefitAssignmentRow = {
       id: "benefit-assignment",
-      client_id: "client-a",
-      location_id: "location-a",
+      work_id: "client-a",
+      subwork_id: "location-a",
       benefit_table_id: benefitTable.id,
       valid_from: "2026-01-01",
       valid_to: null,
@@ -204,8 +204,8 @@ describe("tabelas tributárias reutilizáveis", () => {
       roles: [
         {
           id: "role-a",
-          client_id: "client-a",
-          location_id: "location-a",
+          work_id: "client-a",
+          subwork_id: "location-a",
           name: "Soldador — Pleno",
           base_salary: 3000,
         },
@@ -220,12 +220,12 @@ describe("tabelas tributárias reutilizáveis", () => {
 
   it("calcula o mesmo nível global com a tabela vigente de cada sub-obra", () => {
     const taxItems = [
-      { clientId: "client-a", locationId: "location-a", rate: 20 },
-      { clientId: "client-b", locationId: "location-b", rate: 30 },
-    ].map(({ clientId, locationId, rate }) => ({
-      id: `tax-${locationId}`,
-      client_id: clientId,
-      location_id: locationId,
+      { workId: "client-a", subworkId: "location-a", rate: 20 },
+      { workId: "client-b", subworkId: "location-b", rate: 30 },
+    ].map(({ workId, subworkId, rate }) => ({
+      id: `tax-${subworkId}`,
+      work_id: workId,
+      subwork_id: subworkId,
       role_id: null,
       category: "TRIBUTO" as const,
       code: "CPP",
@@ -243,15 +243,15 @@ describe("tabelas tributárias reutilizáveis", () => {
       roles: [
         {
           id: "shared-role-level",
-          client_id: "client-a",
-          location_id: "location-a",
+          work_id: "client-a",
+          subwork_id: "location-a",
           name: "Soldador — I",
           base_salary: 1000,
         },
         {
           id: "shared-role-level",
-          client_id: "client-b",
-          location_id: "location-b",
+          work_id: "client-b",
+          subwork_id: "location-b",
           name: "Soldador — I",
           base_salary: 1000,
         },

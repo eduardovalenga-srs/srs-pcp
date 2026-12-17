@@ -38,15 +38,14 @@ export type EmployeeCompany = {
   name: string;
 };
 
-/** Campos de funcionário necessários às árvores e seletores de alocação. */
-export type EmployeeAllocationRow = Pick<
+/** Campos de funcionário necessários à Estrutura Atual. */
+export type WorkforceAllocationEmployeeRow = Pick<
   EmployeeRow,
   | "id"
   | "registration"
   | "name"
   | "dismissal_date"
   | "status"
-  | "allocation_position_id"
   | "photo_path"
 >;
 

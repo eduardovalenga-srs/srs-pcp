@@ -1,76 +1,50 @@
 import type {
-  CostItemRow,
   EmployeeRemunerationRow,
-  EmployeeAllocationNodeRow,
-  WorkforceBenefitTableAssignmentRow,
+  CostItemRow,
   WorkforceBenefitTableRow,
-  RecruitmentFunctionRow,
-  RecruitmentApprovedRoleRow,
-  WorkforceTaxTableAssignmentRow,
-  WorkforceTaxTableItemRow,
-  WorkforceTaxTableRow,
-  WorkforceCostSettingsRow,
-  WorkforceEpiRow,
-  WorkforceRoleEpiRow,
-  WorkforceAllocationWorkRow,
+  WorkforceAllocationBenefitAssignmentRow,
+  WorkforceAllocationCostItemRow,
+  WorkforceAllocationCostSettingsRow,
+  WorkforceAllocationRoleRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationTaxAssignmentRow,
-  WorkforceAllocationBenefitAssignmentRow,
-  WorkforceAllocationRoleRow,
+  WorkforceAllocationWorkRow,
+  WorkforceTaxTableItemRow,
+  WorkforceTaxTableRow,
+  WorkforceEpiRow,
+  WorkforceRoleEpiRow,
 } from "@/lib/types/database";
 
-/** Resumo de cliente com as obras (locais) da árvore de alocação. */
-export type WorkforceClientSummary = {
-  id: string;
-  name: string;
-  active: boolean;
-  locations: {
-    id: string;
-    name: string;
-    active: boolean;
-    location_leader: string | null;
-    location_supervisor: string | null;
-  }[];
-};
-
-/** Nível salarial com os nomes da função, cliente e obra padrão. */
-export type WorkforceRoleSummary = RecruitmentApprovedRoleRow & {
-  function_name: string;
-  function_description: string | null;
-  client_name: string;
-  location_name: string | null;
-};
-
-export type WorkforceFunctionSummary = RecruitmentFunctionRow & {
-  client_name: string;
+/** Cargo atual junto dos nomes da obra e da sub-obra. */
+export type WorkforceRoleSummary = WorkforceAllocationRoleRow & {
+  work_name: string;
+  subwork_name: string | null;
 };
 
 export type WorkforceTaxTableSummary = WorkforceTaxTableRow & {
-  /** 130: sub-obras com vínculo vigente. */
-  assigned_location_ids: string[];
+  assigned_subwork_ids: string[];
 };
 
 export type WorkforceBenefitTableSummary = WorkforceBenefitTableRow & {
-  /** 130: sub-obras com vínculo vigente. */
-  assigned_location_ids: string[];
+  assigned_subwork_ids: string[];
 };
 
-/** Dados completos do cadastro de custos (RH > custos). */
+/** Dados dos cadastros de custos vinculados à Estrutura Atual. */
 export type WorkforceCostManagementData = {
-  clients: WorkforceClientSummary[];
-  functions: WorkforceFunctionSummary[];
+  works: WorkforceAllocationWorkRow[];
+  subworks: WorkforceAllocationSubworkRow[];
   roles: WorkforceRoleSummary[];
-  items: CostItemRow[];
+  items: WorkforceAllocationCostItemRow[];
   taxTables: WorkforceTaxTableSummary[];
   taxTableItems: WorkforceTaxTableItemRow[];
-  taxAssignments: WorkforceTaxTableAssignmentRow[];
+  taxAssignments: WorkforceAllocationTaxAssignmentRow[];
   benefitTables: WorkforceBenefitTableSummary[];
-  benefitAssignments: WorkforceBenefitTableAssignmentRow[];
-  settings: WorkforceCostSettingsRow[];
-  hoursByClient: Record<string, number>;
+  benefitAssignments: WorkforceAllocationBenefitAssignmentRow[];
+  settings: WorkforceAllocationCostSettingsRow[];
+  hoursByWork: Record<string, number>;
 };
 
-/** Obras e vínculos próprios usados pelos seletores da nova estrutura. */
+/** Obras e vínculos próprios da Estrutura Atual. */
 export type WorkforceAllocationCostLinks = {
   works: WorkforceAllocationWorkRow[];
   subworks: WorkforceAllocationSubworkRow[];
@@ -80,23 +54,23 @@ export type WorkforceAllocationCostLinks = {
 
 /** Dados da DRE: árvore, funcionários alocados, cargos e parâmetros. */
 export type WorkforceDreData = {
-  nodes: EmployeeAllocationNodeRow[];
+  works: WorkforceAllocationWorkRow[];
+  subworks: WorkforceAllocationSubworkRow[];
   employees: {
     id: string;
     name: string;
-    allocation_position_id: string | null;
-    /** 140: vínculo ativo na nova estrutura, quando houver. */
-    workforce_assignment?: WorkforceDreAssignment | null;
+    /** Vínculo ativo; funcionário sem posição não participa dos totais alocados. */
+    workforce_assignment: WorkforceDreAssignment | null;
   }[];
   roles: WorkforceRoleSummary[];
   items: CostItemRow[];
-  hoursByClient: Record<string, number>;
+  hoursByWork: Record<string, number>;
 };
 
-/** Visão resumida do vínculo vigente na nova estrutura para consumidores de custo/DRE. */
+/** Visão resumida do vínculo vigente na Estrutura Atual para consumidores de custo/DRE. */
 export type WorkforceDreAssignment = {
-  clientId: string;
-  locationId: string;
+  workId: string;
+  subworkId: string;
   areaId: string | null;
   areaName: string;
   shiftName: string | null;
@@ -117,9 +91,9 @@ export type WorkforceCostDreData = {
   remunerations: Pick<EmployeeRemunerationRow, "employee_id" | "amount" | "basis" | "effective_date">[];
   taxTables: WorkforceTaxTableRow[];
   taxTableItems: WorkforceTaxTableItemRow[];
-  taxAssignments: WorkforceTaxTableAssignmentRow[];
+  taxAssignments: WorkforceAllocationTaxAssignmentRow[];
   benefitTables: WorkforceBenefitTableRow[];
-  benefitAssignments: WorkforceBenefitTableAssignmentRow[];
+  benefitAssignments: WorkforceAllocationBenefitAssignmentRow[];
   epis: WorkforceEpiRow[];
   roleEpis: WorkforceRoleEpiRow[];
 };

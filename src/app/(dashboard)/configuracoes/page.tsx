@@ -47,7 +47,6 @@ export default async function ConfiguracoesPage() {
           users={data.users}
           currentUser={{ id: sessionUser.id, email: sessionUser.email }}
           canManageUsers={sessionUser.role === "ADMIN" && sessionUser.access.accountType === "INTERNAL"}
-          clientRoots={data.clientRoots}
           workforceWorks={data.workforceWorks}
         />
 

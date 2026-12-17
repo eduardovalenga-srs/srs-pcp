@@ -1,5 +1,4 @@
 import type {
-  WorkforceAllocationExceptionRow,
   WorkforceAllocationLinkRow,
   WorkforceAllocationNodeRow,
   WorkforceAllocationNodeType,
@@ -13,7 +12,6 @@ export type { WorkforceAllocationNodeType } from "@/lib/types/database";
 
 export type WorkforceAllocationNode = WorkforceAllocationNodeRow;
 export type WorkforceAllocationLink = WorkforceAllocationLinkRow;
-export type WorkforceAllocationException = WorkforceAllocationExceptionRow;
 export type WorkforceAllocationRoleOption = WorkforceAllocationRoleOptionRow;
 export type WorkforceAllocationRole = WorkforceAllocationRoleRow;
 export type WorkforceAllocationWork = WorkforceAllocationWorkRow;
@@ -41,7 +39,7 @@ type WorkforceRoleLike = {
   level: string;
 };
 
-/** Cargo lógico da nova estrutura: um ou mais níveis com o mesmo nome na obra. */
+/** Cargo lógico da Estrutura Atual: um ou mais níveis com o mesmo nome na obra. */
 export type WorkforceRoleGroup<T extends WorkforceRoleLike = WorkforceRoleLike> = {
   key: string;
   workId: string;
@@ -82,7 +80,7 @@ export function compareWorkforceRoleLevels(left: string, right: string): number 
 }
 
 /**
- * Agrupa os cargos por obra e nome. A nova estrutura grava um registro por
+ * Agrupa os cargos por obra e nome. A Estrutura Atual grava um registro por
  * nível; a edição de EPIs e a exibição tratam o conjunto como um único cargo.
  */
 export function groupWorkforceRolesByCargo<T extends WorkforceRoleLike>(
@@ -169,7 +167,7 @@ export function buildWorkforcePositionRoleOptions<
   });
 }
 
-/** Próximo nível permitido abaixo de cada item da nova estrutura. */
+/** Próximo nível permitido abaixo de cada item da Estrutura Atual. */
 export const WORKFORCE_ALLOCATION_CHILD_KIND: Record<
   WorkforceAllocationNodeType,
   WorkforceAllocationNodeType | null
@@ -200,24 +198,22 @@ export type WorkforceBoardEmployee = {
   id: string;
   registration: string;
   name: string;
-  /** Posição na árvore antiga (fonte da migração). */
-  legacyPositionId: string | null;
-  /** Posição atual na nova estrutura. */
+  /** Posição atual na Estrutura Atual, nula quando ainda não foi alocado. */
   workforcePositionId: string | null;
-  /** Início do vínculo atual na nova estrutura. */
+  /** Início do vínculo atual na Estrutura Atual. */
   workforceStartedAt: string | null;
   /** URL temporária da foto, ausente para perfis externos ou sem foto. */
   photoUrl?: string | null;
 };
 
-/** Vínculo ativo enriquecido com o caminho na nova estrutura. */
+/** Vínculo ativo enriquecido com o caminho da Estrutura Atual. */
 export type WorkforceAllocationAssignment = {
   employeeId: string;
   positionId: string;
-  clientId: string;
-  locationId: string;
-  clientName: string;
-  locationName: string;
+  workId: string;
+  subworkId: string;
+  workName: string;
+  subworkName: string;
   areaId: string | null;
   areaName: string;
   shiftName: string | null;
@@ -227,24 +223,6 @@ export type WorkforceAllocationAssignment = {
   supervisorName: string | null;
   roleId: string | null;
 };
-
-/** Situação de um funcionário ativo no processo de migração. */
-export type WorkforceMigrationStatus =
-  | "MIGRADO"
-  | "PENDENTE_MIGRACAO"
-  | "EXCECAO_ABERTA"
-  | "EXCECAO_RESOLVIDA"
-  | "SEM_POSICAO_ANTERIOR";
-
-export function resolveWorkforceMigrationStatus(
-  employee: WorkforceBoardEmployee,
-  openExceptionEmployeeIds: ReadonlySet<string>,
-): WorkforceMigrationStatus {
-  if (employee.workforcePositionId) return "MIGRADO";
-  if (openExceptionEmployeeIds.has(employee.id)) return "EXCECAO_ABERTA";
-  if (employee.legacyPositionId) return "PENDENTE_MIGRACAO";
-  return "SEM_POSICAO_ANTERIOR";
-}
 
 /** Caminho exibido em seletores e resumos. */
 export function formatWorkforceAllocationPath(

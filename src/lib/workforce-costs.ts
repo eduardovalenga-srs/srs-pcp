@@ -3,9 +3,9 @@ import type {
   CostItemGroupValue,
   CostItemValueType,
   CostItemRow,
-  WorkforceBenefitTableAssignmentRow,
+  WorkforceAllocationBenefitAssignmentRow,
   WorkforceBenefitTableRow,
-  WorkforceTaxTableAssignmentRow,
+  WorkforceAllocationTaxAssignmentRow,
   WorkforceTaxTableItemRow,
   WorkforceTaxTableRow,
 } from "@/lib/types/database";
@@ -286,14 +286,13 @@ export function sumBenefitTableValues(table: WorkforceBenefitTableRow): number {
 /** Expande os valores de benefícios da tabela vigente em itens do motor de custo. */
 export function resolveEffectiveBenefitTableItems(input: {
   tables: readonly WorkforceBenefitTableRow[];
-  assignments: readonly WorkforceBenefitTableAssignmentRow[];
+  assignments: readonly WorkforceAllocationBenefitAssignmentRow[];
   referenceDate: string;
 }): CostItemRow[] {
   const activeTables = new Map(
     input.tables.filter((table) => table.active).map((table) => [table.id, table]),
   );
   return input.assignments.flatMap((assignment) => {
-    if (!assignment.location_id) return [];
     if (
       assignment.valid_from > input.referenceDate ||
       (assignment.valid_to && assignment.valid_to < input.referenceDate)
@@ -303,9 +302,9 @@ export function resolveEffectiveBenefitTableItems(input: {
     const table = activeTables.get(assignment.benefit_table_id);
     if (!table) return [];
     return BENEFIT_TABLE_FIELDS.map((field) => ({
-      id: `${table.id}:${field.key}:${assignment.location_id}`,
-      client_id: assignment.client_id,
-      location_id: assignment.location_id,
+      id: `${table.id}:${field.key}:${assignment.subwork_id}`,
+      work_id: assignment.work_id,
+      subwork_id: assignment.subwork_id,
       role_id: null,
       category: "BENEFICIO" as const,
       code: field.key,
@@ -329,8 +328,8 @@ export function resolveEffectiveBenefitTableItems(input: {
 export type WorkforceCostItem = Pick<
   CostItemRow,
   | "id"
-  | "client_id"
-  | "location_id"
+  | "work_id"
+  | "subwork_id"
   | "role_id"
   | "category"
   | "code"
@@ -348,7 +347,7 @@ export type WorkforceCostItem = Pick<
 export function resolveEffectiveTaxTableItems(input: {
   tables: readonly WorkforceTaxTableRow[];
   items: readonly WorkforceTaxTableItemRow[];
-  assignments: readonly WorkforceTaxTableAssignmentRow[];
+  assignments: readonly WorkforceAllocationTaxAssignmentRow[];
   referenceDate: string;
 }): CostItemRow[] {
   const activeTableIds = new Set(
@@ -356,7 +355,6 @@ export function resolveEffectiveTaxTableItems(input: {
   );
   const effectiveAssignments = input.assignments.filter(
     (assignment) =>
-      assignment.location_id !== null &&
       assignment.valid_from <= input.referenceDate &&
       (!assignment.valid_to || assignment.valid_to >= input.referenceDate) &&
       activeTableIds.has(assignment.tax_table_id),
@@ -377,9 +375,9 @@ export function resolveEffectiveTaxTableItems(input: {
 
   return effectiveAssignments.flatMap((assignment) =>
     (effectiveItemsByTable.get(assignment.tax_table_id) ?? []).map((item) => ({
-      id: `${item.id}:${assignment.location_id}`,
-      client_id: assignment.client_id,
-      location_id: assignment.location_id,
+       id: `${item.id}:${assignment.subwork_id}`,
+       work_id: assignment.work_id,
+       subwork_id: assignment.subwork_id,
       role_id: null,
       category: "TRIBUTO",
       code: item.code,
@@ -402,9 +400,8 @@ export function resolveEffectiveTaxTableItems(input: {
 
 export type RoleForCost = {
   id: string;
-  client_id: string;
-  /** 130: sub-obra que define as tabelas de tributos, benefícios e despesas. */
-  location_id: string;
+  work_id: string;
+  subwork_id: string;
   name: string;
   base_salary: number | string | null;
 };
@@ -442,8 +439,8 @@ export type RoleCost = {
 
 export const DEFAULT_HOURS_PER_MONTH = 160;
 
-export function roleCostMapKey(roleId: string, locationId: string): string {
-  return `${roleId}::${locationId}`;
+export function roleCostMapKey(roleId: string, subworkId: string): string {
+  return `${roleId}::${subworkId}`;
 }
 
 export function toNumber(value: number | string | null | undefined): number {
@@ -487,14 +484,14 @@ function normalizedCode(item: WorkforceCostItem): string {
  * com sobrescrita pelo mesmo `code` cadastrado no cargo. Sem dupla contagem.
  */
 export function resolveRoleCostItems(
-  role: Pick<RoleForCost, "id" | "client_id" | "location_id">,
+  role: Pick<RoleForCost, "id" | "work_id" | "subwork_id">,
   items: readonly WorkforceCostItem[],
   referenceDate: string = todayIso(),
 ): WorkforceCostItem[] {
   const candidates = items.filter(
     (item) =>
-      item.client_id === role.client_id &&
-      item.location_id === role.location_id &&
+      item.work_id === role.work_id &&
+      item.subwork_id === role.subwork_id &&
       (item.role_id === null || item.role_id === role.id) &&
       isCostItemEffective(item, referenceDate),
   );
@@ -617,7 +614,7 @@ export function calculateRoleCost(input: {
 export function buildRoleCostMap(input: {
   roles: readonly (RoleForCost & { active?: boolean })[];
   items: readonly WorkforceCostItem[];
-  hoursByClient?: ReadonlyMap<string, number>;
+  hoursByWork?: ReadonlyMap<string, number>;
   referenceDate?: string;
 }): Map<string, RoleCost> {
   const referenceDate = input.referenceDate ?? todayIso();
@@ -625,138 +622,15 @@ export function buildRoleCostMap(input: {
   for (const role of input.roles) {
     const items = resolveRoleCostItems(role, input.items, referenceDate);
     result.set(
-      roleCostMapKey(role.id, role.location_id),
+      roleCostMapKey(role.id, role.subwork_id),
       calculateRoleCost({
         role,
         items,
-        hoursPerMonth: input.hoursByClient?.get(role.client_id),
+        hoursPerMonth: input.hoursByWork?.get(role.work_id),
       }),
     );
   }
   return result;
-}
-
-// ------------------------------------------------------------------
-// Resumo da árvore: alocado + provisão de vagas
-// ------------------------------------------------------------------
-
-export type AllocationCostNode = {
-  id: string;
-  parent_id: string | null;
-  node_type: "COMPANY" | "CLIENT" | "LOCATION" | "AREA" | "SHIFT" | "POSITION";
-  active: boolean;
-  role_id?: string | null;
-};
-
-export type AllocationCostSummary = {
-  positions: number;
-  occupied: number;
-  /** Posições ativas sem funcionário (provisão). */
-  vacant: number;
-  /** Posições ativas sem cargo configurado (não entram no custo). */
-  pendingRole: number;
-  allocatedMonthly: number;
-  provisionMonthly: number;
-  totalMonthly: number;
-  /** Vagas de recrutamento em aberto ligadas às posições do ramo. */
-  openVacancies: number;
-};
-
-export const EMPTY_ALLOCATION_COST: AllocationCostSummary = {
-  positions: 0,
-  occupied: 0,
-  vacant: 0,
-  pendingRole: 0,
-  allocatedMonthly: 0,
-  provisionMonthly: 0,
-  totalMonthly: 0,
-  openVacancies: 0,
-};
-
-/**
- * Agrega custo dos ocupados e provisão das posições ativas vagas.
- * Posições inativas não entram. Posição ocupada nunca entra como provisão.
- */
-export function buildAllocationCostSummaries(input: {
-  nodes: readonly AllocationCostNode[];
-  occupiedPositionIds: ReadonlySet<string>;
-  openVacancyCountByPosition: ReadonlyMap<string, number>;
-  roleCostByRoleId: ReadonlyMap<string, RoleCost>;
-}): Map<string, AllocationCostSummary> {
-  const childrenByParent = new Map<string, AllocationCostNode[]>();
-  const nodesById = new Map(input.nodes.map((node) => [node.id, node]));
-  const locationIdForNode = (nodeId: string): string | null => {
-    let current = nodesById.get(nodeId);
-    const visited = new Set<string>();
-    while (current && !visited.has(current.id)) {
-      visited.add(current.id);
-      if (current.node_type === "LOCATION") return current.id;
-      current = current.parent_id ? nodesById.get(current.parent_id) : undefined;
-    }
-    return null;
-  };
-  for (const node of input.nodes) {
-    if (!node.parent_id) continue;
-    const siblings = childrenByParent.get(node.parent_id) ?? [];
-    siblings.push(node);
-    childrenByParent.set(node.parent_id, siblings);
-  }
-
-  const summaries = new Map<string, AllocationCostSummary>();
-
-  const summarize = (node: AllocationCostNode): AllocationCostSummary => {
-    if (node.node_type === "POSITION") {
-      if (!node.active) {
-        const inactive = { ...EMPTY_ALLOCATION_COST };
-        summaries.set(node.id, inactive);
-        return inactive;
-      }
-      const occupied = input.occupiedPositionIds.has(node.id) ? 1 : 0;
-      const locationId = locationIdForNode(node.id);
-      const roleCost =
-        node.role_id && locationId
-          ? input.roleCostByRoleId.get(roleCostMapKey(node.role_id, locationId))
-          : undefined;
-      const monthly = roleCost?.configured ? roleCost.monthlyTotal : 0;
-      const summary: AllocationCostSummary = {
-        positions: 1,
-        occupied,
-        vacant: occupied ? 0 : 1,
-        pendingRole: roleCost?.configured ? 0 : 1,
-        allocatedMonthly: occupied ? monthly : 0,
-        provisionMonthly: occupied ? 0 : monthly,
-        totalMonthly: monthly,
-        openVacancies: input.openVacancyCountByPosition.get(node.id) ?? 0,
-      };
-      summaries.set(node.id, summary);
-      return summary;
-    }
-
-    const total = (childrenByParent.get(node.id) ?? []).reduce<AllocationCostSummary>(
-      (accumulator, child) => {
-        const childSummary = summarize(child);
-        return {
-          positions: accumulator.positions + childSummary.positions,
-          occupied: accumulator.occupied + childSummary.occupied,
-          vacant: accumulator.vacant + childSummary.vacant,
-          pendingRole: accumulator.pendingRole + childSummary.pendingRole,
-          allocatedMonthly: roundMoney(accumulator.allocatedMonthly + childSummary.allocatedMonthly),
-          provisionMonthly: roundMoney(accumulator.provisionMonthly + childSummary.provisionMonthly),
-          totalMonthly: roundMoney(accumulator.totalMonthly + childSummary.totalMonthly),
-          openVacancies: accumulator.openVacancies + childSummary.openVacancies,
-        };
-      },
-      { ...EMPTY_ALLOCATION_COST },
-    );
-    const summary = node.active ? total : { ...EMPTY_ALLOCATION_COST };
-    summaries.set(node.id, summary);
-    return summary;
-  };
-
-  for (const root of input.nodes.filter((node) => !node.parent_id)) {
-    summarize(root);
-  }
-  return summaries;
 }
 
 // ------------------------------------------------------------------
@@ -766,11 +640,10 @@ export function buildAllocationCostSummaries(input: {
 export type DreEmployeeInput = {
   id: string;
   name: string;
-  allocation_position_id: string | null;
-  /** 140: vínculo ativo na nova estrutura. Prevalece sobre a árvore antiga. */
-  workforce_assignment?: {
-    clientId: string;
-    locationId: string;
+  /** Vínculo ativo na Estrutura Atual; sem vínculo, o funcionário não é somado. */
+  workforce_assignment: {
+    workId: string;
+    subworkId: string;
     areaId: string | null;
     areaName: string;
     shiftName: string | null;
@@ -779,10 +652,10 @@ export type DreEmployeeInput = {
 };
 
 export type DreRow = {
-  clientId: string;
-  clientName: string;
-  locationId: string | null;
-  locationName: string;
+  workId: string;
+  workName: string;
+  subworkId: string;
+  subworkName: string;
   areaId: string | null;
   areaName: string;
   shiftName: string | null;
@@ -803,22 +676,24 @@ export type DreResult = {
 };
 
 /**
- * Consolida o custo dos funcionários alocados por cliente, obra (local),
+ * Consolida o custo dos funcionários alocados por obra e sub-obra,
  * turno e área. Posições vagas e provisões NÃO entram na DRE.
  */
 export function buildDre(input: {
-  nodes: readonly (AllocationCostNode & { name: string })[];
+  works: readonly { id: string; name: string }[];
+  subworks: readonly { id: string; work_id: string; name: string }[];
   employees: readonly DreEmployeeInput[];
   roleCostByRoleId: ReadonlyMap<string, RoleCost>;
 }): DreResult {
-  const byId = new Map(input.nodes.map((node) => [node.id, node]));
+  const worksById = new Map(input.works.map((work) => [work.id, work]));
+  const subworksById = new Map(input.subworks.map((subwork) => [subwork.id, subwork]));
   const buckets = new Map<string, DreRow>();
 
   const accumulate = (entry: {
-    clientId: string;
-    clientName: string;
-    locationId: string;
-    locationName: string;
+    workId: string;
+    workName: string;
+    subworkId: string;
+    subworkName: string;
     areaId: string | null;
     areaName: string;
     shiftName: string | null;
@@ -826,17 +701,17 @@ export function buildDre(input: {
     employees: number;
   }) => {
     const roleCost = entry.roleId
-      ? input.roleCostByRoleId.get(roleCostMapKey(entry.roleId, entry.locationId))
+      ? input.roleCostByRoleId.get(roleCostMapKey(entry.roleId, entry.subworkId))
       : undefined;
     const configured = roleCost?.configured ?? false;
-    const key = `${entry.clientId}|${entry.locationId}|${entry.areaId ?? ""}|${entry.shiftName ?? ""}`;
+    const key = `${entry.workId}|${entry.subworkId}|${entry.areaId ?? ""}|${entry.shiftName ?? ""}`;
     const bucket =
       buckets.get(key) ??
       ({
-        clientId: entry.clientId,
-        clientName: entry.clientName,
-        locationId: entry.locationId,
-        locationName: entry.locationName,
+        workId: entry.workId,
+        workName: entry.workName,
+        subworkId: entry.subworkId,
+        subworkName: entry.subworkName,
         areaId: entry.areaId,
         areaName: entry.areaName,
         shiftName: entry.shiftName,
@@ -855,57 +730,21 @@ export function buildDre(input: {
   };
 
   for (const employee of input.employees) {
-    // 140: quem foi transferido para a nova estrutura é lido por ela; a
-    // posição antiga já foi liberada na mesma transação.
-    if (employee.workforce_assignment) {
-      const assignment = employee.workforce_assignment;
-      const client = byId.get(assignment.clientId);
-      const location = byId.get(assignment.locationId);
-      if (!client || !location) continue;
-      accumulate({
-        clientId: client.id,
-        clientName: client.name,
-        locationId: location.id,
-        locationName: location.name,
-        areaId: assignment.areaId,
-        areaName: assignment.areaName,
-        shiftName: assignment.shiftName,
-        roleId: assignment.roleId,
-        employees: 1,
-      });
-      continue;
-    }
-
-    if (!employee.allocation_position_id) continue;
-    const position = byId.get(employee.allocation_position_id);
-    if (!position || position.node_type !== "POSITION") continue;
-
-    let area: (AllocationCostNode & { name: string }) | undefined;
-    let shift: (AllocationCostNode & { name: string }) | undefined;
-    let location: (AllocationCostNode & { name: string }) | undefined;
-    let client: (AllocationCostNode & { name: string }) | undefined;
-
-    let current: (AllocationCostNode & { name: string }) | undefined = position;
-    const visited = new Set<string>();
-    while (current && !visited.has(current.id)) {
-      visited.add(current.id);
-      if (current.node_type === "AREA") area = current;
-      if (current.node_type === "SHIFT") shift = current;
-      if (current.node_type === "LOCATION") location = current;
-      if (current.node_type === "CLIENT") client = current;
-      current = current.parent_id ? byId.get(current.parent_id) : undefined;
-    }
-    if (!client || !location) continue;
+    const assignment = employee.workforce_assignment;
+    if (!assignment) continue;
+    const work = worksById.get(assignment.workId);
+    const subwork = subworksById.get(assignment.subworkId);
+    if (!work || !subwork || subwork.work_id !== work.id) continue;
 
     accumulate({
-      clientId: client.id,
-      clientName: client.name,
-      locationId: location.id,
-      locationName: location.name,
-      areaId: area?.id ?? null,
-      areaName: area?.name ?? "Sem área",
-      shiftName: shift?.name ?? null,
-      roleId: position.role_id ?? null,
+      workId: work.id,
+      workName: work.name,
+      subworkId: subwork.id,
+      subworkName: subwork.name,
+      areaId: assignment.areaId,
+      areaName: assignment.areaName,
+      shiftName: assignment.shiftName,
+      roleId: assignment.roleId,
       employees: 1,
     });
   }
@@ -916,8 +755,8 @@ export function buildDre(input: {
       costPerEmployee: roundMoney(row.monthlyCost / Math.max(row.employees, 1)),
     }))
     .sort((left, right) =>
-      `${left.clientName} ${left.locationName} ${left.shiftName ?? ""} ${left.areaName}`.localeCompare(
-        `${right.clientName} ${right.locationName} ${right.shiftName ?? ""} ${right.areaName}`,
+      `${left.workName} ${left.subworkName} ${left.shiftName ?? ""} ${left.areaName}`.localeCompare(
+        `${right.workName} ${right.subworkName} ${right.shiftName ?? ""} ${right.areaName}`,
         "pt-BR",
       ),
     );

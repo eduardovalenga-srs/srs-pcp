@@ -13,7 +13,6 @@ import {
   deleteWorkforceTaxTableAction,
   deleteWorkforceTaxTableItemAction,
   saveWorkforceTaxTableAction,
-  saveWorkforceTaxTableLocationsAction,
   saveWorkforceTaxTableItemAction,
   setWorkforceTaxTableActiveAction,
   setWorkforceTaxTableItemActiveAction,
@@ -111,57 +110,23 @@ export function WorkforceTaxTablesManager({
   const rateFields = tableKind === "ENCARGOS" ? ENCARGO_RATE_FIELDS : PROVISION_RATE_FIELDS;
   const tableLabel = tableKind === "ENCARGOS" ? "encargos" : "provisões";
   const componentLabel = tableKind === "ENCARGOS" ? "encargo" : "provisão";
-  const tableIds = useMemo(() => new Set(tables.map((table) => table.id)), [tables]);
   const [selectedTableId, setSelectedTableId] = useState(
     tables.find((table) => table.active)?.id ?? tables[0]?.id ?? "",
   );
   const [tableDraft, setTableDraft] = useState<TableDraft>(emptyTableDraft);
   const [editingTable, setEditingTable] = useState(false);
   const [editingTableId, setEditingTableId] = useState<string | null>(null);
-  const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>(() => {
-    const table = tables.find((item) => item.id === selectedTableId);
-    return table?.assigned_location_ids ?? [];
-  });
-  const [assignmentValidFrom, setAssignmentValidFrom] = useState(
-    new Date().toISOString().slice(0, 10),
-  );
-  const [assignmentValidTo, setAssignmentValidTo] = useState("");
   const [itemDraft, setItemDraft] = useState<ItemDraft>(EMPTY_ITEM);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [addingItem, setAddingItem] = useState(false);
-  const [error, setError] = useState("");
 
   const selectedTable = tables.find((table) => table.id === selectedTableId);
-  const allLocations = useMemo(
-    () =>
-      data.clients.flatMap((client) =>
-        client.locations.map((location) => ({
-          ...location,
-          clientName: client.name,
-          clientActive: client.active,
-        })),
-      ),
-    [data.clients],
-  );
   const tableItems = useMemo(
     () =>
       data.taxTableItems
         .filter((item) => item.tax_table_id === selectedTableId)
         .sort((left, right) => left.code.localeCompare(right.code, "pt-BR")),
     [data.taxTableItems, selectedTableId],
-  );
-  const currentTableByLocation = useMemo(
-    () => new Map(
-      data.taxAssignments
-        .filter((assignment) =>
-          assignment.location_id !== null &&
-          tableIds.has(assignment.tax_table_id) &&
-          assignment.valid_from <= assignmentValidFrom &&
-          (!assignment.valid_to || assignment.valid_to >= assignmentValidFrom),
-        )
-        .map((assignment) => [assignment.location_id as string, assignment.tax_table_id]),
-    ),
-    [data.taxAssignments, assignmentValidFrom, tableIds],
   );
   const ratesByTable = useMemo(() => {
     const rates = new Map<string, Map<string, WorkforceTaxTableItemRow>>();
@@ -177,11 +142,9 @@ export function WorkforceTaxTablesManager({
     action: () => Promise<{ success: boolean; message: string; id?: string }>,
     onSuccess: (id?: string) => void,
   ) {
-    setError("");
     startTransition(async () => {
       const result = await action();
       if (!result.success) {
-        setError(result.message);
         toast.error(result.message);
         return;
       }
@@ -193,24 +156,16 @@ export function WorkforceTaxTablesManager({
 
   function selectTable(tableId: string) {
     setSelectedTableId(tableId);
-    const table = tables.find((item) => item.id === tableId);
-    setSelectedLocationIds(table?.assigned_location_ids ?? []);
-    setAssignmentValidFrom(new Date().toISOString().slice(0, 10));
-    setAssignmentValidTo("");
     setEditingItemId(null);
     setAddingItem(false);
     setTableDraft(emptyTableDraft());
     setEditingTable(false);
     setEditingTableId(null);
     setTableDraft(emptyTableDraft());
-    setError("");
   }
 
   function startCreateTable() {
     setSelectedTableId("");
-    setSelectedLocationIds([]);
-    setAssignmentValidFrom(new Date().toISOString().slice(0, 10));
-    setAssignmentValidTo("");
     setTableDraft(emptyTableDraft());
     setEditingTable(true);
     setEditingTableId(null);
@@ -220,7 +175,6 @@ export function WorkforceTaxTablesManager({
 
   function startEditTable(table: WorkforceTaxTableSummary) {
     setSelectedTableId(table.id);
-    setSelectedLocationIds(table.assigned_location_ids);
     setEditingTable(false);
     setEditingTableId(table.id);
     setTableDraft({
@@ -237,7 +191,6 @@ export function WorkforceTaxTablesManager({
     });
     setEditingItemId(null);
     setAddingItem(false);
-    setError("");
   }
 
   function submitTable(event: React.FormEvent<HTMLFormElement>) {
@@ -277,7 +230,6 @@ export function WorkforceTaxTablesManager({
         if (selectedTableId === table.id) {
           const nextTable = tables.find((candidate) => candidate.id !== table.id);
           setSelectedTableId(nextTable?.id ?? "");
-          setSelectedLocationIds(nextTable?.assigned_location_ids ?? []);
         }
         if (editingTableId === table.id) {
           setEditingTableId(null);
@@ -291,43 +243,6 @@ export function WorkforceTaxTablesManager({
     runAction(
       () => setWorkforceTaxTableActiveAction({ id: table.id, active: !table.active }),
       () => undefined,
-    );
-  }
-
-  function saveLocations(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedTableId) return;
-    runAction(
-      () => saveWorkforceTaxTableLocationsAction({
-        taxTableId: selectedTableId,
-        locationIds: selectedLocationIds,
-        validFrom: assignmentValidFrom,
-        validTo: assignmentValidTo || null,
-      }),
-      () => undefined,
-    );
-  }
-
-  function toggleLocation(locationId: string, checked: boolean) {
-    setSelectedLocationIds((current) =>
-      checked
-        ? [...new Set([...current, locationId])]
-        : current.filter((id) => id !== locationId),
-    );
-  }
-
-  function changeAssignmentStart(date: string) {
-    setAssignmentValidFrom(date);
-    if (!selectedTableId) return;
-    setSelectedLocationIds(
-      data.taxAssignments
-        .filter((assignment) =>
-          assignment.location_id !== null &&
-          assignment.tax_table_id === selectedTableId &&
-          assignment.valid_from <= date &&
-          (!assignment.valid_to || assignment.valid_to >= date),
-        )
-        .map((assignment) => assignment.location_id as string),
     );
   }
 
@@ -538,7 +453,7 @@ export function WorkforceTaxTablesManager({
                             : "—"}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {table.assigned_location_ids.length}
+                        {table.assigned_subwork_ids.length}
                       </td>
                       <td className="px-3 py-2">
                         {table.active ? "Ativa" : "Inativa"}
@@ -686,103 +601,6 @@ export function WorkforceTaxTablesManager({
             </div>
           </form>
         ) : null}
-      </section>
-
-      <section className="space-y-4 rounded-lg border bg-card p-4 sm:p-6">
-        {selectedTable && !editingTable ? (
-          <div className="border-t pt-4">
-            {selectedTable.description ? (
-              <p className="mb-3 text-sm text-muted-foreground">{selectedTable.description}</p>
-            ) : null}
-            {canManage ? (
-              <form onSubmit={saveLocations} className="space-y-3">
-                <div>
-                  <h2 className="font-medium">Sub-obras vinculadas</h2>
-                  <p className="text-sm text-muted-foreground">
-                    Cada sub-obra usa uma única tabela por período. Ao trocar a tabela, o vínculo anterior
-                    termina no dia anterior à nova vigência.
-                  </p>
-                </div>
-                <div className="grid gap-3 sm:max-w-xl sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="taxAssignmentFrom">Vincular a partir de</Label>
-                    <Input
-                      id="taxAssignmentFrom"
-                      type="date"
-                      value={assignmentValidFrom}
-                      onChange={(event) => changeAssignmentStart(event.target.value)}
-                      required
-                      disabled={pending}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="taxAssignmentTo">Vigência até (opcional)</Label>
-                    <Input
-                      id="taxAssignmentTo"
-                      type="date"
-                      value={assignmentValidTo}
-                      onChange={(event) => setAssignmentValidTo(event.target.value)}
-                      disabled={pending}
-                    />
-                  </div>
-                </div>
-                {allLocations.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    Cadastre sub-obras antes de vincular a tabela.
-                  </p>
-                ) : (
-                  <fieldset className="grid gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-3">
-                    <legend className="px-1 text-xs text-muted-foreground">
-                      Selecione uma ou mais sub-obras
-                    </legend>
-                    {allLocations.map((location) => {
-                      const currentlyAssignedTable = currentTableByLocation.get(location.id);
-                      const otherTable = currentlyAssignedTable && currentlyAssignedTable !== selectedTable.id
-                        ? tables.find((table) => table.id === currentlyAssignedTable)
-                        : null;
-                      return (
-                        <label key={location.id} className="flex items-start gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            checked={selectedLocationIds.includes(location.id)}
-                            onChange={(event) => toggleLocation(location.id, event.target.checked)}
-                            disabled={pending || !location.active || !location.clientActive}
-                          />
-                          <span>
-                            {location.name}
-                            <span className="block text-xs text-muted-foreground">
-                              {location.clientName}
-                              {!location.active || !location.clientActive ? " (inativa)" : ""}
-                            </span>
-                            {otherTable ? (
-                              <span className="block text-xs text-amber-700 dark:text-amber-300">
-                          Atualmente: {otherTable.name}; será substituída
-                              </span>
-                            ) : null}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </fieldset>
-                )}
-              <Button type="submit" variant="outline" disabled={pending || !selectedTable.active}>
-                  {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
-                  Salvar vínculos ({selectedLocationIds.length})
-                </Button>
-                {!selectedTable.active ? (
-                  <p className="text-xs text-amber-700 dark:text-amber-300">
-                    Reative a tabela para vincular sub-obras.
-                  </p>
-                ) : null}
-              </form>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                  Sub-obras vinculadas: {selectedTable.assigned_location_ids.length}
-              </p>
-            )}
-          </div>
-        ) : null}
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </section>
 
       {selectedTable && !editingTable && editingTableId === null && allocationLinks ? (

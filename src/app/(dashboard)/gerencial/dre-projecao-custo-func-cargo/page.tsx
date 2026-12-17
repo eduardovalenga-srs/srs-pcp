@@ -122,10 +122,10 @@ export default async function WorkforceCostDrePage({
     showUnallocated && result.unallocatedEmployees.length > 0
       ? includeUnallocatedWorkforceCostDreTotals(filteredTotals, result.unallocatedTotals)
       : filteredTotals;
-  const groups = [...new Set(filteredRows.map((row) => row.clientId))].map((clientId) => {
-    const rows = filteredRows.filter((row) => row.clientId === clientId);
+  const groups = [...new Set(filteredRows.map((row) => row.workId))].map((workId) => {
+    const rows = filteredRows.filter((row) => row.workId === workId);
     return {
-      clientName: rows[0]?.clientName ?? "Obra",
+      workName: rows[0]?.workName ?? "Obra",
       rows,
       totals: summarizeRows(rows),
     };
@@ -326,12 +326,12 @@ export default async function WorkforceCostDrePage({
               </tbody>
             ) : (
               groups.map((group) => (
-                <tbody key={group.rows[0]?.clientId} className="divide-y">
+                <tbody key={group.rows[0]?.workId} className="divide-y">
                   {group.rows.map((row) => (
-                    <DreCostRow key={row.locationId} row={row} />
+                    <DreCostRow key={row.subworkId} row={row} />
                   ))}
                   <SubtotalRow
-                    label={group.clientName}
+                    label={group.workName}
                     totals={group.totals}
                     subtotal
                   />
@@ -384,9 +384,9 @@ function DreCostRow({
 }) {
   return (
     <tr>
-      <td className="px-3 py-2 align-top">{row.clientName}</td>
+      <td className="px-3 py-2 align-top">{row.workName}</td>
       <td className="px-3 py-2 align-top">
-        <div>{row.locationName}</div>
+        <div>{row.subworkName}</div>
         <div className="text-xs text-muted-foreground">
           {row.chargeTableName ? `Encargos: ${row.chargeTableName}` : "Sem tabela de encargos"}
           {" · "}

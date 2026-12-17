@@ -196,7 +196,8 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
     expect(managerMarkup).not.toContain('href="/rh/cargos-aprovados"');
     expect(managerMarkup).toContain('href="/rh/cargos"');
     expect(managerMarkup).toContain('href="/rh/clientes"');
-    expect(managerMarkup).toContain('href="/rh/obras"');
+    expect(managerMarkup).toContain('href="/rh/alocacoes"');
+    expect(managerMarkup).not.toContain('href="/rh/obras"');
     expect(managerMarkup).toContain('href="/rh/encargos"');
     expect(managerMarkup).toContain('href="/rh/provisoes"');
     expect(managerMarkup).toContain('href="/rh/beneficios"');
@@ -243,7 +244,6 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
         : [],
     ).toEqual([
       "/rh/clientes",
-      "/rh/obras",
       "/rh/encargos",
       "/rh/provisoes",
       "/rh/beneficios",
@@ -346,7 +346,7 @@ describe("helpers de navegação", () => {
 
     expect(activeGroupIds("/gestao-entregas", entries)).toContain("fabrica");
     expect(activeGroupIds("/processos", entries)).toEqual(["fabrica"]);
-    expect(activeGroupIds("/rh/obras", entries)).toEqual(["gerencial", "cadastros"]);
+    expect(activeGroupIds("/rh/clientes", entries)).toEqual(["gerencial", "cadastros"]);
     expect(activeGroupIds("/rh/funcionarios", entries)).toEqual(["rh"]);
     expect(activeGroupIds("/fora-do-menu", entries)).toEqual([]);
   });

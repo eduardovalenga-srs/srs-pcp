@@ -130,10 +130,9 @@ export function WorkforceAllocationTableAssignmentsManager({
   return (
     <section className="space-y-4 rounded-lg border bg-card p-4 sm:p-6">
       <div>
-        <h2 className="font-semibold">Nova estrutura — sub-obras vinculadas</h2>
+        <h2 className="font-semibold">Estrutura Atual — sub-obras vinculadas</h2>
         <p className="text-sm text-muted-foreground">
-          Selecione as sub-obras que usarão “{tableName}”. Os vínculos da estrutura antiga
-          e as outras categorias de custo não serão alterados.
+          Selecione as sub-obras da Estrutura Atual que usarão “{tableName}”.
         </p>
       </div>
       <div className="grid gap-3 sm:max-w-xl sm:grid-cols-2">
@@ -164,7 +163,7 @@ export function WorkforceAllocationTableAssignmentsManager({
       </div>
       {activeSubworks.length === 0 ? (
         <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-          Cadastre uma obra e uma sub-obra ativa na nova estrutura antes de vincular a tabela.
+          Cadastre uma obra e uma sub-obra ativa na Estrutura Atual antes de vincular a tabela.
         </p>
       ) : (
         <fieldset className="grid gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-3">

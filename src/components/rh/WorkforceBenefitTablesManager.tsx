@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Pencil, Plus, Save, X } from "lucide-react";
 import { toast } from "sonner";
@@ -11,7 +11,6 @@ import { Label } from "@/components/ui/label";
 import { WorkforceAllocationTableAssignmentsManager } from "@/components/rh/WorkforceAllocationTableAssignmentsManager";
 import {
   saveWorkforceBenefitTableAction,
-  saveWorkforceBenefitTableLocationsAction,
   setWorkforceBenefitTableActiveAction,
 } from "@/lib/actions/workforce-cost.actions";
 import type { WorkforceBenefitTableRow } from "@/lib/types/database";
@@ -72,37 +71,9 @@ export function WorkforceBenefitTablesManager({
   );
   const [draft, setDraft] = useState<BenefitDraft>(emptyDraft);
   const [editing, setEditing] = useState(false);
-  const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>(() => {
-    return data.benefitTables.find((table) => table.id === selectedTableId)?.assigned_location_ids ?? [];
-  });
-  const [validFrom, setValidFrom] = useState(new Date().toISOString().slice(0, 10));
-  const [validTo, setValidTo] = useState("");
   const [error, setError] = useState("");
 
   const selectedTable = data.benefitTables.find((table) => table.id === selectedTableId);
-  const allLocations = useMemo(
-    () =>
-      data.clients.flatMap((client) =>
-        client.locations.map((location) => ({
-          ...location,
-          clientName: client.name,
-          clientActive: client.active,
-        })),
-      ),
-    [data.clients],
-  );
-  const tableByLocationAtDate = useMemo(
-    () => new Map(
-      data.benefitAssignments
-        .filter((assignment) =>
-          assignment.location_id !== null &&
-          assignment.valid_from <= validFrom &&
-          (!assignment.valid_to || assignment.valid_to >= validFrom),
-        )
-        .map((assignment) => [assignment.location_id as string, assignment.benefit_table_id]),
-    ),
-    [data.benefitAssignments, validFrom],
-  );
 
   function runAction(
     action: () => Promise<{ success: boolean; message: string; id?: string }>,
@@ -124,9 +95,6 @@ export function WorkforceBenefitTablesManager({
 
   function selectTable(id: string) {
     setSelectedTableId(id);
-    setSelectedLocationIds(data.benefitTables.find((table) => table.id === id)?.assigned_location_ids ?? []);
-    setValidFrom(new Date().toISOString().slice(0, 10));
-    setValidTo("");
     setEditing(false);
     setDraft(emptyDraft());
     setError("");
@@ -134,9 +102,6 @@ export function WorkforceBenefitTablesManager({
 
   function startCreate() {
     setSelectedTableId("");
-    setSelectedLocationIds([]);
-    setValidFrom(new Date().toISOString().slice(0, 10));
-    setValidTo("");
     setDraft(emptyDraft());
     setEditing(true);
     setError("");
@@ -166,43 +131,6 @@ export function WorkforceBenefitTablesManager({
   function toggleTable(table: WorkforceBenefitTableSummary) {
     runAction(
       () => setWorkforceBenefitTableActiveAction({ id: table.id, active: !table.active }),
-      () => undefined,
-    );
-  }
-
-  function toggleLocation(locationId: string, checked: boolean) {
-    setSelectedLocationIds((current) =>
-      checked
-        ? [...new Set([...current, locationId])]
-        : current.filter((id) => id !== locationId),
-    );
-  }
-
-  function changeStartDate(date: string) {
-    setValidFrom(date);
-    if (!selectedTableId) return;
-    setSelectedLocationIds(
-      data.benefitAssignments
-        .filter((assignment) =>
-          assignment.location_id !== null &&
-          assignment.benefit_table_id === selectedTableId &&
-          assignment.valid_from <= date &&
-          (!assignment.valid_to || assignment.valid_to >= date),
-        )
-        .map((assignment) => assignment.location_id as string),
-    );
-  }
-
-  function saveLocations(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedTableId) return;
-    runAction(
-      () => saveWorkforceBenefitTableLocationsAction({
-        benefitTableId: selectedTableId,
-        locationIds: selectedLocationIds,
-        validFrom,
-        validTo: validTo || null,
-      }),
       () => undefined,
     );
   }
@@ -268,7 +196,7 @@ export function WorkforceBenefitTablesManager({
                     >
                       {formatCurrency(sumBenefitTableValues(table))}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{table.assigned_location_ids.length}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{table.assigned_subwork_ids.length}</td>
                     <td className="px-3 py-2">{table.active ? "Ativa" : "Inativa"}</td>
                   </tr>
                 ))}
@@ -399,77 +327,6 @@ export function WorkforceBenefitTablesManager({
           </form>
         ) : null}
 
-        {selectedTable && !editing ? (
-          <form onSubmit={saveLocations} className="space-y-3 border-t pt-4">
-            <div>
-              <h2 className="font-medium">Sub-obras vinculadas</h2>
-              <p className="text-sm text-muted-foreground">
-                Uma sub-obra usa uma única tabela de benefícios por período. A troca encerra o vínculo anterior no dia anterior.
-              </p>
-            </div>
-            <div className="grid gap-3 sm:max-w-xl sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="benefitAssignmentFrom">Vincular a partir de</Label>
-                <Input
-                  id="benefitAssignmentFrom"
-                  type="date"
-                  value={validFrom}
-                  onChange={(event) => changeStartDate(event.target.value)}
-                  required
-                  disabled={pending}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="benefitAssignmentTo">Vigência até (opcional)</Label>
-                <Input
-                  id="benefitAssignmentTo"
-                  type="date"
-                  value={validTo}
-                  onChange={(event) => setValidTo(event.target.value)}
-                  disabled={pending}
-                />
-              </div>
-            </div>
-            <fieldset className="grid gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-3">
-              <legend className="px-1 text-xs text-muted-foreground">
-                Selecione sub-obras para esta tabela
-              </legend>
-              {allLocations.map((location) => {
-                const otherTableId = tableByLocationAtDate.get(location.id);
-                const otherTable = otherTableId && otherTableId !== selectedTable.id
-                  ? data.benefitTables.find((table) => table.id === otherTableId)
-                  : null;
-                return (
-                  <label key={location.id} className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={selectedLocationIds.includes(location.id)}
-                      onChange={(event) => toggleLocation(location.id, event.target.checked)}
-                      disabled={pending || !location.active || !location.clientActive || !selectedTable.active}
-                    />
-                    <span>
-                      {location.name}
-                      <span className="block text-xs text-muted-foreground">
-                        {location.clientName}
-                        {!location.active || !location.clientActive ? " (inativa)" : ""}
-                      </span>
-                      {otherTable ? (
-                        <span className="block text-xs text-amber-700 dark:text-amber-300">
-                          Atualmente: {otherTable.name}; será substituída
-                        </span>
-                      ) : null}
-                    </span>
-                  </label>
-                );
-              })}
-            </fieldset>
-            <Button type="submit" variant="outline" disabled={pending || !selectedTable.active}>
-              {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
-              Salvar vínculos ({selectedLocationIds.length})
-            </Button>
-            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-          </form>
-        ) : null}
         {selectedTable && !editing && allocationLinks ? (
           <WorkforceAllocationTableAssignmentsManager
             key={selectedTable.id}

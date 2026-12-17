@@ -4,13 +4,9 @@ import { revalidatePath } from "next/cache";
 
 import { requireCapability } from "@/lib/auth/guards";
 import {
-  createRecruitmentApprovedRole,
   createRecruitmentCandidate,
-  deleteRecruitmentApprovedRole,
   saveRecruitmentVacancy,
   saveRecruitmentCandidateSchedule,
-  setRecruitmentApprovedRoleActive,
-  updateRecruitmentApprovedRole,
   updateRecruitmentCandidateStage,
   updateRecruitmentVacancyStatus,
 } from "@/lib/repositories/recruitment.repository";
@@ -18,115 +14,16 @@ import { createClient } from "@/lib/supabase/server";
 import { errorMessage } from "@/lib/utils/supabase-result";
 import { firstZodMessage } from "@/lib/validators/common";
 import {
-  createRecruitmentApprovedRoleSchema,
   createRecruitmentCandidateSchema,
-  createRecruitmentClientSchema,
-  deleteRecruitmentApprovedRoleSchema,
-  setRecruitmentApprovedRoleActiveSchema,
   saveRecruitmentVacancySchema,
   saveRecruitmentCandidateScheduleSchema,
-  updateRecruitmentApprovedRoleSchema,
   updateRecruitmentCandidateStageSchema,
   updateRecruitmentVacancyStatusSchema,
   type CreateRecruitmentCandidateInput,
-  type CreateRecruitmentApprovedRoleInput,
-  type CreateRecruitmentClientInput,
-  type UpdateRecruitmentApprovedRoleInput,
   type SaveRecruitmentVacancyInput,
 } from "@/lib/validators/recruitment.schema";
 
 export type RecruitmentActionResult = { success: boolean; message: string; id?: string };
-
-export async function createRecruitmentCustomerAction(
-  input: CreateRecruitmentClientInput,
-): Promise<RecruitmentActionResult> {
-  try {
-    await requireCapability("rh.recruitment.manage");
-    const parsed = createRecruitmentClientSchema.safeParse(input);
-    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    return {
-      success: false,
-      message: "Cadastre a obra em RH → Obras e selecione as tabelas de tributos e benefícios.",
-    };
-  } catch (error) {
-    return { success: false, message: errorMessage(error) };
-  }
-}
-
-export async function createRecruitmentApprovedRoleAction(
-  input: CreateRecruitmentApprovedRoleInput,
-): Promise<RecruitmentActionResult> {
-  try {
-    const user = await requireCapability("rh.recruitment.manage");
-    const parsed = createRecruitmentApprovedRoleSchema.safeParse(input);
-    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
-    const saved = await createRecruitmentApprovedRole(client, parsed.data, user.id);
-    revalidatePath("/rh/cargos-aprovados");
-    revalidatePath("/rh/cargos");
-    revalidatePath("/rh/vagas/novo");
-    return { success: true, message: "Cargo aprovado cadastrado.", id: saved.id };
-  } catch (error) {
-    return { success: false, message: errorMessage(error) };
-  }
-}
-
-export async function setRecruitmentApprovedRoleActiveAction(input: {
-  id: string;
-  active: boolean;
-}): Promise<RecruitmentActionResult> {
-  try {
-    const user = await requireCapability("rh.recruitment.manage");
-    const parsed = setRecruitmentApprovedRoleActiveSchema.safeParse(input);
-    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
-    await setRecruitmentApprovedRoleActive(client, parsed.data.id, parsed.data.active, user.id);
-    revalidatePath("/rh/cargos-aprovados");
-    revalidatePath("/rh/cargos");
-    revalidatePath("/rh/vagas/novo");
-    return { success: true, message: parsed.data.active ? "Cargo aprovado reativado." : "Cargo aprovado inativado." };
-  } catch (error) {
-    return { success: false, message: errorMessage(error) };
-  }
-}
-
-export async function updateRecruitmentApprovedRoleAction(
-  input: UpdateRecruitmentApprovedRoleInput,
-): Promise<RecruitmentActionResult> {
-  try {
-    const user = await requireCapability("rh.recruitment.manage");
-    const parsed = updateRecruitmentApprovedRoleSchema.safeParse(input);
-    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
-    await updateRecruitmentApprovedRole(client, parsed.data, user.id);
-    revalidatePath("/rh/cargos-aprovados");
-    revalidatePath("/rh/cargos");
-    revalidatePath("/rh/vagas");
-    revalidatePath("/rh/vagas/novo");
-    return { success: true, message: "Cargo aprovado atualizado." };
-  } catch (error) {
-    return { success: false, message: errorMessage(error) };
-  }
-}
-
-export async function deleteRecruitmentApprovedRoleAction(
-  input: unknown,
-): Promise<RecruitmentActionResult> {
-  try {
-    await requireCapability("rh.recruitment.manage");
-    const parsed = deleteRecruitmentApprovedRoleSchema.safeParse(input);
-    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-    const client = await createClient();
-    await deleteRecruitmentApprovedRole(client, parsed.data.id);
-    revalidatePath("/rh/cargos-aprovados");
-    revalidatePath("/rh/cargos");
-    revalidatePath("/rh/vagas");
-    revalidatePath("/rh/vagas/novo");
-    return { success: true, message: "Cargo aprovado excluído." };
-  } catch (error) {
-    return { success: false, message: errorMessage(error) };
-  }
-}
 
 export async function saveRecruitmentVacancyAction(
   input: SaveRecruitmentVacancyInput,

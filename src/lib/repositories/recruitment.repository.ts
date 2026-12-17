@@ -1,52 +1,36 @@
 import type { SupabaseServer } from "@/lib/supabase/types";
 import type {
-  EmployeeAllocationNodeRow,
-  RecruitmentApprovedRoleRow,
-  EmployeeStatusValue,
   RecruitmentCandidateRow,
   RecruitmentVacancyRow,
 } from "@/lib/types/database";
 import {
-  buildRecruitmentFormOptions,
-  isNodePathActive,
-  normalizeRecruitmentLabel,
-  resolveRecruitmentVacancyArea,
-  resolveRecruitmentVacancySelection,
+  isWorkforceNodePathActive,
   type RecruitmentFormOptions,
-  type RecruitmentApprovedRoleManagementData,
   type RecruitmentVacancyDetails,
   type VacancyListItem,
 } from "@/lib/types/recruitment";
 import {
-  createEmployeeAllocationNode,
-  getEmployeeAllocationNodeById,
-  getEmployeeAllocationNodes,
-} from "@/lib/repositories/employee-allocation.repository";
+  getActiveWorkforceAllocationAssignments,
+  getWorkforceAllocationNodes,
+  getWorkforceAllocationRoles,
+  getWorkforceAllocationSubworks,
+  getWorkforceAllocationWorks,
+} from "@/lib/repositories/workforce-allocation.repository";
 import type {
   CreateRecruitmentCandidateOutput,
-  CreateRecruitmentApprovedRoleInput,
-  UpdateRecruitmentApprovedRoleInput,
   SaveRecruitmentVacancyOutput,
   SaveRecruitmentCandidateScheduleOutput,
 } from "@/lib/validators/recruitment.schema";
 import { assertOk } from "@/lib/utils/supabase-result";
 
 const VACANCY_COLUMNS =
-  "id, title, customer, request_reason, replacement_employee_id, allocation_client_id, allocation_location_id, allocation_area_id, allocation_position_id, approved_role_id, selected_candidate_id, department, location, employment_type, quantity, description, requirements, salary_range, requester, recruiter, priority, status, opening_date, target_date, closed_reason, created_at, updated_at, created_by, updated_by";
+  "id, title, customer, request_reason, replacement_employee_id, workforce_work_id, workforce_subwork_id, workforce_role_id, workforce_position_id, selected_candidate_id, department, location, employment_type, quantity, description, requirements, salary_range, requester, recruiter, priority, status, opening_date, target_date, closed_reason, created_at, updated_at, created_by, updated_by";
 const CANDIDATE_COLUMNS =
   "id, vacancy_id, name, email, phone, source, stage, notes, triage_scheduled_at, interview_scheduled_at, interviewer_name, aso_scheduled_at, integration_scheduled_at, hired_at, created_at, updated_at, created_by, updated_by";
-const APPROVED_ROLE_COLUMNS =
-  "id, function_id, client_id, name, description, level, base_salary, allocation_location_id, active, created_at, updated_at, created_by, updated_by";
 
 function sameInstant(left: string | null, right: string | null): boolean {
   if (!left || !right) return left === right;
   return new Date(left).getTime() === new Date(right).getTime();
-}
-
-function optionalNumber(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export async function getRecruitmentVacancies(client: SupabaseServer): Promise<VacancyListItem[]> {
@@ -77,212 +61,69 @@ export async function getRecruitmentVacancies(client: SupabaseServer): Promise<V
 export async function getRecruitmentFormOptions(
   client: SupabaseServer,
 ): Promise<RecruitmentFormOptions> {
-  const [allocationNodes, employeeRows, approvedRoleRows] = await Promise.all([
-    getEmployeeAllocationNodes(client),
+  const [works, subworks, nodes, roles, employeeResult, assignments] = await Promise.all([
+    getWorkforceAllocationWorks(client),
+    getWorkforceAllocationSubworks(client),
+    getWorkforceAllocationNodes(client),
+    getWorkforceAllocationRoles(client),
     client
       .from("employees")
-      .select("id, name, status, allocation_position_id, last_allocation_position_id")
-      .or("allocation_position_id.not.is.null,last_allocation_position_id.not.is.null")
+      .select("id, name, status")
+      .eq("status", "ATIVO")
       .order("name", { ascending: true }),
-    client
-      .from("recruitment_approved_roles")
-      .select(APPROVED_ROLE_COLUMNS)
-      .order("name", { ascending: true }),
+    getActiveWorkforceAllocationAssignments(client),
   ]);
-  assertOk(employeeRows.error, "Não foi possível carregar os funcionários alocados");
-  assertOk(approvedRoleRows.error, "Não foi possível carregar os cargos aprovados");
-
-  return buildRecruitmentFormOptions(
-    allocationNodes,
-    (employeeRows.data ?? []).map((employee) => ({
-      id: employee.id,
-      name: employee.name,
-      status: employee.status as EmployeeStatusValue,
-      allocation_position_id: employee.allocation_position_id ?? employee.last_allocation_position_id,
-    })),
-    (approvedRoleRows.data ?? []) as unknown as RecruitmentApprovedRoleRow[],
+  assertOk(employeeResult.error, "Não foi possível carregar os funcionários alocados");
+  const activeEmployeeById = new Map(
+    (employeeResult.data ?? []).map((employee) => [employee.id, employee]),
   );
-}
-
-export async function getRecruitmentApprovedRoleManagementData(
-  client: SupabaseServer,
-): Promise<RecruitmentApprovedRoleManagementData> {
-  const [clientResult, roleResult] = await Promise.all([
-    client.rpc("current_profile_recruitment_clients"),
-    client.from("recruitment_approved_roles").select(APPROVED_ROLE_COLUMNS).order("name", { ascending: true }),
-  ]);
-  assertOk(clientResult.error, "Não foi possível carregar os clientes vinculados");
-  assertOk(roleResult.error, "Não foi possível carregar os cargos aprovados");
-
-  const clients = (clientResult.data ?? []).map((client) => ({
-    id: client.id,
-    name: client.name,
-    active: client.active,
-  }));
-  const clientNames = new Map(clients.map((client) => [client.id, client.name]));
-  const roles = ((roleResult.data ?? []) as unknown as RecruitmentApprovedRoleRow[])
-    .map((role) => ({
-      ...role,
-      client_name: role.client_id
-        ? (clientNames.get(role.client_id) ?? "Cliente não encontrado")
-        : "Todas as empresas",
-    }))
-    .sort((left, right) =>
-      `${left.client_name} ${left.name}`.localeCompare(`${right.client_name} ${right.name}`, "pt-BR"),
-    );
-
-  return { clients, roles };
-}
-
-export async function createRecruitmentCustomer(
-  client: SupabaseServer,
-  name: string,
-  userId: string,
-): Promise<string> {
-  const existingNodes = await getEmployeeAllocationNodes(client);
-  if (existingNodes.some((node) =>
-    node.node_type === "CLIENT" &&
-    normalizeRecruitmentLabel(node.name) === normalizeRecruitmentLabel(name),
-  )) {
-    throw new Error("Esse cliente já está cadastrado na árvore de alocações.");
-  }
-  return createEmployeeAllocationNode(client, {
-    companyCode: "CLIENTES",
-    companyName: "Clientes",
-    parentId: null,
-    nodeType: "CLIENT",
-    name,
-    userId,
+  const employees = assignments.flatMap((assignment) => {
+    const employee = activeEmployeeById.get(assignment.employeeId);
+    return employee
+      ? [{ id: employee.id, name: employee.name, workId: assignment.workId }]
+      : [];
   });
-}
-
-export async function createRecruitmentApprovedRole(
-  client: SupabaseServer,
-  input: CreateRecruitmentApprovedRoleInput,
-  userId: string,
-): Promise<RecruitmentApprovedRoleRow> {
-  const allocationNode = await getEmployeeAllocationNodeById(client, input.clientId);
-  if (!allocationNode || allocationNode.node_type !== "CLIENT" || !allocationNode.active) {
-    throw new Error("Selecione um cliente ativo cadastrado na árvore de alocações.");
-  }
-  const { data: fn, error: functionError } = await client
-    .from("recruitment_functions")
-    .insert({
-      client_id: input.clientId,
-      name: input.name,
-      description: input.description || null,
-      created_by: userId,
-      updated_by: userId,
-    })
-    .select("id")
-    .single();
-  if (functionError?.code === "23505") {
-    throw new Error("Já existe uma função com esse nome para este cliente.");
-  }
-  assertOk(functionError, "Não foi possível cadastrar a função");
-  if (!fn) throw new Error("A função não foi retornada após o cadastro.");
-
-  const { data, error } = await client
-    .from("recruitment_approved_roles")
-    .insert({
-      function_id: fn.id,
-      client_id: input.clientId,
-      name: input.name,
-      description: input.description || null,
-      level: input.level?.trim() || "Nível inicial",
-      base_salary: optionalNumber(input.baseSalary),
-      allocation_location_id: input.allocationLocationId ?? null,
-      created_by: userId,
-      updated_by: userId,
-    })
-    .select(APPROVED_ROLE_COLUMNS)
-    .single();
-  assertOk(error, "Não foi possível cadastrar o cargo aprovado. Verifique se já existe para este cliente.");
-  return data as unknown as RecruitmentApprovedRoleRow;
-}
-
-export async function setRecruitmentApprovedRoleActive(
-  client: SupabaseServer,
-  id: string,
-  active: boolean,
-  userId: string,
-): Promise<void> {
-  const { error } = await client
-    .from("recruitment_approved_roles")
-    .update({ active, updated_by: userId })
-    .eq("id", id)
-    .select("id")
-    .single();
-  assertOk(error, "Não foi possível atualizar o cargo aprovado");
-}
-
-export async function updateRecruitmentApprovedRole(
-  client: SupabaseServer,
-  input: UpdateRecruitmentApprovedRoleInput,
-  userId: string,
-): Promise<void> {
-  const { data: role, error: roleLookupError } = await client
-    .from("recruitment_approved_roles")
-    .select("id, function_id")
-    .eq("id", input.id)
-    .maybeSingle();
-  assertOk(roleLookupError, "Não foi possível carregar o nível");
-  if (!role) throw new Error("O nível não foi encontrado.");
-
-  const functionPatch: { name: string; updated_by: string; description?: string | null } = {
-    name: input.name,
-    updated_by: userId,
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const positions = nodes.filter(
+    (node) => node.node_type === "POSITION" && isWorkforceNodePathActive(node, nodeById),
+  );
+  const activeWorkIds = new Set(works.filter((work) => work.active).map((work) => work.id));
+  const activeSubworkIds = new Set(
+    subworks.filter((subwork) => subwork.active && activeWorkIds.has(subwork.work_id)).map((subwork) => subwork.id),
+  );
+  return {
+    works: works.filter((work) => work.active),
+    subworks: subworks.filter((subwork) => activeSubworkIds.has(subwork.id)),
+    positions: positions.flatMap((position) =>
+      position.work_id && position.subwork_id &&
+      activeWorkIds.has(position.work_id) && activeSubworkIds.has(position.subwork_id)
+        ? [{
+            id: position.id,
+            name: position.name,
+            work_id: position.work_id,
+            subwork_id: position.subwork_id,
+            parent_id: position.parent_id,
+            workforce_role_id: position.workforce_role_id,
+          }]
+        : [],
+    ),
+    roles: roles
+      .filter(
+        (role) =>
+          role.active &&
+          activeWorkIds.has(role.work_id) &&
+          (!role.subwork_id || activeSubworkIds.has(role.subwork_id)),
+      )
+      .map(({ id, work_id, subwork_id, name, level, active }) => ({
+        id,
+        work_id,
+        subwork_id,
+        name,
+        level,
+        active,
+      })),
+    employees,
   };
-  if (input.description !== undefined) functionPatch.description = input.description || null;
-  const { error: functionError } = await client
-    .from("recruitment_functions")
-    .update(functionPatch)
-    .eq("id", role.function_id);
-  if (functionError?.code === "23505") {
-    throw new Error("Já existe uma função com esse nome para este cliente.");
-  }
-  assertOk(functionError, "Não foi possível atualizar a função");
-
-  const patch: {
-    updated_by: string;
-    description?: string | null;
-    level?: string;
-    base_salary?: number | null;
-    allocation_location_id?: string | null;
-  } = { updated_by: userId };
-  if (input.description !== undefined) patch.description = input.description || null;
-  if (input.level !== undefined) patch.level = input.level?.trim() || "Nível inicial";
-  if (input.baseSalary !== undefined) patch.base_salary = optionalNumber(input.baseSalary);
-  if (input.allocationLocationId !== undefined) patch.allocation_location_id = input.allocationLocationId ?? null;
-
-  const { error } = await client
-    .from("recruitment_approved_roles")
-    .update(patch)
-    .eq("id", input.id)
-    .select("id")
-    .single();
-
-  if (error?.code === "23505") {
-    throw new Error("Já existe um cargo com esse nome para o cliente.");
-  }
-  assertOk(error, "Não foi possível editar o cargo aprovado");
-}
-
-export async function deleteRecruitmentApprovedRole(
-  client: SupabaseServer,
-  id: string,
-): Promise<void> {
-  const { error } = await client
-    .from("recruitment_approved_roles")
-    .delete()
-    .eq("id", id)
-    .select("id")
-    .single();
-
-  if (error?.code === "23503") {
-    throw new Error("Este cargo está vinculado a uma ou mais vagas e não pode ser excluído. Inative-o para preservar o histórico.");
-  }
-  assertOk(error, "Não foi possível excluir o cargo aprovado");
 }
 
 export async function getRecruitmentVacancy(
@@ -326,12 +167,17 @@ export async function saveRecruitmentVacancy(
   input: SaveRecruitmentVacancyOutput,
   userId: string,
 ): Promise<RecruitmentVacancyRow> {
-  const allocationNodes = await getEmployeeAllocationNodes(client);
-  let existingVacancy: Pick<RecruitmentVacancyRow, "approved_role_id" | "allocation_position_id"> | null = null;
+  const [works, subworks, nodes, roles] = await Promise.all([
+    getWorkforceAllocationWorks(client),
+    getWorkforceAllocationSubworks(client),
+    getWorkforceAllocationNodes(client),
+    getWorkforceAllocationRoles(client),
+  ]);
+  let existingVacancy: Pick<RecruitmentVacancyRow, "workforce_role_id" | "workforce_position_id"> | null = null;
   if (input.id) {
     const { data, error } = await client
       .from("recruitment_vacancies")
-      .select("approved_role_id, allocation_position_id")
+      .select("workforce_role_id, workforce_position_id")
       .eq("id", input.id)
       .maybeSingle();
     assertOk(error, "Não foi possível validar a vaga");
@@ -339,86 +185,94 @@ export async function saveRecruitmentVacancy(
     if (!existingVacancy) throw new Error("A vaga não foi encontrada.");
   }
 
-  let title: string;
-  let department: string;
-  let location: string;
-  let approvedRoleId: string | null = null;
-  const allocationPositionId: string | null = input.allocationPositionId ?? null;
-  const byId = new Map(allocationNodes.map((node) => [node.id, node]));
-
-  if (allocationPositionId) {
-    const labels = resolveRecruitmentVacancySelection(allocationNodes, {
-      customer: input.customer,
-      allocationClientId: input.allocationClientId,
-      allocationLocationId: input.allocationLocationId,
-      allocationAreaId: input.allocationAreaId,
-      allocationPositionId,
-    });
-    if (!labels) {
-      throw new Error("A posição não pertence ao local selecionado ou está inativa.");
-    }
-    title = labels.title;
-    department = labels.department;
-    location = labels.location;
-    approvedRoleId = byId.get(allocationPositionId)?.role_id ?? null;
-  } else {
-    const labels = resolveRecruitmentVacancyArea(allocationNodes, {
-      customer: input.customer,
-      allocationClientId: input.allocationClientId,
-      allocationLocationId: input.allocationLocationId,
-      allocationAreaId: input.allocationAreaId,
-    });
-    if (!labels) {
-      throw new Error("Local ou área não pertence ao cliente selecionado ou está inativo.");
-    }
-    department = labels.department;
-    location = labels.location;
-    title = "";
+  const work = works.find((row) => row.id === input.workforceWorkId && row.active);
+  const subwork = subworks.find(
+    (row) =>
+      row.id === input.workforceSubworkId &&
+      row.work_id === input.workforceWorkId &&
+      row.active,
+  );
+  if (!work || !subwork) {
+    throw new Error("Selecione uma obra e sub-obra ativas da Estrutura Atual.");
   }
 
-  const roleId = input.approvedRoleId ?? approvedRoleId;
-  if (roleId) {
-    const { data: role, error: roleError } = await client
-      .from("recruitment_approved_roles")
-      .select("id, client_id, name, level, active")
-      .eq("id", roleId)
-      .maybeSingle();
-    assertOk(roleError, "Não foi possível validar o cargo aprovado");
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const position = input.workforcePositionId
+    ? nodeById.get(input.workforcePositionId)
+    : undefined;
+  if (input.workforcePositionId) {
     if (
-      !role ||
-      (role.client_id !== null && role.client_id !== input.allocationClientId) ||
-      (!role.active && existingVacancy?.approved_role_id !== role.id)
+      !position ||
+      position.node_type !== "POSITION" ||
+      position.work_id !== work.id ||
+      position.subwork_id !== subwork.id ||
+      !isWorkforceNodePathActive(position, nodeById)
     ) {
-      throw new Error("O cargo aprovado não está ativo para o cliente selecionado.");
+      throw new Error("A posição não pertence à sub-obra selecionada ou está inativa.");
     }
-    if (!allocationPositionId) title = `${role.name} — ${role.level}`;
-    approvedRoleId = role.id;
-  } else if (!allocationPositionId) {
-    throw new Error("Selecione um cargo aprovado ou uma posição.");
   }
+
+  const roleId = position?.workforce_role_id ?? input.workforceRoleId;
+  const role = roleId ? roles.find((row) => row.id === roleId) : undefined;
+  if (
+    !role ||
+    role.work_id !== work.id ||
+    (role.subwork_id !== null && role.subwork_id !== subwork.id) ||
+    (!role.active && existingVacancy?.workforce_role_id !== role.id)
+  ) {
+    throw new Error("Selecione um cargo ativo compatível com a obra e sub-obra.");
+  }
+  if (input.workforceRoleId && position?.workforce_role_id !== input.workforceRoleId) {
+    throw new Error("O cargo escolhido não corresponde à posição.");
+  }
+
+  let areaName = "";
+  let current = position;
+  const visited = new Set<string>();
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    if (current.node_type === "AREA") areaName = current.name;
+    current = current.parent_id ? nodeById.get(current.parent_id) : undefined;
+  }
+  const title = position?.name ?? `${role.name} — ${role.level}`;
+  const department = areaName || role.name;
+  const location = subwork.name;
 
   if (input.requestReason === "SUBSTITUICAO") {
     if (!input.replacementEmployeeId) {
       throw new Error("Selecione o funcionário que será substituído.");
     }
-    await assertEmployeeBelongsToClient(
-      client,
-      allocationNodes,
-      input.replacementEmployeeId,
-      input.allocationClientId,
+    const [employeeResult, assignments] = await Promise.all([
+      client
+        .from("employees")
+        .select("id, status, dismissal_date")
+        .eq("id", input.replacementEmployeeId)
+        .maybeSingle(),
+      getActiveWorkforceAllocationAssignments(client),
+    ]);
+    assertOk(employeeResult.error, "Não foi possível validar o funcionário selecionado");
+    const employeeAssignment = assignments.find(
+      (assignment) => assignment.employeeId === input.replacementEmployeeId,
     );
+    if (
+      !employeeResult.data ||
+      employeeResult.data.status !== "ATIVO" ||
+      employeeResult.data.dismissal_date !== null ||
+      employeeAssignment?.workId !== work.id
+    ) {
+      throw new Error("O funcionário substituído deve estar alocado na obra selecionada.");
+    }
   }
 
   const values = {
     title,
-    customer: input.customer,
+    customer: work.name,
     request_reason: input.requestReason,
     replacement_employee_id: input.requestReason === "SUBSTITUICAO" ? input.replacementEmployeeId : null,
-    allocation_client_id: input.allocationClientId,
-    allocation_location_id: input.allocationLocationId,
-    allocation_area_id: input.allocationAreaId,
-    allocation_position_id: allocationPositionId,
-    approved_role_id: approvedRoleId,
+    workforce_work_id: work.id,
+    workforce_subwork_id: subwork.id,
+    workforce_role_id: role.id,
+    workforce_position_id: position?.id ?? null,
     department,
     location,
     employment_type: input.employmentType,
@@ -432,7 +286,7 @@ export async function saveRecruitmentVacancy(
     status: input.status,
     opening_date: input.openingDate,
     target_date: input.targetDate || null,
-    closed_reason: null,
+    closed_reason: input.closedReason || null,
     updated_by: userId,
   };
   const query = input.id
@@ -441,42 +295,6 @@ export async function saveRecruitmentVacancy(
   const { data, error } = await query.select(VACANCY_COLUMNS).single();
   assertOk(error, "Não foi possível salvar a vaga");
   return data as unknown as RecruitmentVacancyRow;
-}
-
-async function assertEmployeeBelongsToClient(
-  client: SupabaseServer,
-  allocationNodes: EmployeeAllocationNodeRow[],
-  employeeId: string,
-  allocationClientId: string,
-): Promise<void> {
-  const { data, error } = await client
-    .from("employees")
-    .select("id, allocation_position_id, last_allocation_position_id, status")
-    .eq("id", employeeId)
-    .maybeSingle();
-  assertOk(error, "Não foi possível validar o funcionário selecionado");
-  const positionId = data?.status === "ATIVO"
-    ? data.allocation_position_id
-    : data?.last_allocation_position_id;
-  if (!data || !positionId) {
-    throw new Error("O funcionário selecionado não possui uma alocação atual ou histórica.");
-  }
-
-  const byId = new Map(allocationNodes.map((node) => [node.id, node]));
-  const position = byId.get(positionId);
-  if (!position || position.node_type !== "POSITION" || !isNodePathActive(position, byId)) {
-    throw new Error("O funcionário selecionado não possui uma alocação ativa.");
-  }
-
-  let current: EmployeeAllocationNodeRow | undefined = position;
-  const visited = new Set<string>();
-  while (current && current.node_type !== "CLIENT" && !visited.has(current.id)) {
-    visited.add(current.id);
-    current = current.parent_id ? byId.get(current.parent_id) : undefined;
-  }
-  if (!current || current.id !== allocationClientId) {
-    throw new Error("O funcionário selecionado não está vinculado ao cliente desta vaga.");
-  }
 }
 
 export async function updateRecruitmentVacancyStatus(

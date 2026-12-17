@@ -7,7 +7,7 @@ import {
   roleCostMapKey,
 } from "@/lib/workforce-costs";
 import type {
-  WorkforceTaxTableAssignmentRow,
+  WorkforceAllocationTaxAssignmentRow,
   WorkforceTaxTableItemRow,
   WorkforceTaxTableRow,
 } from "@/lib/types/database";
@@ -44,13 +44,13 @@ const taxItem: WorkforceTaxTableItemRow = {
 };
 
 function assignment(
-  locationId: string,
+  subworkId: string,
   rate: number,
-): WorkforceTaxTableAssignmentRow {
+): WorkforceAllocationTaxAssignmentRow {
   return {
-    id: `assignment-${locationId}`,
-    client_id: "client-1",
-    location_id: locationId,
+    id: `assignment-${subworkId}`,
+    work_id: "client-1",
+    subwork_id: subworkId,
     tax_table_id: rate === 20 ? table.id : "table-2",
     valid_from: "2026-01-01",
     valid_to: null,
@@ -59,21 +59,49 @@ function assignment(
   };
 }
 
-const nodes = [
-  { id: "client-1", parent_id: null, node_type: "CLIENT" as const, active: true, name: "Obra A" },
-  { id: "loc-1", parent_id: "client-1", node_type: "LOCATION" as const, active: true, name: "Sub-obra 1" },
-  { id: "loc-2", parent_id: "client-1", node_type: "LOCATION" as const, active: true, name: "Sub-obra 2" },
-  { id: "shift-1", parent_id: "loc-1", node_type: "SHIFT" as const, active: true, name: "Turno A" },
-  { id: "area-1", parent_id: "shift-1", node_type: "AREA" as const, active: true, name: "Área A" },
-  { id: "pos-1", parent_id: "area-1", node_type: "POSITION" as const, active: true, role_id: "role-a", name: "Posição 1" },
-  { id: "pos-2", parent_id: "area-1", node_type: "POSITION" as const, active: true, role_id: "role-a", name: "Posição 2" },
-  { id: "pos-3", parent_id: "loc-2", node_type: "POSITION" as const, active: true, role_id: "role-a", name: "Posição 3" },
+const works = [{ id: "work-1", name: "Obra A" }];
+const subworks = [
+  { id: "loc-1", work_id: "work-1", name: "Sub-obra 1" },
+  { id: "loc-2", work_id: "work-1", name: "Sub-obra 2" },
 ];
 
 const employees = [
-  { id: "emp-1", name: "Funcionário 1", allocation_position_id: "pos-1" },
-  { id: "emp-2", name: "Funcionário 2", allocation_position_id: "pos-2" },
-  { id: "emp-3", name: "Funcionário 3", allocation_position_id: "pos-3" },
+  {
+    id: "emp-1",
+    name: "Funcionário 1",
+    workforce_assignment: {
+      workId: "work-1",
+      subworkId: "loc-1",
+      areaId: "area-1",
+      areaName: "Área A",
+      shiftName: "Turno A",
+      roleId: "role-a",
+    },
+  },
+  {
+    id: "emp-2",
+    name: "Funcionário 2",
+    workforce_assignment: {
+      workId: "work-1",
+      subworkId: "loc-1",
+      areaId: "area-1",
+      areaName: "Área A",
+      shiftName: "Turno A",
+      roleId: "role-a",
+    },
+  },
+  {
+    id: "emp-3",
+    name: "Funcionário 3",
+    workforce_assignment: {
+      workId: "work-1",
+      subworkId: "loc-2",
+      areaId: null,
+      areaName: "Sem área",
+      shiftName: null,
+      roleId: "role-a",
+    },
+  },
 ];
 
 function roleCostMap(secondTableRate: number) {
@@ -97,15 +125,15 @@ function roleCostMap(secondTableRate: number) {
     roles: [
       {
         id: "role-a",
-        client_id: "client-1",
-        location_id: "loc-1",
+        work_id: "client-1",
+        subwork_id: "loc-1",
         name: "Soldador",
         base_salary: 1000,
       },
       {
         id: "role-a",
-        client_id: "client-1",
-        location_id: "loc-2",
+        work_id: "client-1",
+        subwork_id: "loc-2",
         name: "Soldador",
         base_salary: 1000,
       },
@@ -121,21 +149,21 @@ describe("DRE por sub-obra", () => {
     expect(roleCostByRoleId.get(roleCostMapKey("role-a", "loc-1"))?.charges).toBe(200);
     expect(roleCostByRoleId.get(roleCostMapKey("role-a", "loc-2"))?.charges).toBe(300);
 
-    const dre = buildDre({ nodes, employees, roleCostByRoleId });
+    const dre = buildDre({ works, subworks, employees, roleCostByRoleId });
 
     expect(dre.rows).toHaveLength(2);
-    const locationOne = dre.rows.find((row) => row.locationId === "loc-1");
-    const locationTwo = dre.rows.find((row) => row.locationId === "loc-2");
+    const locationOne = dre.rows.find((row) => row.subworkId === "loc-1");
+    const locationTwo = dre.rows.find((row) => row.subworkId === "loc-2");
     expect(locationOne).toMatchObject({
-      clientName: "Obra A",
-      locationName: "Sub-obra 1",
+      workName: "Obra A",
+      subworkName: "Sub-obra 1",
       employees: 2,
       employeesWithoutRole: 0,
       monthlyCost: 2400,
     });
     expect(locationTwo).toMatchObject({
-      clientName: "Obra A",
-      locationName: "Sub-obra 2",
+      workName: "Obra A",
+      subworkName: "Sub-obra 2",
       employees: 1,
       employeesWithoutRole: 0,
       monthlyCost: 1300,
@@ -151,9 +179,9 @@ describe("DRE por sub-obra", () => {
     const roleCostByRoleId = roleCostMap(30);
     roleCostByRoleId.delete(roleCostMapKey("role-a", "loc-2"));
 
-    const dre = buildDre({ nodes, employees, roleCostByRoleId });
+    const dre = buildDre({ works, subworks, employees, roleCostByRoleId });
 
-    const locationTwo = dre.rows.find((row) => row.locationId === "loc-2");
+    const locationTwo = dre.rows.find((row) => row.subworkId === "loc-2");
     expect(locationTwo).toMatchObject({
       employees: 1,
       employeesWithoutRole: 1,
@@ -163,49 +191,37 @@ describe("DRE por sub-obra", () => {
     expect(dre.totals.monthlyCost).toBe(2400);
   });
 
-  it("lê o vínculo da nova estrutura sem duplicar quem ainda tem posição antiga", () => {
+  it("conta somente funcionários com vínculo na Estrutura Atual", () => {
     const roleCostByRoleId = roleCostMap(30);
     const dre = buildDre({
-      nodes,
+      works,
+      subworks,
       employees: [
         {
           id: "emp-novo",
           name: "Funcionário novo",
-          allocation_position_id: null,
           workforce_assignment: {
-            clientId: "client-1",
-            locationId: "loc-2",
+            workId: "work-1",
+            subworkId: "loc-2",
             areaId: "area-nova",
             areaName: "Área nova",
             shiftName: "Turno novo",
             roleId: "role-a",
           },
         },
-        {
-          id: "emp-transitorio",
-          name: "Funcionário em transição",
-          allocation_position_id: "pos-1",
-          workforce_assignment: {
-            clientId: "client-1",
-            locationId: "loc-2",
-            areaId: "area-nova",
-            areaName: "Área nova",
-            shiftName: "Turno novo",
-            roleId: "role-a",
-          },
-        },
+        { id: "emp-sem-vinculo", name: "Funcionário sem vínculo", workforce_assignment: null },
       ],
       roleCostByRoleId,
     });
 
     expect(dre.rows).toHaveLength(1);
     expect(dre.rows[0]).toMatchObject({
-      locationId: "loc-2",
+      subworkId: "loc-2",
       areaName: "Área nova",
       shiftName: "Turno novo",
-      employees: 2,
-      monthlyCost: 2600,
+      employees: 1,
+      monthlyCost: 1300,
     });
-    expect(dre.totals.employees).toBe(2);
+    expect(dre.totals.employees).toBe(1);
   });
 });

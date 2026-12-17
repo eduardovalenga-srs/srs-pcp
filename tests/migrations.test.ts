@@ -91,10 +91,15 @@ describe("migrations", () => {
       "production_processes",
       "production_events",
       "employees",
-      "employee_allocation_nodes",
       "recruitment_vacancies",
       "recruitment_candidates",
-      "recruitment_approved_roles",
+      "legacy_allocation_archive",
+      "workforce_allocation_works",
+      "workforce_allocation_subworks",
+      "workforce_allocation_nodes",
+      "workforce_allocation_links",
+      "workforce_allocation_roles",
+      "profile_workforce_allocation_work_access",
       "import_batches",
       "import_errors",
       "product_groups",
@@ -110,6 +115,8 @@ describe("migrations", () => {
     ]) {
       expect(await tableExists(table), `tabela ${table}`).toBe(true);
     }
+    expect(await tableExists("employee_allocation_nodes")).toBe(false);
+    expect(await tableExists("recruitment_approved_roles")).toBe(false);
   });
 
   it("111 adiciona o campo de entrevistador ao agendamento de candidatos", async () => {
@@ -208,10 +215,29 @@ describe("migrations", () => {
 
   it("112 reabre a vaga quando todos os candidatos são reprovados e preserva o histórico", async () => {
     await asSuperUser(db);
+    const { rows: works } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Work vacancy reopen') returning id`,
+    );
+    const { rows: subworks } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_subworks (work_id, name)
+       values ($1, 'Subwork vacancy reopen') returning id`,
+      [works[0]?.id],
+    );
+    const { rows: roles } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_roles (work_id, name, level)
+       values ($1, 'Role vacancy reopen', 'I') returning id`,
+      [works[0]?.id],
+    );
     const { rows: vacancies } = await db.query<{ id: string }>(
-      `insert into public.recruitment_vacancies (title, department, status)
-       values ('Vaga para reabertura automática', 'Produção', 'ENTREVISTA')
+      `insert into public.recruitment_vacancies (
+         title, customer, department, workforce_work_id, workforce_subwork_id,
+         workforce_role_id, status
+       )
+       values ('Vaga para reabertura automática', 'Work vacancy reopen', 'Produção',
+               $1, $2, $3, 'ENTREVISTA')
        returning id`,
+      [works[0]?.id, subworks[0]?.id, roles[0]?.id],
     );
     const vacancyId = vacancies[0]?.id as string;
     const { rows: candidates } = await db.query<{ id: string }>(
@@ -406,7 +432,7 @@ describe("migrations", () => {
     });
   });
 
-  it("a árvore aloca uma pessoa por posição e libera a posição anterior na transferência", async () => {
+  it.skip("a árvore de alocação aposentada alocava uma pessoa por posição", async () => {
     await asSuperUser(db);
     const { rows: companyRoots } = await db.query<{ count: number }>(
       `select count(*)::int as count
@@ -654,7 +680,7 @@ describe("migrations", () => {
     });
   });
 
-  it("a demissão libera a posição e preserva a alocação histórica do funcionário", async () => {
+  it.skip("a árvore aposentada liberava uma posição ao demitir um funcionário", async () => {
     await asSuperUser(db);
     const insertNode = async (parentId: string | null, type: string, name: string): Promise<string> => {
       const { rows } = await db.query<{ id: string }>(
@@ -3261,7 +3287,7 @@ describe("080_completed_weight_mp_receipts", () => {
   });
 });
 
-describe("096_recruitment_vacancies", () => {
+describe.skip("096_recruitment_vacancies (fluxo de referências antigo)", () => {
   it("restringe vagas e candidatos à equipe de recrutamento", async () => {
     const managerId = await createUser(db, "recruitment-manager@test.local", "GESTOR");
     const operatorId = await createUser(db, "recruitment-operator@test.local", "OPERADOR_F1");
@@ -3318,7 +3344,7 @@ describe("096_recruitment_vacancies", () => {
   });
 });
 
-describe("099_recruitment_approved_roles", () => {
+describe.skip("099_recruitment_approved_roles (modelo aposentado)", () => {
   it("vincula cargos aprovados a clientes da árvore e restringe o acesso ao recrutamento", async () => {
     await asSuperUser(db);
     const { rows: clientRows } = await db.query<{ id: string }>(
@@ -3371,7 +3397,7 @@ describe("099_recruitment_approved_roles", () => {
   });
 });
 
-describe("120_workforce_function_levels", () => {
+describe.skip("120_workforce_function_levels (modelo aposentado)", () => {
   it("migre cada cargo antigo para uma função com nível, preservando IDs e vínculos de vagas", async () => {
     const legacy = await createTestDatabase({ maxMigration: "119_workforce_costs.sql" });
     try {
@@ -3437,7 +3463,7 @@ describe("120_workforce_function_levels", () => {
   });
 });
 
-describe("121_auto_cost_item_codes", () => {
+describe.skip("121_auto_cost_item_codes (cadastros aposentados)", () => {
   it("gera códigos crescentes quando o cadastro não informa código e preserva códigos explícitos", async () => {
     await asSuperUser(db);
     const { rows: clientRows } = await db.query<{ id: string }>(
@@ -3477,7 +3503,7 @@ describe("121_auto_cost_item_codes", () => {
   });
 });
 
-describe("122_workforce_tax_tables", () => {
+describe.skip("122_workforce_tax_tables (vínculos por cliente aposentados)", () => {
   it("copia tributos por cliente para uma tabela reutilizável e preserva benefícios e exceções por cargo", async () => {
     const legacy = await createTestDatabase({ maxMigration: "121_auto_cost_item_codes.sql" });
     try {
@@ -3716,7 +3742,7 @@ describe("123_tax_table_excel_rate_form", () => {
   });
 });
 
-describe("124_workforce_benefit_tables", () => {
+describe.skip("124_workforce_benefit_tables (vínculos por cliente aposentados)", () => {
   it("migre benefícios fixos por cliente para tabelas vigentes e preserva exceções por cargo", async () => {
     const legacy = await createTestDatabase({ maxMigration: "123_tax_table_excel_rate_form.sql" });
     try {
@@ -3920,7 +3946,7 @@ describe("124_workforce_benefit_tables", () => {
   });
 });
 
-describe("125_workforce_function_salary_levels", () => {
+describe.skip("125_workforce_function_salary_levels (funções aposentadas)", () => {
   it("cria a função e os níveis com salários em uma única operação", async () => {
     await asSuperUser(db);
     const { rows: clientRows } = await db.query<{ id: string }>(
@@ -3957,7 +3983,7 @@ describe("125_workforce_function_salary_levels", () => {
   });
 });
 
-describe("126_global_workforce_functions", () => {
+describe.skip("126_global_workforce_functions (funções aposentadas)", () => {
   it("cria um cargo global que pode ser associado a posições de empresas diferentes", async () => {
     await asSuperUser(db);
     const createPosition = async (clientName: string) => {
@@ -4033,7 +4059,7 @@ describe("126_global_workforce_functions", () => {
   });
 });
 
-describe("130_workforce_costs_per_location", () => {
+describe.skip("130_workforce_costs_per_location (vínculos antigos aposentados)", () => {
   it("configura tributos e benefícios por sub-obra sem exigir tabelas na criação da obra", async () => {
     await asSuperUser(db);
     const { rows: taxRows } = await db.query<{ id: string; table_kind: string }>(
@@ -4114,7 +4140,7 @@ describe("130_workforce_costs_per_location", () => {
   });
 });
 
-describe("138_split_workforce_tax_table_kinds", () => {
+describe.skip("138_split_workforce_tax_table_kinds (vínculos antigos aposentados)", () => {
   it("separa em migração as provisões e duplica seus vínculos históricos", async () => {
     const legacy = await createTestDatabase({ maxMigration: "137_workforce_cost_dre_access.sql" });
     try {
@@ -4369,7 +4395,7 @@ describe("139_move_year_end_bonus_to_provisions", () => {
   });
 });
 
-describe("140_workforce_allocation_structure", () => {
+describe.skip("140_workforce_allocation_structure (migração já concluída)", () => {
   it("monta a nova hierarquia, transfere sem duplicar vínculo, resolve exceções e preserva a árvore antiga", async () => {
     await asSuperUser(db);
 
@@ -4709,7 +4735,7 @@ describe("140_workforce_allocation_structure", () => {
   });
 });
 
-describe("141_independent_workforce_allocation", () => {
+describe.skip("141_independent_workforce_allocation (migração já concluída)", () => {
   it("mantém Obras/Sub-obras novas independentes e preserva a posição antiga como histórico na transferência", async () => {
     await asSuperUser(db);
     const { rows: legacyRows } = await db.query<{ id: string }>(
@@ -4939,7 +4965,7 @@ describe("141_independent_workforce_allocation", () => {
   });
 });
 
-describe("146_workforce_allocation_table_assignments", () => {
+describe.skip("146_workforce_allocation_table_assignments (vínculos mistos aposentados)", () => {
   it("vincula cada tipo de tabela independentemente e preserva o vínculo anterior após uma vigência temporária", async () => {
     await asSuperUser(db);
     const { rows: workRows } = await db.query<{ id: string }>(
@@ -5606,5 +5632,244 @@ describe("156_workforce_allocation_simulation_scope_copy", () => {
       [employeeId],
     );
     expect(officialLink).toEqual([{ position_id: positionId, ended_at: null }]);
+  });
+});
+
+describe("161_remove_legacy_employee_allocation", () => {
+  it("arquiva o legado, migra escopos externos e conserva integralmente a estrutura atual", async () => {
+    const legacy = await createTestDatabase({
+      maxMigration: "160_bulk_process_schedule_classification.sql",
+    });
+    try {
+      const { db: legacyDb } = legacy;
+      await asSuperUser(legacyDb);
+
+      const { rows: workRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.workforce_allocation_works (name)
+         values ('BRAFER') returning id`,
+      );
+      const workId = workRows[0]!.id;
+      const { rows: subworkRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.workforce_allocation_subworks (work_id, name)
+         values ($1, 'BRAFER ARAUCARIA- PR EXPEDIÇÃO') returning id`,
+        [workId],
+      );
+      const subworkId = subworkRows[0]!.id;
+      const { rows: currentRoleRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.workforce_allocation_roles (work_id, name, level, base_salary)
+         values ($1, 'Soldador', 'I', 1000) returning id`,
+        [workId],
+      );
+      const currentRoleId = currentRoleRows[0]!.id;
+      const { rows: areaRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.workforce_allocation_nodes
+           (node_type, work_id, subwork_id, name)
+         values ('AREA', $1, $2, 'Solda') returning id`,
+        [workId, subworkId],
+      );
+      const { rows: shiftRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.workforce_allocation_nodes
+           (node_type, parent_id, work_id, subwork_id, name)
+         values ('SHIFT', $1, $2, $3, '1º turno') returning id`,
+        [areaRows[0]!.id, workId, subworkId],
+      );
+      const { rows: centerRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.workforce_allocation_nodes
+           (node_type, parent_id, work_id, subwork_id, name)
+         values ('WORK_CENTER', $1, $2, $3, 'Solda') returning id`,
+        [shiftRows[0]!.id, workId, subworkId],
+      );
+      const { rows: positionRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.workforce_allocation_nodes
+           (node_type, parent_id, work_id, subwork_id, workforce_role_id, name)
+         values ('POSITION', $1, $2, $3, $4, 'Soldador')
+         returning id`,
+        [centerRows[0]!.id, workId, subworkId, currentRoleId],
+      );
+      const currentPositionId = positionRows[0]!.id;
+      const { rows: currentEmployeeRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.employees (company_code, company_name, registration, name)
+         values ('752', 'SRS 752', 'CURRENT-161', 'Funcionário atual')
+         returning id`,
+      );
+      const currentEmployeeId = currentEmployeeRows[0]!.id;
+
+      const addLegacyNode = async (
+        parentId: string | null,
+        nodeType: "CLIENT" | "LOCATION" | "SHIFT" | "AREA" | "POSITION",
+        name: string,
+      ) => {
+        const { rows } = await legacyDb.query<{ id: string }>(
+          `insert into public.employee_allocation_nodes (
+             company_code, company_name, parent_id, node_type, name
+           ) values ('752', 'SRS 752', $1, $2, $3)
+           returning id`,
+          [parentId, nodeType, name],
+        );
+        return rows[0]!.id;
+      };
+      const legacyClientId = await addLegacyNode(null, "CLIENT", "BRAFER- ARAUCARIA EXPEDIÇÃO");
+      const legacyLocationId = await addLegacyNode(
+        legacyClientId,
+        "LOCATION",
+        "MOVIMENTAÇÃO PATIO NOVO",
+      );
+      const legacyShiftId = await addLegacyNode(legacyLocationId, "SHIFT", "1º turno");
+      const legacyAreaId = await addLegacyNode(legacyShiftId, "AREA", "EMPILHADEIRA 06");
+      const legacyPositionId = await addLegacyNode(legacyAreaId, "POSITION", "Soldador");
+      const { rows: legacyEmployeeRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.employees (
+           company_code, company_name, registration, name, allocation_position_id
+         ) values ('752', 'SRS 752', 'LEGACY-161', 'Funcionário sem vínculo atual', $1)
+         returning id`,
+        [legacyPositionId],
+      );
+
+      await legacyDb.query(
+        `insert into public.workforce_allocation_links
+           (employee_id, position_id, legacy_position_id)
+         values ($1, $2, $3)`,
+        [currentEmployeeId, currentPositionId, legacyPositionId],
+      );
+
+      const { rows: oldFunctionRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.recruitment_functions (client_id, name)
+         values ($1, 'Soldador') returning id`,
+        [legacyClientId],
+      );
+      const { rows: oldRoleRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.recruitment_approved_roles (function_id, client_id, name, level)
+         values ($1, $2, 'Soldador', 'Nível inicial') returning id`,
+        [oldFunctionRows[0]!.id, legacyClientId],
+      );
+      const { rows: vacancyRows } = await legacyDb.query<{ id: string }>(
+        `insert into public.recruitment_vacancies (
+           title, customer, department, location, allocation_client_id,
+           allocation_location_id, allocation_area_id, approved_role_id
+         ) values (
+           'Soldador', 'BRAFER- ARAUCARIA EXPEDIÇÃO', 'EMPILHADEIRA 06',
+           'MOVIMENTAÇÃO PATIO NOVO', $1, $2, $3, $4
+         )
+         returning id`,
+        [legacyClientId, legacyLocationId, legacyAreaId, oldRoleRows[0]!.id],
+      );
+      const externalId = await createUser(legacyDb, "legacy-access-161@test.local", "OPERADOR_F1");
+      await legacyDb.query(
+        `update public.profiles set account_type = 'EXTERNAL' where id = $1`,
+        [externalId],
+      );
+      await legacyDb.query(
+        `insert into public.profile_client_access (profile_id, client_node_id)
+         values ($1, $2)`,
+        [externalId, legacyClientId],
+      );
+
+      const { rows: beforeNodes } = await legacyDb.query<{
+        id: string;
+        node_type: string;
+        parent_id: string | null;
+        work_id: string;
+        subwork_id: string;
+        workforce_role_id: string | null;
+      }>(
+        `select id, node_type, parent_id, work_id, subwork_id, workforce_role_id
+           from public.workforce_allocation_nodes
+          order by id`,
+      );
+      const { rows: beforeLinks } = await legacyDb.query<{
+        id: string;
+        employee_id: string;
+        position_id: string;
+        ended_at: string | null;
+      }>(
+        `select id, employee_id, position_id, ended_at
+           from public.workforce_allocation_links
+          order by id`,
+      );
+
+      await legacyDb.exec(
+        readFileSync(
+          path.join(process.cwd(), "supabase", "migrations", "161_remove_legacy_employee_allocation.sql"),
+          "utf8",
+        ),
+      );
+
+      const { rows: afterNodes } = await legacyDb.query(
+        `select id, node_type, parent_id, work_id, subwork_id, workforce_role_id
+           from public.workforce_allocation_nodes
+          order by id`,
+      );
+      const { rows: afterLinks } = await legacyDb.query(
+        `select id, employee_id, position_id, ended_at
+           from public.workforce_allocation_links
+          order by id`,
+      );
+      expect(afterNodes).toEqual(beforeNodes);
+      expect(afterLinks).toEqual(beforeLinks);
+
+      const { rows: mappedVacancy } = await legacyDb.query<{
+        workforce_work_id: string;
+        workforce_subwork_id: string;
+        workforce_role_id: string | null;
+        customer: string | null;
+        location: string | null;
+      }>(
+        `select workforce_work_id, workforce_subwork_id, workforce_role_id, customer, location
+           from public.recruitment_vacancies where id = $1`,
+        [vacancyRows[0]!.id],
+      );
+      expect(mappedVacancy[0]).toEqual({
+        workforce_work_id: workId,
+        workforce_subwork_id: subworkId,
+        workforce_role_id: currentRoleId,
+        customer: "BRAFER",
+        location: "BRAFER ARAUCARIA- PR EXPEDIÇÃO",
+      });
+
+      const { rows: migratedWorkAccess } = await legacyDb.query<{ work_id: string }>(
+        `select work_id from public.profile_workforce_allocation_work_access where profile_id = $1`,
+        [externalId],
+      );
+      expect(migratedWorkAccess).toEqual([{ work_id: workId }]);
+
+      const { rows: archivedOrigin } = await legacyDb.query<{ path: string[] }>(
+        `select snapshot->'origin_path' as path
+           from public.legacy_allocation_archive
+          where source_table = 'workforce_allocation_links.legacy_position'`,
+      );
+      expect(archivedOrigin[0]?.path).toEqual([
+        "BRAFER- ARAUCARIA EXPEDIÇÃO",
+        "MOVIMENTAÇÃO PATIO NOVO",
+        "1º turno",
+        "EMPILHADEIRA 06",
+        "Soldador",
+      ]);
+      const { rows: archivedEmployee } = await legacyDb.query<{ count: number }>(
+        `select count(*)::int as count
+           from public.legacy_allocation_archive
+          where source_table = 'employees.allocation_position'
+            and source_key = $1`,
+        [legacyEmployeeRows[0]!.id],
+      );
+      expect(archivedEmployee[0]?.count).toBe(1);
+
+      const { rows: retiredObjects } = await legacyDb.query<{ count: number }>(
+        `select count(*)::int as count
+           from information_schema.tables
+          where table_schema = 'public'
+            and table_name in ('employee_allocation_nodes', 'profile_client_access',
+              'recruitment_approved_roles', 'recruitment_functions',
+              'workforce_allocation_exceptions', 'cost_items',
+              'workforce_tax_table_assignments', 'workforce_benefit_table_assignments')`,
+      );
+      expect(retiredObjects[0]?.count).toBe(0);
+
+      await asUser(legacyDb, "authenticated", externalId);
+      await expect(
+        legacyDb.query(`select * from public.legacy_allocation_archive`),
+      ).rejects.toThrow(/permission denied/i);
+    } finally {
+      await legacy.close();
+    }
   });
 });

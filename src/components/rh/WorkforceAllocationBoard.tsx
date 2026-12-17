@@ -3,7 +3,6 @@
 import { startTransition, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle,
   Building2,
   ChevronDown,
   ChevronRight,
@@ -36,7 +35,6 @@ import {
   deleteWorkforceSubworkAction,
   deleteWorkforceWorkAction,
   endWorkforceAllocationAction,
-  registerWorkforceExceptionAction,
   setWorkforceNodeActiveAction,
   setWorkforceSubworkActiveAction,
   setWorkforceWorkActiveAction,
@@ -58,13 +56,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { EmployeeAllocationNodeRow } from "@/lib/types/database";
 import { listAllocationShiftNames } from "@/lib/utils/allocation-shifts";
 import {
   WORKFORCE_ALLOCATION_CHILD_KIND,
   WORKFORCE_ALLOCATION_KIND_LABEL,
   buildWorkforcePositionRoleOptions,
-  type WorkforceAllocationException,
   type WorkforceAllocationNode,
   type WorkforceAllocationNodeType,
   type WorkforceAllocationRoleOption,
@@ -81,8 +77,7 @@ type TreeDialog =
   | { kind: "create-area"; work: WorkforceAllocationWork; subwork: WorkforceAllocationSubwork }
   | { kind: "create"; parent: WorkforceAllocationNode; childType: WorkforceAllocationNodeType }
   | { kind: "edit"; node: WorkforceAllocationNode }
-  | { kind: "assign"; positionId: string | null }
-  | { kind: "exceptions" };
+  | { kind: "assign"; positionId: string | null };
 
 type NodeSummary = { positions: number; occupied: number };
 
@@ -118,13 +113,11 @@ function childTypeOf(node: WorkforceAllocationNode): WorkforceAllocationNodeType
 }
 
 export function WorkforceAllocationBoard({
-  legacyNodes,
   works,
   subworks,
   nodes,
   employees,
   roleOptions,
-  exceptions,
   canCreate,
   canManageWorks,
   canCreateSubworks,
@@ -134,15 +127,12 @@ export function WorkforceAllocationBoard({
   canDelete,
   canAssign,
   simulatedWorkIds,
-  canManageExceptions,
 }: {
-  legacyNodes: EmployeeAllocationNodeRow[];
   works: WorkforceAllocationWork[];
   subworks: WorkforceAllocationSubwork[];
   nodes: WorkforceAllocationNode[];
   employees: WorkforceBoardEmployee[];
   roleOptions: WorkforceAllocationRoleOption[];
-  exceptions: WorkforceAllocationException[];
   canCreate: Record<WorkforceAllocationNodeType, boolean>;
   canManageWorks: boolean;
   canCreateSubworks: boolean;
@@ -152,7 +142,6 @@ export function WorkforceAllocationBoard({
   canDelete: boolean;
   canAssign: boolean;
   simulatedWorkIds: string[];
-  canManageExceptions: boolean;
 }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -175,10 +164,6 @@ export function WorkforceAllocationBoard({
   const [selectedShiftName, setSelectedShiftName] = useState("");
   const [creatingNewShift, setCreatingNewShift] = useState(false);
 
-  const legacyById = useMemo(
-    () => new Map(legacyNodes.map((node) => [node.id, node])),
-    [legacyNodes],
-  );
   const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const workById = useMemo(() => new Map(works.map((work) => [work.id, work])), [works]);
 
@@ -234,24 +219,13 @@ export function WorkforceAllocationBoard({
       ),
     [employees],
   );
-  const openExceptionEmployeeIds = useMemo(
-    () =>
-      new Set(
-        exceptions
-          .filter((exception) => exception.status === "OPEN")
-          .map((exception) => exception.employee_id),
-      ),
-    [exceptions],
-  );
   const employeeOptions = useMemo(
     () =>
       workforceEmployeeComboboxOptions(
         employees,
         nodesById,
-        legacyById,
-        openExceptionEmployeeIds,
       ),
-    [employees, legacyById, nodesById, openExceptionEmployeeIds],
+    [employees, nodesById],
   );
 
   const roleById = useMemo(
@@ -334,20 +308,8 @@ export function WorkforceAllocationBoard({
     return summaries;
   }, [subworksByWork, summaryBySubwork, works]);
 
-  const migratedCount = employees.filter((employee) => employee.workforcePositionId).length;
-  const pendingLegacyCount = employees.filter(
-    (employee) =>
-      !employee.workforcePositionId &&
-      employee.legacyPositionId &&
-      !openExceptionEmployeeIds.has(employee.id),
-  ).length;
-  const openExceptions = exceptions.filter((exception) => exception.status === "OPEN");
-  const unregisteredCount = employees.filter(
-    (employee) =>
-      !employee.workforcePositionId &&
-      !employee.legacyPositionId &&
-      !openExceptionEmployeeIds.has(employee.id),
-  ).length;
+  const allocatedEmployeeCount = employees.filter((employee) => employee.workforcePositionId).length;
+  const unallocatedEmployeeCount = employees.length - allocatedEmployeeCount;
 
   const anyExpanded =
     expanded.size > 0 || expandedWorks.size > 0 || expandedSubworks.size > 0;
@@ -752,16 +714,6 @@ export function WorkforceAllocationBoard({
         return;
       }
     }
-    if (employee.legacyPositionId && !employee.workforcePositionId) {
-      if (
-        !window.confirm(
-          `${employee.name} será migrado da estrutura anterior e a posição antiga será liberada. Continuar?`,
-        )
-      ) {
-        return;
-      }
-    }
-
     setPending(true);
     setFormError("");
     try {
@@ -805,46 +757,6 @@ export function WorkforceAllocationBoard({
     }
   }
 
-  async function submitException(formData: FormData) {
-    if (pending) return;
-    const employeeId = String(formData.get("employeeId") ?? "");
-    if (!employeeId) {
-      setFormError("Selecione um funcionário.");
-      return;
-    }
-    setPending(true);
-    setFormError("");
-    try {
-      const result = await registerWorkforceExceptionAction({
-        employeeId,
-        reason: "SEM_POSICAO_ANTERIOR",
-        notes: String(formData.get("notes") ?? ""),
-      });
-      if (!result.success) {
-        setFormError(result.message);
-        toast.error(result.message);
-        return;
-      }
-      toast.success(result.message);
-      router.refresh();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Não foi possível registrar a exceção.";
-      setFormError(message);
-      toast.error(message);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  const eligibleExceptionEmployees = employees
-    .filter(
-      (employee) =>
-        !employee.legacyPositionId &&
-        !employee.workforcePositionId &&
-        !openExceptionEmployeeIds.has(employee.id),
-    )
-    .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"));
-
   // Opções em cascata (somente itens pré-cadastrados).
   const workOptions = works.filter((work) => work.active);
   const subworkOptions = selectedWorkId
@@ -870,7 +782,7 @@ export function WorkforceAllocationBoard({
         (node) => node.node_type === "POSITION" && node.active,
       )
     : [];
-  // Turnos já cadastrados na nova estrutura, exceto os que a área de destino já possui.
+  // Turnos já cadastrados na Estrutura Atual, exceto os que a área de destino já possui.
   const shiftNameOptions = useMemo(
     () =>
       listAllocationShiftNames(
@@ -1183,14 +1095,11 @@ export function WorkforceAllocationBoard({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3">
         <div>
           <p className="font-medium">
-            Nova estrutura: {migratedCount} migrado(s), {pendingLegacyCount} pendente(s) na estrutura anterior
-            {openExceptions.length > 0 ? `, ${openExceptions.length} exceção(ões) aberta(s)` : ""}
-            {unregisteredCount > 0 ? `, ${unregisteredCount} sem posição anterior` : ""}
+            Estrutura Atual · {allocatedEmployeeCount} funcionário(s) alocado(s) · {unallocatedEmployeeCount} sem posição
           </p>
           <p className="text-sm text-muted-foreground">
-            Obras, sub-obras, cargos e custos desta aba são próprios da nova estrutura; cadastros antigos não
-            aparecem aqui nem são alterados. Use “Copiar” em qualquer nível para atualizar apenas aquele ramo
-            na simulação, preservando o restante do cenário.
+            Obras, sub-obras, cargos e custos são gerenciados na Estrutura Atual. Use “Copiar” para atualizar
+            somente o ramo escolhido na simulação.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -1198,21 +1107,6 @@ export function WorkforceAllocationBoard({
             <Button type="button" size="sm" onClick={() => openAssign(null)} disabled={pending}>
               <Users className="h-3.5 w-3.5" aria-hidden />
               Alocar / transferir
-            </Button>
-          ) : null}
-          {canManageExceptions ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setFormError("");
-                setDialog({ kind: "exceptions" });
-              }}
-              disabled={pending}
-            >
-              <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
-              Exceções ({openExceptions.length})
             </Button>
           ) : null}
           {works.length > 0 ? (
@@ -1238,20 +1132,6 @@ export function WorkforceAllocationBoard({
         </div>
       </div>
 
-      {pendingLegacyCount > 0 || openExceptions.length > 0 || unregisteredCount > 0 ? (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
-          {pendingLegacyCount > 0
-            ? `${pendingLegacyCount} funcionário(s) ainda estão somente na estrutura anterior. Transfira-os para a nova estrutura. `
-            : null}
-          {openExceptions.length > 0
-            ? `${openExceptions.length} funcionário(s) sem posição anterior foram registrados como exceção; resolva alocando-os. `
-            : null}
-          {unregisteredCount > 0
-            ? `${unregisteredCount} funcionário(s) ativo(s) sem posição anterior ainda não foram registrados como exceção.`
-            : null}
-        </div>
-      ) : null}
-
       {canManageWorks ? (
         <div className="flex justify-end">
           <Button
@@ -1268,7 +1148,7 @@ export function WorkforceAllocationBoard({
 
       {works.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          Nenhuma obra cadastrada na nova estrutura. Cadastre uma obra para começar.
+          Nenhuma obra cadastrada na Estrutura Atual. Cadastre uma obra para começar.
         </div>
       ) : (
         <div className="space-y-4">
@@ -1540,7 +1420,7 @@ export function WorkforceAllocationBoard({
               <DialogHeader>
                 <DialogTitle>
                   {dialog.kind === "create-work"
-                    ? "Cadastrar obra na nova estrutura"
+                    ? "Cadastrar obra na Estrutura Atual"
                     : dialog.kind === "create-subwork"
                       ? `Cadastrar sub-obra em ${dialog.work.name}`
                       : dialog.kind === "edit-work"
@@ -1559,7 +1439,7 @@ export function WorkforceAllocationBoard({
                   dialog.kind === "edit-subwork"
                     ? "A alteração vale para os próximos vínculos; vínculos atuais são preservados."
                     : dialog.kind === "create-work"
-                      ? "Esta obra pertence somente à nova estrutura e não será adicionada à árvore antiga."
+                      ? "Esta obra pertence à Estrutura Atual."
                       : "Os níveis superiores são sempre escolhidos por seleção; não há digitação livre de pais."}
                 </DialogDescription>
               </DialogHeader>
@@ -1598,7 +1478,7 @@ export function WorkforceAllocationBoard({
                       <option value={NEW_SHIFT_VALUE}>Cadastrar novo turno…</option>
                     </select>
                     <p className="text-xs text-muted-foreground">
-                      Reaproveite um turno já cadastrado na nova estrutura ou cadastre um novo nome.
+                      Reaproveite um turno já cadastrado na Estrutura Atual ou cadastre um novo nome.
                     </p>
                   </div>
                   {creatingNewShift ? (
@@ -1818,94 +1698,6 @@ export function WorkforceAllocationBoard({
                 </Button>
               </DialogFooter>
             </form>
-          ) : dialog?.kind === "exceptions" ? (
-            <div className="space-y-4">
-              <DialogHeader>
-                <DialogTitle>Exceções de migração</DialogTitle>
-                <DialogDescription>
-                  Funcionários ativos sem posição na estrutura anterior não são considerados migrados por
-                  omissão. Registre a exceção explicitamente.
-                </DialogDescription>
-              </DialogHeader>
-
-              {eligibleExceptionEmployees.length > 0 ? (
-                <form action={submitException} className="space-y-3 rounded-md border p-3">
-                  <p className="text-sm font-medium">Registrar nova exceção</p>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="workforce-exception-employee">Funcionário sem posição anterior</Label>
-                    <select
-                      id="workforce-exception-employee"
-                      name="employeeId"
-                      className={selectClass}
-                      required
-                    >
-                      <option value="">Selecione um funcionário</option>
-                      {eligibleExceptionEmployees.map((employee) => (
-                        <option key={employee.id} value={employee.id}>
-                          {employee.name} — matrícula {employee.registration}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="workforce-exception-notes">Observação</Label>
-                    <Input
-                      id="workforce-exception-notes"
-                      name="notes"
-                      maxLength={500}
-                      placeholder="Motivo/observação (opcional)"
-                    />
-                  </div>
-                  {formError ? (
-                    <p role="alert" className="text-sm text-destructive">
-                      {formError}
-                    </p>
-                  ) : null}
-                  <Button type="submit" size="sm" disabled={pending}>
-                    {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-                    Registrar exceção
-                  </Button>
-                </form>
-              ) : (
-                <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-                  Nenhum funcionário pendente de exceção.
-                </p>
-              )}
-
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Exceções abertas</p>
-                {openExceptions.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Nenhuma exceção aberta.</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {openExceptions.map((exception) => {
-                      const employee = employeeById.get(exception.employee_id);
-                      return (
-                        <li key={exception.id} className="rounded-md border p-2 text-sm">
-                          <p className="font-medium">
-                            {employee?.name ?? exception.employee_id}
-                            {employee ? ` — matrícula ${employee.registration}` : ""}
-                          </p>
-                          <p className="text-muted-foreground">
-                            {exception.notes || "Sem observação"} · registrada em{" "}
-                            {new Date(exception.created_at).toLocaleDateString("pt-BR")}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            Aloque o funcionário na nova estrutura para resolver esta exceção.
-                          </p>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setDialog(null)}>
-                  Fechar
-                </Button>
-              </DialogFooter>
-            </div>
           ) : null}
         </DialogContent>
       </Dialog>
@@ -1949,21 +1741,6 @@ function SelectField({
   );
 }
 
-function legacyPositionPath(
-  positionId: string,
-  legacyById: ReadonlyMap<string, EmployeeAllocationNodeRow>,
-): string {
-  const parts: string[] = [];
-  let current = legacyById.get(positionId);
-  const visited = new Set<string>();
-  while (current && !visited.has(current.id)) {
-    visited.add(current.id);
-    parts.unshift(current.name);
-    current = current.parent_id ? legacyById.get(current.parent_id) : undefined;
-  }
-  return parts.join(" → ");
-}
-
 function positionPath(
   positionId: string,
   nodesById: ReadonlyMap<string, WorkforceAllocationNode>,
@@ -1982,23 +1759,18 @@ function positionPath(
 export function workforceEmployeeComboboxOptions(
   employees: readonly WorkforceBoardEmployee[],
   nodesById: ReadonlyMap<string, WorkforceAllocationNode>,
-  legacyById: ReadonlyMap<string, EmployeeAllocationNodeRow>,
-  openExceptionEmployeeIds: ReadonlySet<string>,
 ): ComboboxOption[] {
   return employees
     .slice()
     .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"))
     .map((employee) => {
       const current = employee.workforcePositionId
-        ? `nova estrutura: ${positionPath(employee.workforcePositionId, nodesById)}`
-        : employee.legacyPositionId
-          ? `estrutura anterior: ${legacyPositionPath(employee.legacyPositionId, legacyById)}`
-          : "sem alocação";
-      const exception = openExceptionEmployeeIds.has(employee.id) ? " · exceção aberta" : "";
+        ? positionPath(employee.workforcePositionId, nodesById)
+        : "sem posição";
 
       return {
         value: employee.id,
-        label: `${employee.name} — matrícula ${employee.registration} (${current}${exception})`,
+        label: `${employee.name} — matrícula ${employee.registration} (${current})`,
       };
     });
 }

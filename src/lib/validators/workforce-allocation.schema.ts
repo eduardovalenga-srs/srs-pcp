@@ -124,14 +124,6 @@ export const endWorkforceAllocationSchema = z.object({
   reason,
 });
 
-export const registerWorkforceExceptionSchema = z.object({
-  employeeId: z.string().uuid("Funcionário inválido"),
-  reason: z
-    .enum(["SEM_POSICAO_ANTERIOR", "POSICAO_ANTERIOR_INVALIDA", "OUTRO"])
-    .default("SEM_POSICAO_ANTERIOR"),
-  notes: z.string().trim().max(500, "Máximo de 500 caracteres").optional(),
-});
-
 export type CreateWorkforceAreaInput = z.input<typeof createWorkforceAreaSchema>;
 export type CreateWorkforceWorkInput = z.input<typeof createWorkforceWorkSchema>;
 export type UpdateWorkforceWorkInput = z.input<typeof updateWorkforceWorkSchema>;
@@ -157,4 +149,3 @@ export type SetWorkforceNodeActiveInput = z.input<typeof setWorkforceNodeActiveS
 export type DeleteWorkforceNodeInput = z.input<typeof deleteWorkforceNodeSchema>;
 export type TransferWorkforceEmployeeInput = z.input<typeof transferWorkforceEmployeeSchema>;
 export type EndWorkforceAllocationInput = z.input<typeof endWorkforceAllocationSchema>;
-export type RegisterWorkforceExceptionInput = z.input<typeof registerWorkforceExceptionSchema>;

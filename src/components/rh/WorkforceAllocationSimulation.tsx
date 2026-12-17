@@ -530,7 +530,7 @@ export function WorkforceAllocationSimulation({
                 {employees.map((option) => (
                   <option key={option.id} value={option.id}>
                     {option.name} ({option.registration})
-                    {option.legacyPositionId || option.workforcePositionId ? " · alocado oficialmente" : ""}
+                    {option.workforcePositionId ? " · alocado oficialmente" : ""}
                   </option>
                 ))}
               </select>

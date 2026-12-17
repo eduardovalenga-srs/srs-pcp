@@ -18,7 +18,7 @@ interface AccessContextPayload {
   accountType?: string;
   permissions?: string[];
   companyCodes?: string[];
-  clientIds?: string[];
+  workforceWorkIds?: string[];
 }
 
 /**
@@ -40,7 +40,7 @@ export async function loadAccessContext(
       permissionAllowedForAccountType(key, fallbackAccountType),
     ),
     companyCodes: [],
-    clientIds: [],
+    workforceWorkIds: [],
   });
 
   let data: unknown;
@@ -92,6 +92,6 @@ export async function loadAccessContext(
     accountType,
     permissions: [...permissions],
     companyCodes: Array.isArray(payload.companyCodes) ? payload.companyCodes : [],
-    clientIds: Array.isArray(payload.clientIds) ? payload.clientIds : [],
+    workforceWorkIds: Array.isArray(payload.workforceWorkIds) ? payload.workforceWorkIds : [],
   };
 }

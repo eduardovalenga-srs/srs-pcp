@@ -1,11 +1,11 @@
 import type {
   EmployeeRemunerationRow,
-  WorkforceBenefitTableAssignmentRow,
+  WorkforceAllocationBenefitAssignmentRow,
   WorkforceBenefitTableRow,
   WorkforceAllocationRoleRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
-  WorkforceTaxTableAssignmentRow,
+  WorkforceAllocationTaxAssignmentRow,
   WorkforceTaxTableItemRow,
   WorkforceTaxTableRow,
   WorkforceEpiRow,
@@ -32,8 +32,8 @@ type DREEmployee = {
   name: string;
   registered_function?: string | null;
   workforce_assignment: {
-    clientId: string;
-    locationId: string;
+    workId: string;
+    subworkId: string;
     roleId?: string | null;
   } | null;
 };
@@ -67,10 +67,10 @@ export type WorkforceCostDreEmployee = {
 };
 
 export type WorkforceCostDreRow = {
-  clientId: string;
-  clientName: string;
-  locationId: string;
-  locationName: string;
+  workId: string;
+  workName: string;
+  subworkId: string;
+  subworkName: string;
   employees: WorkforceCostDreEmployee[];
   employeeCount: number;
   missingSalaryCount: number;
@@ -118,7 +118,7 @@ export type WorkforceCostDreTotals = {
 export type WorkforceCostDreResult = {
   rows: WorkforceCostDreRow[];
   totals: WorkforceCostDreTotals;
-  employeesWithoutActiveLocation: number;
+  employeesWithoutActiveSubwork: number;
   unallocatedEmployees: WorkforceCostDreEmployee[];
   unallocatedTotals: {
     employeeCount: number;
@@ -206,24 +206,24 @@ function activeAssignment<T extends { valid_from: string; valid_to: string | nul
 }
 
 function resolveWorkforceAssignment(
-  assignment: { clientId: string; locationId: string },
+  assignment: { workId: string; subworkId: string },
   worksById: ReadonlyMap<string, WorkforceAllocationWorkRow>,
   subworksById: ReadonlyMap<string, WorkforceAllocationSubworkRow>,
-): { locationId: string; clientId: string } | null {
-  const work = worksById.get(assignment.clientId);
-  const subwork = subworksById.get(assignment.locationId);
+): { subworkId: string; workId: string } | null {
+  const work = worksById.get(assignment.workId);
+  const subwork = subworksById.get(assignment.subworkId);
   if (!work?.active || !subwork?.active || subwork.work_id !== work.id) {
     return null;
   }
-  return { locationId: subwork.id, clientId: work.id };
+  return { subworkId: subwork.id, workId: work.id };
 }
 
-function calculateLocationChargeAndProvisionRates(input: {
-  locationId: string;
+function calculateSubworkChargeAndProvisionRates(input: {
+  subworkId: string;
   referenceDate: string;
   tables: readonly WorkforceTaxTableRow[];
   items: readonly WorkforceTaxTableItemRow[];
-  assignments: readonly WorkforceTaxTableAssignmentRow[];
+  assignments: readonly WorkforceAllocationTaxAssignmentRow[];
 }): {
   chargeTableName: string | null;
   chargeRatePercent: number | null;
@@ -235,7 +235,7 @@ function calculateLocationChargeAndProvisionRates(input: {
     input.tables.filter((table) => table.active).map((table) => table.id),
   );
   const activeAssignments = input.assignments.filter(
-    (row) => row.location_id === input.locationId && activeTableIds.has(row.tax_table_id),
+    (row) => row.subwork_id === input.subworkId && activeTableIds.has(row.tax_table_id),
   );
   const chargeAssignment = activeAssignment(
     activeAssignments.filter(
@@ -271,7 +271,7 @@ function calculateLocationChargeAndProvisionRates(input: {
     assignments: input.assignments,
     referenceDate: input.referenceDate,
   })
-    .filter((item) => item.location_id === input.locationId)
+    .filter((item) => item.subwork_id === input.subworkId)
     .map((item) => ({ ...item, value: toNumber(item.value) }));
 
   const itemTableKindById = new Map(
@@ -325,18 +325,18 @@ function calculateLocationChargeAndProvisionRates(input: {
   };
 }
 
-function calculateLocationBenefits(input: {
-  locationId: string;
+function calculateSubworkBenefits(input: {
+  subworkId: string;
   referenceDate: string;
   tables: readonly WorkforceBenefitTableRow[];
-  assignments: readonly WorkforceBenefitTableAssignmentRow[];
+  assignments: readonly WorkforceAllocationBenefitAssignmentRow[];
 }): { tableName: string | null; perEmployee: number | null } {
   const activeTables = new Map(
     input.tables.filter((table) => table.active).map((table) => [table.id, table]),
   );
   const assignment = activeAssignment(
     input.assignments.filter(
-      (row) => row.location_id === input.locationId && activeTables.has(row.benefit_table_id),
+      (row) => row.subwork_id === input.subworkId && activeTables.has(row.benefit_table_id),
     ),
     input.referenceDate,
   );
@@ -346,7 +346,7 @@ function calculateLocationBenefits(input: {
   return { tableName: table.name, perEmployee: sumBenefitTableValues(table) };
 }
 
-function normalizeLocationName(value: string): string {
+function normalizeWorkforceName(value: string): string {
   return value
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
@@ -415,11 +415,11 @@ function administrativeAllocationByEmployee(input: {
         : null;
       if (!assignment) return true;
 
-      const work = input.worksById.get(assignment.clientId);
-      const subwork = input.subworksById.get(assignment.locationId);
+      const work = input.worksById.get(assignment.workId);
+      const subwork = input.subworksById.get(assignment.subworkId);
       return !(
-        normalizeLocationName(work?.name ?? "") === "srs" &&
-        normalizeLocationName(subwork?.name ?? "") === "srs-adm rateio"
+        normalizeWorkforceName(work?.name ?? "") === "srs" &&
+        normalizeWorkforceName(subwork?.name ?? "") === "srs-adm rateio"
       );
     })
     .sort((left, right) => left.id.localeCompare(right.id));
@@ -446,9 +446,9 @@ export function buildWorkforceCostDre(input: {
   remunerations: readonly Remuneration[];
   taxTables: readonly WorkforceTaxTableRow[];
   taxTableItems: readonly WorkforceTaxTableItemRow[];
-  taxAssignments: readonly WorkforceTaxTableAssignmentRow[];
+  taxAssignments: readonly WorkforceAllocationTaxAssignmentRow[];
   benefitTables: readonly WorkforceBenefitTableRow[];
-  benefitAssignments: readonly WorkforceBenefitTableAssignmentRow[];
+  benefitAssignments: readonly WorkforceAllocationBenefitAssignmentRow[];
   epis?: readonly WorkforceEpiRow[];
   roleEpis?: readonly WorkforceRoleEpiRow[];
   salaryBasis?: WorkforceCostSalaryBasis;
@@ -475,35 +475,35 @@ export function buildWorkforceCostDre(input: {
     subworksById,
     amount: allocationAmount,
   });
-  const locations = input.subworks
+  const subworks = input.subworks
     .filter((subwork) => subwork.active)
-    .flatMap((location) => {
-      const client = worksById.get(location.work_id);
-      return client?.active ? [{ location, client }] : [];
+    .flatMap((subwork) => {
+      const work = worksById.get(subwork.work_id);
+      return work?.active ? [{ subwork, work }] : [];
     });
-  const unallocatedCostLocation = locations.find(
-    ({ location, client }) =>
-      normalizeLocationName(client.name).includes("brafer") &&
-      normalizeLocationName(location.name).includes("expedicao"),
+  const unallocatedCostSubwork = subworks.find(
+    ({ subwork, work }) =>
+      normalizeWorkforceName(work.name).includes("brafer") &&
+      normalizeWorkforceName(subwork.name).includes("expedicao"),
   );
-  const unallocatedTax = unallocatedCostLocation
-    ? calculateLocationChargeAndProvisionRates({
-        locationId: unallocatedCostLocation.location.id,
+  const unallocatedTax = unallocatedCostSubwork
+    ? calculateSubworkChargeAndProvisionRates({
+        subworkId: unallocatedCostSubwork.subwork.id,
         referenceDate: input.referenceDate,
         tables: input.taxTables,
         items: input.taxTableItems,
         assignments: input.taxAssignments,
       })
     : null;
-  const unallocatedBenefitsConfig = unallocatedCostLocation
-    ? calculateLocationBenefits({
-        locationId: unallocatedCostLocation.location.id,
+  const unallocatedBenefitsConfig = unallocatedCostSubwork
+    ? calculateSubworkBenefits({
+        subworkId: unallocatedCostSubwork.subwork.id,
         referenceDate: input.referenceDate,
         tables: input.benefitTables,
         assignments: input.benefitAssignments,
       })
     : null;
-  const activeLocationIds = new Set(locations.map(({ location }) => location.id));
+  const activeSubworkIds = new Set(subworks.map(({ subwork }) => subwork.id));
   const remunerationByEmployee = new Map(
     input.remunerations.map((remuneration) => [remuneration.employee_id, remuneration]),
   );
@@ -583,9 +583,9 @@ export function buildWorkforceCostDre(input: {
       roleLevel: role?.level ?? null,
     };
   }
-  const employeesByLocation = new Map<string, DREEmployee[]>();
+  const employeesBySubwork = new Map<string, DREEmployee[]>();
   const unallocatedEmployees: WorkforceCostDreEmployee[] = [];
-  let employeesWithoutActiveLocation = 0;
+  let employeesWithoutActiveSubwork = 0;
 
   for (const employee of input.employees) {
     const assignment = employee.workforce_assignment
@@ -595,8 +595,8 @@ export function buildWorkforceCostDre(input: {
           subworksById,
         )
       : null;
-    if (!assignment || !activeLocationIds.has(assignment.locationId)) {
-      employeesWithoutActiveLocation += 1;
+    if (!assignment || !activeSubworkIds.has(assignment.subworkId)) {
+      employeesWithoutActiveSubwork += 1;
       const salaryData = resolveSalary(employee);
       const salary = salaryData.salary;
       const charges =
@@ -644,9 +644,9 @@ export function buildWorkforceCostDre(input: {
       });
       continue;
     }
-    const assigned = employeesByLocation.get(assignment.locationId) ?? [];
+    const assigned = employeesBySubwork.get(assignment.subworkId) ?? [];
     assigned.push(employee);
-    employeesByLocation.set(assignment.locationId, assigned);
+    employeesBySubwork.set(assignment.subworkId, assigned);
   }
 
   const unallocatedPayroll = roundMoney(
@@ -680,23 +680,23 @@ export function buildWorkforceCostDre(input: {
     );
   }
 
-  const rows = locations
-    .map(({ location, client }) => {
-      const locationEmployees = employeesByLocation.get(location.id) ?? [];
-      const tax = calculateLocationChargeAndProvisionRates({
-        locationId: location.id,
+  const rows = subworks
+    .map(({ subwork, work }) => {
+      const subworkEmployees = employeesBySubwork.get(subwork.id) ?? [];
+      const tax = calculateSubworkChargeAndProvisionRates({
+        subworkId: subwork.id,
         referenceDate: input.referenceDate,
         tables: input.taxTables,
         items: input.taxTableItems,
         assignments: input.taxAssignments,
       });
-      const benefitsConfig = calculateLocationBenefits({
-        locationId: location.id,
+      const benefitsConfig = calculateSubworkBenefits({
+        subworkId: subwork.id,
         referenceDate: input.referenceDate,
         tables: input.benefitTables,
         assignments: input.benefitAssignments,
       });
-      const employeesWithSalary: WorkforceCostDreEmployee[] = locationEmployees.map((employee) => {
+      const employeesWithSalary: WorkforceCostDreEmployee[] = subworkEmployees.map((employee) => {
         const salaryData = resolveSalary(employee);
         const salary = salaryData.salary;
         const roleId = employee.workforce_assignment?.roleId ?? "";
@@ -758,14 +758,14 @@ export function buildWorkforceCostDre(input: {
           ? null
           : roundMoney(benefitsConfig.perEmployee * employeesWithSalary.length);
       const epi = roundMoney(
-        locationEmployees.reduce(
+        subworkEmployees.reduce(
           (sum, employee) =>
             sum +
             (epiCosts.costsByRole.get(employee.workforce_assignment?.roleId ?? "") ?? 0),
           0,
         ),
       );
-      const epiIncomplete = locationEmployees.some((employee) =>
+      const epiIncomplete = subworkEmployees.some((employee) =>
         Boolean(epiCosts.unpricedByRole.get(employee.workforce_assignment?.roleId ?? "")),
       );
       const total = roundMoney(
@@ -803,10 +803,10 @@ export function buildWorkforceCostDre(input: {
       }
 
       return {
-        clientId: client.id,
-        clientName: client.name,
-        locationId: location.id,
-        locationName: location.name,
+        workId: work.id,
+        workName: work.name,
+        subworkId: subwork.id,
+        subworkName: subwork.name,
         employees: employeesWithSalary,
         employeeCount: employeesWithSalary.length,
         missingSalaryCount,
@@ -837,8 +837,8 @@ export function buildWorkforceCostDre(input: {
       } satisfies WorkforceCostDreRow;
     })
     .sort((left, right) =>
-      `${left.clientName} ${left.locationName}`.localeCompare(
-        `${right.clientName} ${right.locationName}`,
+      `${left.workName} ${left.subworkName}`.localeCompare(
+        `${right.workName} ${right.subworkName}`,
         "pt-BR",
       ),
     );
@@ -909,7 +909,7 @@ export function buildWorkforceCostDre(input: {
   return {
     rows,
     totals,
-    employeesWithoutActiveLocation,
+    employeesWithoutActiveSubwork,
     unallocatedEmployees,
     unallocatedTotals,
     referenceDate: input.referenceDate,
@@ -922,7 +922,7 @@ export function filterWorkforceCostDreRows(
 ): WorkforceCostDreRow[] {
   return rows.filter(
     (row) =>
-      (!filters.workId || row.clientId === filters.workId) &&
-      (!filters.subworkId || row.locationId === filters.subworkId),
+      (!filters.workId || row.workId === filters.workId) &&
+      (!filters.subworkId || row.subworkId === filters.subworkId),
   );
 }

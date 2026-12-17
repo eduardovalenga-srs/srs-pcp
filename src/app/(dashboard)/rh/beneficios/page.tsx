@@ -6,7 +6,7 @@ import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { hasPermission } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
-import { getWorkforceCostManagementData } from "@/lib/repositories/workforce-cost.repository";
+import { getIndependentWorkforceCostManagementData } from "@/lib/repositories/workforce-cost.repository";
 import {
   getWorkforceAllocationCostAssignments,
   getWorkforceAllocationSubworks,
@@ -38,7 +38,7 @@ export default async function WorkforceBenefitsPage() {
   try {
     const client = await createClient();
     const [costData, works, subworks, assignments] = await Promise.all([
-      getWorkforceCostManagementData(client),
+      getIndependentWorkforceCostManagementData(client),
       getWorkforceAllocationWorks(client),
       getWorkforceAllocationSubworks(client),
       getWorkforceAllocationCostAssignments(client),

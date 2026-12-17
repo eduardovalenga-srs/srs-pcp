@@ -99,14 +99,14 @@ function fixture() {
         name: "Ana",
         registered_function: "Soldador",
         workforce_assignment: {
-          clientId: "client",
-          locationId: "location",
+          workId: "client",
+          subworkId: "location",
         },
       },
       {
         id: "employee-2",
         name: "Bruno",
-        workforce_assignment: { clientId: "client", locationId: "location" },
+        workforce_assignment: { workId: "client", subworkId: "location" },
       },
     ],
     remunerations: [
@@ -162,8 +162,8 @@ function fixture() {
     taxAssignments: [
       {
         id: "tax-assignment",
-        client_id: "client",
-        location_id: "location",
+        work_id: "client",
+        subwork_id: "location",
         tax_table_id: "tax-table",
         valid_from: "2026-01-01",
         valid_to: null,
@@ -172,8 +172,8 @@ function fixture() {
       },
       {
         id: "provision-assignment",
-        client_id: "client",
-        location_id: "location",
+        work_id: "client",
+        subwork_id: "location",
         tax_table_id: "provision-table",
         valid_from: "2026-01-01",
         valid_to: null,
@@ -185,8 +185,8 @@ function fixture() {
     benefitAssignments: [
       {
         id: "benefit-assignment",
-        client_id: "client",
-        location_id: "location",
+        work_id: "client",
+        subwork_id: "location",
         benefit_table_id: "benefit-table",
         valid_from: "2026-01-01",
         valid_to: null,
@@ -218,10 +218,10 @@ describe("Projeção DRE", () => {
     const row = fixture().rows[0]!;
     const otherWorkRow = {
       ...row,
-      clientId: "other-work",
-      clientName: "Obra B",
-      locationId: "other-subwork",
-      locationName: "Sub-obra 2",
+      workId: "other-work",
+      workName: "Obra B",
+      subworkId: "other-subwork",
+      subworkName: "Sub-obra 2",
     };
 
     expect(filterWorkforceCostDreRows([row, otherWorkRow], { workId: "client" })).toEqual([row]);
@@ -303,12 +303,12 @@ describe("Projeção DRE", () => {
         {
           id: "worker-admin",
           name: "Funcionário administrativo",
-          workforce_assignment: { clientId: "srs", locationId: "srs-admin" },
+          workforce_assignment: { workId: "srs", subworkId: "srs-admin" },
         },
         {
           id: "worker-allocated",
           name: "Funcionário alocado",
-          workforce_assignment: { clientId: "other", locationId: "other-subwork" },
+          workforce_assignment: { workId: "other", subworkId: "other-subwork" },
         },
         { id: "worker-unallocated", name: "Funcionário sem alocação", workforce_assignment: null },
       ],
@@ -332,9 +332,9 @@ describe("Projeção DRE", () => {
     expect(adminEmployee?.administrativeAllocation).toBe(0);
     expect(allocatedEmployee?.administrativeAllocation).toBe(50);
     expect(unallocatedEmployee?.administrativeAllocation).toBe(50);
-    expect(result.rows.find((row) => row.locationId === "srs-admin")?.administrativeAllocation).toBe(0);
+    expect(result.rows.find((row) => row.subworkId === "srs-admin")?.administrativeAllocation).toBe(0);
     expect(
-      result.rows.find((row) => row.locationId === "other-subwork")?.administrativeAllocation,
+      result.rows.find((row) => row.subworkId === "other-subwork")?.administrativeAllocation,
     ).toBe(50);
     expect(result.unallocatedTotals.administrativeAllocation).toBe(50);
     expect(
@@ -379,7 +379,7 @@ describe("Projeção DRE", () => {
         {
           id: "worker",
           name: "Funcionário",
-          workforce_assignment: { clientId: "work-a", locationId: "subwork-b" },
+          workforce_assignment: { workId: "work-a", subworkId: "subwork-b" },
         },
       ],
       remunerations: [],
@@ -391,7 +391,7 @@ describe("Projeção DRE", () => {
       referenceDate: REFERENCE_DATE,
     });
 
-    expect(result.rows.map((row) => row.locationId)).toEqual(["subwork-a"]);
+    expect(result.rows.map((row) => row.subworkId)).toEqual(["subwork-a"]);
     expect(result.unallocatedEmployees.map((employee) => employee.id)).toEqual(["worker"]);
   });
 
@@ -426,8 +426,8 @@ describe("Projeção DRE", () => {
     const result = fixture();
     const row = result.rows[0];
     expect(row).toMatchObject({
-      clientName: "Obra A",
-      locationName: "Sub-obra 1",
+      workName: "Obra A",
+      subworkName: "Sub-obra 1",
       employeeCount: 2,
       payroll: 2520,
       chargeRatePercent: 28,
@@ -501,15 +501,15 @@ describe("Projeção DRE", () => {
           name: "Alocado",
           registered_function: "Soldador",
           workforce_assignment: {
-            clientId: "client",
-            locationId: "location",
+            workId: "client",
+            subworkId: "location",
             roleId: "role-1",
           },
         },
         {
           id: "without-role",
           name: "Sem cargo",
-          workforce_assignment: { clientId: "client", locationId: "location" },
+          workforce_assignment: { workId: "client", subworkId: "location" },
         },
       ],
       remunerations: [
@@ -596,8 +596,8 @@ describe("Projeção DRE", () => {
           id: "employee-1",
           name: "Funcionário",
           workforce_assignment: {
-            clientId: "client",
-            locationId: "location",
+            workId: "client",
+            subworkId: "location",
             roleId: "role-assigned",
           },
         },
@@ -656,8 +656,8 @@ describe("Projeção DRE", () => {
           id: "employee-1",
           name: "Funcionário",
           workforce_assignment: {
-            clientId: "client",
-            locationId: "location",
+            workId: "client",
+            subworkId: "location",
             roleId: "role-assigned",
           },
         },
@@ -731,8 +731,8 @@ describe("Projeção DRE", () => {
           name: "Remuneração zerada",
           registered_function: "Soldador",
           workforce_assignment: {
-            clientId: "client",
-            locationId: "location",
+            workId: "client",
+            subworkId: "location",
             roleId: "role-assigned",
           },
         },
@@ -775,7 +775,7 @@ describe("Projeção DRE", () => {
           {
             id: "without-salary",
             name: "Sem salário",
-            workforce_assignment: { clientId: "client", locationId: "location" },
+            workforce_assignment: { workId: "client", subworkId: "location" },
           },
           { id: "unallocated", name: "Sem alocação", workforce_assignment: null },
         ],
@@ -813,7 +813,7 @@ describe("Projeção DRE", () => {
     expect(result.totals.chargesIncomplete).toBe(true);
     expect(result.totals.provisionsIncomplete).toBe(true);
     expect(result.totals.benefitsIncomplete).toBe(true);
-    expect(result.employeesWithoutActiveLocation).toBe(1);
+    expect(result.employeesWithoutActiveSubwork).toBe(1);
     expect(result.unallocatedEmployees).toEqual([
       {
         id: "unallocated",
@@ -907,8 +907,8 @@ describe("Projeção DRE", () => {
       taxAssignments: [
         {
           id: "charge-assignment",
-          client_id: "brafer",
-          location_id: "expedition",
+          work_id: "brafer",
+          subwork_id: "expedition",
           tax_table_id: "charge-table",
           valid_from: "2026-01-01",
           valid_to: null,
@@ -917,8 +917,8 @@ describe("Projeção DRE", () => {
         },
         {
           id: "provision-assignment",
-          client_id: "brafer",
-          location_id: "expedition",
+          work_id: "brafer",
+          subwork_id: "expedition",
           tax_table_id: "provision-table",
           valid_from: "2026-01-01",
           valid_to: null,
@@ -930,8 +930,8 @@ describe("Projeção DRE", () => {
       benefitAssignments: [
         {
           id: "benefit-assignment",
-          client_id: "brafer",
-          location_id: "expedition",
+          work_id: "brafer",
+          subwork_id: "expedition",
           benefit_table_id: "benefit-table",
           valid_from: "2026-01-01",
           valid_to: null,
@@ -1004,7 +1004,7 @@ describe("Projeção DRE", () => {
         {
           id: "worker",
           name: "Funcionário",
-          workforce_assignment: { clientId: "client", locationId: "location", roleId: "role" },
+          workforce_assignment: { workId: "client", subworkId: "location", roleId: "role" },
         },
       ],
       remunerations: [],

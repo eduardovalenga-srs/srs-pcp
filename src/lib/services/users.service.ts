@@ -137,7 +137,6 @@ export async function listManagedUsers(client: SupabaseServer): Promise<ManagedU
       accountType: "INTERNAL",
       accessProfileId: profile.accessProfileId,
       permissions: [],
-      clientIds: [],
       workforceWorkIds: [],
       companyCodes: [],
     },

@@ -413,7 +413,7 @@ export function WorkforceEpisManager({
 
         {roles.length === 0 ? (
           <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-            Cadastre cargos na nova estrutura antes de configurar os EPIs.
+            Cadastre cargos na Estrutura Atual antes de configurar os EPIs.
           </p>
         ) : (
           <>

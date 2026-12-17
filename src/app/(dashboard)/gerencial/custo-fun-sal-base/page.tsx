@@ -129,10 +129,10 @@ export default async function EmployeeCostPage({
   const allocatedEmployees: EmployeeCostRow[] = result.rows.flatMap((row) =>
     row.employees.map((employee) => ({
       ...employee,
-      workId: row.clientId,
-      workName: row.clientName,
-      subworkId: row.locationId,
-      subworkName: row.locationName,
+      workId: row.workId,
+      workName: row.workName,
+      subworkId: row.subworkId,
+      subworkName: row.subworkName,
       chargeTableName: row.chargeTableName,
       provisionTableName: row.provisionTableName,
       benefitTableName: row.benefitTableName,

@@ -9,11 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  deleteCostItemAction,
   deleteWorkforceAllocationCostItemAction,
-  saveCostItemAction,
   saveWorkforceAllocationCostItemAction,
-  setCostItemActiveAction,
   setWorkforceAllocationCostItemActiveAction,
 } from "@/lib/actions/workforce-cost.actions";
 import type { CostItemRow, CostItemCategoryValue, CostItemGroupValue } from "@/lib/types/database";
@@ -27,7 +24,7 @@ import {
 
 type Draft = {
   id: string | null;
-  locationId: string;
+  subworkId: string;
   roleId: string;
   code: string;
   name: string;
@@ -40,10 +37,10 @@ type Draft = {
   validTo: string;
 };
 
-function emptyDraft(locationId: string): Draft {
+function emptyDraft(subworkId: string): Draft {
   return {
     id: null,
-    locationId,
+    subworkId,
     roleId: "",
     code: "",
     name: "",
@@ -60,7 +57,7 @@ function emptyDraft(locationId: string): Draft {
 function draftFromItem(item: CostItemRow): Draft {
   return {
     id: item.id,
-    locationId: item.location_id ?? "",
+    subworkId: item.subwork_id ?? "",
     roleId: item.role_id ?? "",
     code: item.code,
     name: item.name,
@@ -80,73 +77,67 @@ export function WorkforceCostItemsManager({
   category,
   data,
   canManage,
-  independent = false,
 }: {
   category: CostItemCategoryValue;
   data: WorkforceCostManagementData;
   canManage: boolean;
-  independent?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const initialClient =
-    data.clients.find((client) => client.active) ?? data.clients[0];
-  const [clientId, setClientId] = useState(initialClient?.id ?? "");
-  const [locationId, setLocationId] = useState(
-    initialClient?.locations.find((location) => location.active)?.id ??
-      initialClient?.locations[0]?.id ??
+  const initialWork = data.works.find((work) => work.active) ?? data.works[0];
+  const [workId, setWorkId] = useState(initialWork?.id ?? "");
+  const [subworkId, setSubworkId] = useState(
+    data.subworks.find((subwork) => subwork.work_id === initialWork?.id && subwork.active)?.id ??
+      data.subworks.find((subwork) => subwork.work_id === initialWork?.id)?.id ??
       "",
   );
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft(locationId));
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(subworkId));
   const [error, setError] = useState("");
 
-  const selectedClient = useMemo(
-    () => data.clients.find((client) => client.id === clientId),
-    [data.clients, clientId],
+  const selectedSubwork = data.subworks.find(
+    (subwork) => subwork.id === subworkId && subwork.work_id === workId,
   );
-  const selectedLocation = selectedClient?.locations.find(
-    (location) => location.id === locationId,
-  );
-  const clientRoles = useMemo(
-    () => data.roles.filter((role) => role.client_id === null || role.client_id === clientId),
-    [data.roles, clientId],
+  const workRoles = useMemo(
+    () =>
+      data.roles.filter(
+        (role) => role.work_id === workId && (role.subwork_id === null || role.subwork_id === subworkId),
+      ),
+    [data.roles, workId, subworkId],
   );
   const items = useMemo(
     () =>
       data.items
         .filter(
           (item) =>
-            item.location_id === locationId && item.category === category,
+            item.subwork_id === subworkId && item.category === category,
         )
         .sort((left, right) => left.code.localeCompare(right.code, "pt-BR")),
-    [data.items, locationId, category],
+    [data.items, subworkId, category],
   );
   const roleNames = useMemo(
     () => new Map(data.roles.map((role) => [role.id, `${role.name} — ${role.level}`])),
     [data.roles],
   );
 
-  function changeClient(nextClientId: string) {
-    setClientId(nextClientId);
-    const nextLocationId =
-      data.clients
-        .find((client) => client.id === nextClientId)
-        ?.locations.find((location) => location.active)?.id ??
-      data.clients.find((client) => client.id === nextClientId)?.locations[0]?.id ??
+  function changeWork(nextWorkId: string) {
+    setWorkId(nextWorkId);
+    const nextSubworkId =
+      data.subworks.find((subwork) => subwork.work_id === nextWorkId && subwork.active)?.id ??
+      data.subworks.find((subwork) => subwork.work_id === nextWorkId)?.id ??
       "";
-    setLocationId(nextLocationId);
-    setDraft(emptyDraft(nextLocationId));
+    setSubworkId(nextSubworkId);
+    setDraft(emptyDraft(nextSubworkId));
     setError("");
   }
 
-  function changeLocation(nextLocationId: string) {
-    setLocationId(nextLocationId);
-    setDraft(emptyDraft(nextLocationId));
+  function changeSubwork(nextSubworkId: string) {
+    setSubworkId(nextSubworkId);
+    setDraft(emptyDraft(nextSubworkId));
     setError("");
   }
 
-  function resetDraft(nextLocationId = locationId) {
-    setDraft(emptyDraft(nextLocationId));
+  function resetDraft(nextSubworkId = subworkId) {
+    setDraft(emptyDraft(nextSubworkId));
     setError("");
   }
 
@@ -157,7 +148,7 @@ export function WorkforceCostItemsManager({
     startTransition(async () => {
       const input = {
         id: draft.id,
-        locationId: draft.locationId,
+        subworkId: draft.subworkId,
         roleId: draft.roleId || null,
         category,
         code: draft.id ? draft.code : "",
@@ -172,9 +163,7 @@ export function WorkforceCostItemsManager({
         validFrom: draft.validFrom,
         validTo: draft.validTo || null,
       };
-      const result = independent
-        ? await saveWorkforceAllocationCostItemAction(input)
-        : await saveCostItemAction(input);
+      const result = await saveWorkforceAllocationCostItemAction(input);
       if (!result.success) {
         setError(result.message);
         toast.error(result.message);
@@ -189,9 +178,7 @@ export function WorkforceCostItemsManager({
   function toggleActive(item: CostItemRow) {
     setError("");
     startTransition(async () => {
-      const result = independent
-        ? await setWorkforceAllocationCostItemActiveAction({ id: item.id, active: !item.active })
-        : await setCostItemActiveAction({ id: item.id, active: !item.active });
+      const result = await setWorkforceAllocationCostItemActiveAction({ id: item.id, active: !item.active });
       if (!result.success) {
         setError(result.message);
         toast.error(result.message);
@@ -206,9 +193,7 @@ export function WorkforceCostItemsManager({
     if (pending || !window.confirm(`Excluir “${item.name}”?`)) return;
     setError("");
     startTransition(async () => {
-      const result = independent
-        ? await deleteWorkforceAllocationCostItemAction({ id: item.id })
-        : await deleteCostItemAction({ id: item.id });
+      const result = await deleteWorkforceAllocationCostItemAction({ id: item.id });
       if (!result.success) {
         setError(result.message);
         toast.error(result.message);
@@ -236,14 +221,14 @@ export function WorkforceCostItemsManager({
             <Label htmlFor="costClient">Obra</Label>
             <select
               id="costClient"
-              value={clientId}
-              onChange={(event) => changeClient(event.target.value)}
+              value={workId}
+              onChange={(event) => changeWork(event.target.value)}
               className={selectClass}
               disabled={pending}
             >
               <option value="">Selecione a obra</option>
-              {data.clients.map((client) => (
-                <option key={client.id} value={client.id}>{client.name}</option>
+              {data.works.map((work) => (
+                <option key={work.id} value={work.id}>{work.name}</option>
               ))}
             </select>
           </div>
@@ -251,15 +236,15 @@ export function WorkforceCostItemsManager({
             <Label htmlFor="costLocation">Sub-obra</Label>
             <select
               id="costLocation"
-              value={locationId}
-              onChange={(event) => changeLocation(event.target.value)}
+              value={subworkId}
+              onChange={(event) => changeSubwork(event.target.value)}
               className={selectClass}
-              disabled={pending || !clientId}
+              disabled={pending || !workId}
             >
               <option value="">Selecione a sub-obra</option>
-              {(selectedClient?.locations ?? []).map((location) => (
-                <option key={location.id} value={location.id}>
-                  {location.name}{location.active ? "" : " (inativa)"}
+              {data.subworks.filter((subwork) => subwork.work_id === workId).map((subwork) => (
+                <option key={subwork.id} value={subwork.id}>
+                  {subwork.name}{subwork.active ? "" : " (inativa)"}
                 </option>
               ))}
             </select>
@@ -271,10 +256,10 @@ export function WorkforceCostItemsManager({
               value={draft.roleId}
               onChange={(event) => setDraft((current) => ({ ...current, roleId: event.target.value }))}
               className={selectClass}
-              disabled={pending || !locationId}
+              disabled={pending || !subworkId}
             >
               <option value="">Todos os cargos da sub-obra</option>
-              {clientRoles.map((role) => (
+              {workRoles.map((role) => (
                 <option key={role.id} value={role.id}>{role.name} — {role.level}</option>
               ))}
             </select>
@@ -408,7 +393,7 @@ export function WorkforceCostItemsManager({
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={pending || !locationId}>
+              <Button type="submit" disabled={pending || !subworkId}>
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
                 {draft.id ? "Salvar alterações" : "Cadastrar componente"}
               </Button>
@@ -469,8 +454,8 @@ export function WorkforceCostItemsManager({
                       variant="outline"
                       onClick={() => {
                         setDraft(draftFromItem(item));
-                        setClientId(item.client_id);
-                        setLocationId(item.location_id ?? "");
+                        setWorkId(item.work_id);
+                        setSubworkId(item.subwork_id ?? "");
                         setError("");
                       }}
                       disabled={pending}
@@ -504,7 +489,7 @@ export function WorkforceCostItemsManager({
             ))}
           </ul>
         )}
-        {locationId && selectedLocation && !selectedLocation.active ? (
+        {subworkId && selectedSubwork && !selectedSubwork.active ? (
           <p className="text-sm text-muted-foreground">Esta sub-obra está inativa.</p>
         ) : null}
       </section>

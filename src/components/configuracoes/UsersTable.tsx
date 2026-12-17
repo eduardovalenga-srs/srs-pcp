@@ -13,10 +13,7 @@ import {
 } from "@/lib/actions/users.actions";
 import { permissionsForAccessEditor, type AccessConfig } from "@/lib/auth/access";
 import { ROLES, ROLE_LABELS, type Role } from "@/lib/constants/orders";
-import type {
-  ClientRootOption,
-  WorkforceWorkOption,
-} from "@/lib/repositories/access.repository";
+import type { WorkforceWorkOption } from "@/lib/repositories/access.repository";
 import type { ManagedUser } from "@/lib/services/users.service";
 import { formatDateTime } from "@/lib/utils/dates";
 import { AccessEditor } from "@/components/configuracoes/AccessEditor";
@@ -44,7 +41,6 @@ interface UsersTableProps {
   users: ManagedUser[];
   currentUser: { id: string; email: string };
   canManageUsers: boolean;
-  clientRoots: ClientRootOption[];
   workforceWorks: WorkforceWorkOption[];
 }
 
@@ -55,7 +51,6 @@ export function UsersTable({
   users,
   currentUser,
   canManageUsers,
-  clientRoots,
   workforceWorks,
 }: UsersTableProps) {
   const router = useRouter();
@@ -74,7 +69,6 @@ export function UsersTable({
       accountType: user.access.accountType,
       accessProfileId: user.access.accessProfileId,
       permissions: permissionsForAccessEditor(user.access.permissions, user.access.accountType),
-      clientIds: user.access.clientIds,
       workforceWorkIds: user.access.workforceWorkIds,
       companyCodes: user.access.companyCodes,
     });
@@ -93,7 +87,6 @@ export function UsersTable({
       const result = await updateUserAccessAction(accessTarget.id, {
         accountType: accessValue.accountType,
         permissions: accessValue.permissions,
-        clientIds: accessValue.clientIds,
         workforceWorkIds: accessValue.workforceWorkIds,
         companyCodes: accessValue.companyCodes,
       });
@@ -190,7 +183,7 @@ export function UsersTable({
           </p>
         </div>
         {canManageUsers ? (
-          <CreateUserDialog clientRoots={clientRoots} workforceWorks={workforceWorks} />
+            <CreateUserDialog workforceWorks={workforceWorks} />
         ) : null}
       </div>
       <div className="overflow-auto lg:max-h-[calc(100dvh-15rem)]">
@@ -436,7 +429,6 @@ export function UsersTable({
             <AccessEditor
               value={accessValue}
               onChange={setAccessValue}
-              clientRoots={clientRoots}
               workforceWorks={workforceWorks}
               isAdmin={accessTarget?.role === "ADMIN"}
               disabled={accessBusy}

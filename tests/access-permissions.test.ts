@@ -318,7 +318,7 @@ describe("per-screen access", () => {
         normalizeAccessConfig({
           accountType: "EXTERNAL",
           permissions: [permission],
-          clientIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+          workforceWorkIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
         }),
       ).toMatchObject({ ok: false });
     }
@@ -376,7 +376,7 @@ describe("per-screen access", () => {
         "rh.allocations.create_location",
         "rh.recruitment.view",
       ],
-      clientIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+      workforceWorkIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
       companyCodes: [],
     });
     expect(normalized.ok).toBe(true);
@@ -385,21 +385,21 @@ describe("per-screen access", () => {
       normalizeAccessConfig({
         accountType: "EXTERNAL",
         permissions: ["rh.employees.edit"],
-        clientIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+        workforceWorkIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
       }),
     ).toMatchObject({ ok: false });
     expect(
       normalizeAccessConfig({
         accountType: "EXTERNAL",
         permissions: ["rh.recruitment.manage"],
-        clientIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+        workforceWorkIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
       }),
     ).toMatchObject({ ok: false });
     expect(
       normalizeAccessConfig({
         accountType: "EXTERNAL",
         permissions: ["rh.employees.view"],
-        clientIds: [],
+        workforceWorkIds: [],
       }),
     ).toMatchObject({ ok: false });
 
@@ -407,14 +407,14 @@ describe("per-screen access", () => {
       normalizeAccessConfig({
         accountType: "EXTERNAL",
         permissions: ["rh.allocations.create_work_center"],
-        clientIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+        workforceWorkIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
       }),
     ).toMatchObject({ ok: true });
     expect(
       normalizeAccessConfig({
         accountType: "EXTERNAL",
         permissions: ["rh.allocations.manage_exceptions"],
-        clientIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
+        workforceWorkIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
       }),
     ).toMatchObject({ ok: false });
 
@@ -422,7 +422,6 @@ describe("per-screen access", () => {
       normalizeAccessConfig({
         accountType: "EXTERNAL",
         permissions: ["rh.allocations.view"],
-        clientIds: [],
         workforceWorkIds: ["a1b2c3d4-e5f6-4789-8123-123456789abc"],
       }),
     ).toMatchObject({

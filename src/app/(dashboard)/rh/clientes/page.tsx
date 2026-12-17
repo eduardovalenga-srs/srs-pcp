@@ -1,21 +1,18 @@
 import { redirect } from "next/navigation";
 
 import { Header } from "@/components/layout/Header";
-import { WorkforceClientsManager } from "@/components/rh/WorkforceClientsManager";
 import { WorkforceAllocationCostsManager } from "@/components/rh/WorkforceAllocationCostsManager";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { hasPermission } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
-import { getWorkforceCostManagementData } from "@/lib/repositories/workforce-cost.repository";
+import { getIndependentWorkforceCostManagementData } from "@/lib/repositories/workforce-cost.repository";
 import { createClient } from "@/lib/supabase/server";
 import {
   getWorkforceAllocationCostAssignments,
   getWorkforceAllocationSubworks,
   getWorkforceAllocationWorks,
 } from "@/lib/repositories/workforce-allocation.repository";
-import type { WorkforceCostManagementData } from "@/lib/types/workforce-cost";
 import type {
   WorkforceAllocationBenefitAssignmentRow,
   WorkforceAllocationSubworkRow,
@@ -37,7 +34,7 @@ export default async function WorkforceClientsPage() {
     );
   }
 
-  let data: WorkforceCostManagementData | null = null;
+  let data: Awaited<ReturnType<typeof getIndependentWorkforceCostManagementData>> | null = null;
   let newWorks: WorkforceAllocationWorkRow[] = [];
   let newSubworks: WorkforceAllocationSubworkRow[] = [];
   let newTaxAssignments: WorkforceAllocationTaxAssignmentRow[] = [];
@@ -46,7 +43,7 @@ export default async function WorkforceClientsPage() {
   try {
     const client = await createClient();
     const [costData, works, subworks, assignments] = await Promise.all([
-      getWorkforceCostManagementData(client),
+      getIndependentWorkforceCostManagementData(client),
       getWorkforceAllocationWorks(client),
       getWorkforceAllocationSubworks(client),
       getWorkforceAllocationCostAssignments(client),
@@ -76,63 +73,33 @@ export default async function WorkforceClientsPage() {
     <>
       <Header
         title="Obras"
-        description="Vincule custos às sub-obras da nova estrutura. A estrutura anterior permanece disponível separadamente."
+        description="Vincule custos às sub-obras da Estrutura Atual."
       />
-      <Tabs defaultValue="nova" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="nova">Nova estrutura</TabsTrigger>
-          <TabsTrigger value="anterior">Estrutura anterior</TabsTrigger>
-        </TabsList>
-        <TabsContent value="nova">
-          <WorkforceAllocationCostsManager
-            works={newWorks}
-            subworks={newSubworks}
-            taxTables={data.taxTables}
-            benefitTables={data.benefitTables}
-            taxAssignments={newTaxAssignments}
-            benefitAssignments={newBenefitAssignments}
-            canManage={
-              hasPermission(user.access, "rh.beneficios.manage") &&
-              hasPermission(user.access, "rh.beneficios.view") &&
-              (
-                (
-                  hasPermission(user.access, "rh.encargos.manage") &&
-                  hasPermission(user.access, "rh.encargos.view") &&
-                  hasPermission(user.access, "rh.provisoes.manage") &&
-                  hasPermission(user.access, "rh.provisoes.view")
-                ) ||
-                (
-                  hasPermission(user.access, "rh.tributos.manage") &&
-                  hasPermission(user.access, "rh.tributos.view")
-                ) ||
-                hasPermission(user.access, "rh.costs.manage")
-              )
-            }
-          />
-        </TabsContent>
-        <TabsContent value="anterior">
-          <WorkforceClientsManager
-            data={data}
-            canManage={hasPermission(user.access, "rh.obras.manage")}
-            canManageCosts={
+      <WorkforceAllocationCostsManager
+        works={newWorks}
+        subworks={newSubworks}
+        taxTables={data.taxTables}
+        benefitTables={data.benefitTables}
+        taxAssignments={newTaxAssignments}
+        benefitAssignments={newBenefitAssignments}
+        canManage={
+          hasPermission(user.access, "rh.beneficios.manage") &&
+          hasPermission(user.access, "rh.beneficios.view") &&
+          (
+            (
               hasPermission(user.access, "rh.encargos.manage") &&
-              hasPermission(user.access, "rh.provisoes.manage") &&
-              hasPermission(user.access, "rh.beneficios.manage")
-            }
-            canViewCosts={
               hasPermission(user.access, "rh.encargos.view") &&
-              hasPermission(user.access, "rh.provisoes.view") &&
-              hasPermission(user.access, "rh.beneficios.view")
-            }
-            canCreate={
-              hasPermission(user.access, "rh.obras.manage") &&
-              hasPermission(user.access, "rh.encargos.manage") &&
               hasPermission(user.access, "rh.provisoes.manage") &&
-              hasPermission(user.access, "rh.beneficios.manage")
-            }
-          />
-        </TabsContent>
-      </Tabs>
+              hasPermission(user.access, "rh.provisoes.view")
+            ) ||
+            (
+              hasPermission(user.access, "rh.tributos.manage") &&
+              hasPermission(user.access, "rh.tributos.view")
+            ) ||
+            hasPermission(user.access, "rh.costs.manage")
+          )
+        }
+      />
     </>
   );
 }

@@ -22,7 +22,6 @@ vi.mock("@/lib/actions/workforce-allocation.actions", () => ({
   deleteWorkforceSubworkAction: vi.fn(),
   deleteWorkforceWorkAction: vi.fn(),
   endWorkforceAllocationAction: vi.fn(),
-  registerWorkforceExceptionAction: vi.fn(),
   setWorkforceNodeActiveAction: vi.fn(),
   setWorkforceSubworkActiveAction: vi.fn(),
   setWorkforceWorkActiveAction: vi.fn(),
@@ -42,7 +41,6 @@ import {
   workforceEmployeeComboboxOptions,
 } from "@/components/rh/WorkforceAllocationBoard";
 import { listAllocationShiftNames } from "@/lib/utils/allocation-shifts";
-import type { EmployeeAllocationNodeRow } from "@/lib/types/database";
 import type {
   WorkforceAllocationNode,
   WorkforceAllocationSubwork,
@@ -76,12 +74,9 @@ const area: WorkforceAllocationNode = {
   parent_id: null,
   work_id: work.id,
   subwork_id: subwork.id,
-  client_id: null,
-  location_id: null,
   name: "Área Gama",
   leader: null,
   supervisor: null,
-  role_id: null,
   workforce_role_id: null,
   active: true,
   sort_order: 0,
@@ -94,13 +89,11 @@ const area: WorkforceAllocationNode = {
 function renderBoard(overrides: Partial<Parameters<typeof WorkforceAllocationBoard>[0]> = {}) {
   return renderToStaticMarkup(
     createElement(WorkforceAllocationBoard, {
-      legacyNodes: [],
       works: [work],
       subworks: [subwork],
       nodes: [area],
       employees: [],
       roleOptions: [],
-      exceptions: [],
       canCreate: { AREA: false, SHIFT: false, WORK_CENTER: false, POSITION: false },
       canManageWorks: false,
       canCreateSubworks: false,
@@ -109,14 +102,13 @@ function renderBoard(overrides: Partial<Parameters<typeof WorkforceAllocationBoa
       canDeactivate: false,
       canDelete: false,
       canAssign: false,
-      canManageExceptions: false,
       ...overrides,
       simulatedWorkIds: overrides.simulatedWorkIds ?? [],
     }),
   );
 }
 
-describe("WorkforceAllocationBoard — nova estrutura recolhida", () => {
+describe("WorkforceAllocationBoard — Estrutura Atual recolhida", () => {
   it("mostra somente as obras na abertura da aba", () => {
     const html = renderBoard();
 
@@ -167,7 +159,6 @@ describe("WorkforceAllocationBoard — nova estrutura recolhida", () => {
           id: "employee-1",
           name: "João da Silva",
           registration: "001",
-          legacyPositionId: null,
           workforcePositionId: "position-1",
           workforceStartedAt: timestamp,
         },
@@ -187,7 +178,7 @@ describe("WorkforceAllocationBoard — nova estrutura recolhida", () => {
   });
 });
 
-describe("exclusão de obra na nova estrutura", () => {
+describe("exclusão de obra na Estrutura Atual", () => {
   it("mostra o botão de excluir quando o usuário gerencia obras", () => {
     const html = renderBoard({ canManageWorks: true });
 
@@ -211,7 +202,7 @@ describe("turnos disponíveis ao adicionar um turno", () => {
     ...overrides,
   });
 
-  it("lista nomes únicos e ordenados de todas as áreas da nova estrutura", () => {
+  it("lista nomes únicos e ordenados de todas as áreas da Estrutura Atual", () => {
     const nodes = [
       shift({ id: "shift-2", parent_id: "area-2", name: "2º turno" }),
       shift({ id: "shift-1", parent_id: "area-1", name: "1º turno" }),
@@ -240,7 +231,6 @@ describe("busca de funcionário para alocação", () => {
         id: "employee-1",
         name: "João da Silva",
         registration: "002",
-        legacyPositionId: null,
         workforcePositionId: null,
         workforceStartedAt: null,
       },
@@ -248,7 +238,6 @@ describe("busca de funcionário para alocação", () => {
         id: "employee-2",
         name: "Ana Souza",
         registration: "001",
-        legacyPositionId: null,
         workforcePositionId: null,
         workforceStartedAt: null,
       },
@@ -256,8 +245,6 @@ describe("busca de funcionário para alocação", () => {
     const options = workforceEmployeeComboboxOptions(
       employees,
       new Map<string, WorkforceAllocationNode>(),
-      new Map<string, EmployeeAllocationNodeRow>(),
-      new Set(),
     );
 
     expect(options.map((option) => option.value)).toEqual(["employee-2", "employee-1"]);
@@ -267,7 +254,7 @@ describe("busca de funcionário para alocação", () => {
     expect(filterComboboxOptions(options, "002").map((option) => option.value)).toEqual([
       "employee-1",
     ]);
-    expect(filterComboboxOptions(options, "sem alocação").map((option) => option.value)).toEqual([
+    expect(filterComboboxOptions(options, "sem posição").map((option) => option.value)).toEqual([
       "employee-2",
       "employee-1",
     ]);

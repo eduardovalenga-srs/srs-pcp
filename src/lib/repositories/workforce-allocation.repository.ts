@@ -1,7 +1,5 @@
 import type { SupabaseServer } from "@/lib/supabase/types";
 import type {
-  WorkforceAllocationExceptionReason,
-  WorkforceAllocationExceptionRow,
   WorkforceAllocationRoleRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
@@ -21,11 +19,35 @@ import {
 import { assertOk } from "@/lib/utils/supabase-result";
 
 const NODE_COLUMNS =
-  "id, node_type, parent_id, work_id, subwork_id, workforce_role_id, client_id, location_id, name, leader, supervisor, role_id, active, sort_order, created_at, updated_at, created_by, updated_by";
+  "id, node_type, parent_id, work_id, subwork_id, workforce_role_id, name, leader, supervisor, active, sort_order, created_at, updated_at, created_by, updated_by";
 const LINK_COLUMNS =
-  "id, employee_id, position_id, legacy_position_id, started_at, ended_at, end_reason, created_at, updated_at, created_by, updated_by";
-const EXCEPTION_COLUMNS =
-  "id, employee_id, status, reason, notes, resolved_position_id, resolved_at, resolved_by, created_at, updated_at, created_by, updated_by";
+  "id, employee_id, position_id, started_at, ended_at, end_reason, created_at, updated_at, created_by, updated_by";
+const WORKFORCE_ROLE_PAGE_SIZE = 1000;
+
+async function collectAllWorkforceRolePages<T>(
+  fetchPage: (
+    from: number,
+    to: number,
+  ) => Promise<{ data: T[] | null; error: { message: string } | null }>,
+  context: string,
+): Promise<T[]> {
+  const rows: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await fetchPage(from, from + WORKFORCE_ROLE_PAGE_SIZE - 1);
+    assertOk(error, context);
+    const page = data ?? [];
+    rows.push(...page);
+
+    // Continua até uma página vazia para respeitar limites PostgREST menores
+    // do que o tamanho solicitado.
+    if (page.length === 0) break;
+    from += page.length;
+  }
+
+  return rows;
+}
 
 export async function getWorkforceAllocationNodes(
   client: SupabaseServer,
@@ -39,7 +61,7 @@ export async function getWorkforceAllocationNodes(
     .not("work_id", "is", null)
     .order("id", { ascending: true });
 
-  assertOk(error, "Não foi possível carregar a nova estrutura de alocação");
+  assertOk(error, "Não foi possível carregar a Estrutura Atual de alocação");
   return (data ?? []) as unknown as WorkforceAllocationNodeRow[];
 }
 
@@ -51,7 +73,7 @@ export async function getWorkforceAllocationWorks(
     .select("id, name, active, sort_order, created_at, updated_at, created_by, updated_by")
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true });
-  assertOk(error, "Não foi possível carregar as obras da nova estrutura");
+  assertOk(error, "Não foi possível carregar as obras da Estrutura Atual");
   return (data ?? []) as WorkforceAllocationWorkRow[];
 }
 
@@ -63,7 +85,7 @@ export async function getWorkforceAllocationSubworks(
     .select("id, work_id, name, active, sort_order, created_at, updated_at, created_by, updated_by")
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true });
-  assertOk(error, "Não foi possível carregar as sub-obras da nova estrutura");
+  assertOk(error, "Não foi possível carregar as sub-obras da Estrutura Atual");
   return (data ?? []) as WorkforceAllocationSubworkRow[];
 }
 
@@ -76,8 +98,8 @@ export async function createWorkforceAllocationWork(
     .insert({ name: input.name, created_by: input.userId, updated_by: input.userId })
     .select("id")
     .single();
-  if (error?.code === "23505") throw new Error("Já existe uma obra com esse nome na nova estrutura.");
-  assertOk(error, "Não foi possível cadastrar a obra na nova estrutura");
+  if (error?.code === "23505") throw new Error("Já existe uma obra com esse nome na Estrutura Atual.");
+  assertOk(error, "Não foi possível cadastrar a obra na Estrutura Atual");
   if (!data) throw new Error("A obra não foi retornada após o cadastro.");
   return data.id;
 }
@@ -92,8 +114,8 @@ export async function updateWorkforceAllocationWork(
     .eq("id", input.id)
     .select("id")
     .single();
-  if (error?.code === "23505") throw new Error("Já existe uma obra com esse nome na nova estrutura.");
-  assertOk(error, "Não foi possível atualizar a obra da nova estrutura");
+  if (error?.code === "23505") throw new Error("Já existe uma obra com esse nome na Estrutura Atual.");
+  assertOk(error, "Não foi possível atualizar a obra da Estrutura Atual");
 }
 
 export async function deleteWorkforceAllocationWork(
@@ -110,7 +132,7 @@ export async function deleteWorkforceAllocationWork(
     );
   }
   if (error?.code === "P0001") throw new Error(error.message);
-  assertOk(error, "Não foi possível excluir a obra da nova estrutura");
+  assertOk(error, "Não foi possível excluir a obra da Estrutura Atual");
 }
 
 export async function createWorkforceAllocationSubwork(
@@ -123,7 +145,7 @@ export async function createWorkforceAllocationSubwork(
     .select("id")
     .single();
   if (error?.code === "23505") throw new Error("Já existe uma sub-obra com esse nome nesta obra.");
-  assertOk(error, "Não foi possível cadastrar a sub-obra na nova estrutura");
+  assertOk(error, "Não foi possível cadastrar a sub-obra na Estrutura Atual");
   if (!data) throw new Error("A sub-obra não foi retornada após o cadastro.");
   return data.id;
 }
@@ -139,7 +161,7 @@ export async function updateWorkforceAllocationSubwork(
     .select("id")
     .single();
   if (error?.code === "23505") throw new Error("Já existe uma sub-obra com esse nome nesta obra.");
-  assertOk(error, "Não foi possível atualizar a sub-obra da nova estrutura");
+  assertOk(error, "Não foi possível atualizar a sub-obra da Estrutura Atual");
 }
 
 export async function deleteWorkforceAllocationSubwork(
@@ -156,19 +178,28 @@ export async function deleteWorkforceAllocationSubwork(
     );
   }
   if (error?.code === "P0001") throw new Error(error.message);
-  assertOk(error, "Não foi possível excluir a sub-obra da nova estrutura");
+  assertOk(error, "Não foi possível excluir a sub-obra da Estrutura Atual");
 }
 
 export async function getWorkforceAllocationRoles(
   client: SupabaseServer,
 ): Promise<WorkforceAllocationRoleRow[]> {
-  const { data, error } = await client
-    .from("workforce_allocation_roles")
-    .select("id, work_id, subwork_id, name, level, description, base_salary, active, created_at, updated_at, created_by, updated_by")
-    .order("name", { ascending: true })
-    .order("level", { ascending: true });
-  assertOk(error, "Não foi possível carregar os cargos da nova estrutura");
-  return (data ?? []) as WorkforceAllocationRoleRow[];
+  return collectAllWorkforceRolePages(
+    async (from, to) => {
+      const { data, error } = await client
+        .from("workforce_allocation_roles")
+        .select("id, work_id, subwork_id, name, level, description, base_salary, active, created_at, updated_at, created_by, updated_by")
+        .order("name", { ascending: true })
+        .order("level", { ascending: true })
+        // Desempates estáveis evitam omissões ou repetições entre páginas.
+        .order("work_id", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to);
+
+      return { data: data as unknown as WorkforceAllocationRoleRow[] | null, error };
+    },
+    "Não foi possível carregar os cargos da Estrutura Atual",
+  );
 }
 
 export async function createWorkforceAllocationRoles(
@@ -218,7 +249,7 @@ export async function createWorkforceAllocationRoles(
   if (error?.code === "23505") {
     throw new Error("Esse cargo já possui um ou mais níveis cadastrados nesta obra.");
   }
-  assertOk(error, "Não foi possível cadastrar o cargo da nova estrutura");
+  assertOk(error, "Não foi possível cadastrar o cargo da Estrutura Atual");
   const ids = (data ?? []).map((row) => row.id);
   if (ids.length !== input.levels.length) {
     throw new Error("O cargo não foi retornado completo após o cadastro.");
@@ -244,7 +275,7 @@ export async function updateWorkforceAllocationRole(
     .select("id")
     .single();
   if (error?.code === "23505") throw new Error("Esse cargo e nível já existem para a obra.");
-  assertOk(error, "Não foi possível atualizar o cargo da nova estrutura");
+  assertOk(error, "Não foi possível atualizar o cargo da Estrutura Atual");
 }
 
 export async function setWorkforceAllocationRoleActive(
@@ -284,10 +315,10 @@ export async function updateWorkforceAllocationRoleGroup(
   }
   if (error?.code === "23503") {
     throw new Error(
-      "Não é possível remover níveis do cargo: há posições da nova estrutura vinculadas a eles.",
+      "Não é possível remover níveis do cargo: há posições da Estrutura Atual vinculadas a eles.",
     );
   }
-  assertOk(error, "Não foi possível atualizar o cargo da nova estrutura");
+  assertOk(error, "Não foi possível atualizar o cargo da Estrutura Atual");
 }
 
 export async function deleteWorkforceAllocationRoleGroup(
@@ -299,10 +330,10 @@ export async function deleteWorkforceAllocationRoleGroup(
   });
   if (error?.code === "23503") {
     throw new Error(
-      "Não é possível excluir o cargo: há posições da nova estrutura vinculadas aos níveis.",
+      "Não é possível excluir o cargo: há posições da Estrutura Atual vinculadas aos níveis.",
     );
   }
-  assertOk(error, "Não foi possível excluir o cargo da nova estrutura");
+  assertOk(error, "Não foi possível excluir o cargo da Estrutura Atual");
 }
 
 export async function getWorkforceAllocationCostAssignments(
@@ -346,7 +377,7 @@ export async function saveWorkforceAllocationTableAssignments(
     p_valid_from: input.validFrom,
     p_valid_to: input.validTo,
   });
-  assertOk(error, "Não foi possível vincular a tabela às sub-obras da nova estrutura");
+  assertOk(error, "Não foi possível vincular a tabela às sub-obras da Estrutura Atual");
 }
 
 export async function saveWorkforceAllocationSubworkCostTables(
@@ -366,7 +397,7 @@ export async function saveWorkforceAllocationSubworkCostTables(
     p_benefit_table_id: input.benefitTableId,
     p_valid_from: input.validFrom,
   });
-  assertOk(error, "Não foi possível vincular os custos à sub-obra da nova estrutura");
+  assertOk(error, "Não foi possível vincular os custos à sub-obra da Estrutura Atual");
 }
 
 export async function getWorkforceAllocationCostItems(
@@ -377,7 +408,7 @@ export async function getWorkforceAllocationCostItems(
     .select("id, work_id, subwork_id, role_id, category, code, name, description, value_type, value, base_groups, calc_group, valid_from, valid_to, active, created_at, updated_at, created_by, updated_by")
     .order("category", { ascending: true })
     .order("name", { ascending: true });
-  assertOk(error, "Não foi possível carregar os custos da nova estrutura");
+  assertOk(error, "Não foi possível carregar os custos da Estrutura Atual");
   return (data ?? []) as WorkforceAllocationCostItemRow[];
 }
 
@@ -387,7 +418,7 @@ export async function getWorkforceAllocationCostSettings(
   const { data, error } = await client
     .from("workforce_allocation_cost_settings")
     .select("work_id, hours_per_month, created_at, updated_at, updated_by");
-  assertOk(error, "Não foi possível carregar as horas de custo das novas obras");
+  assertOk(error, "Não foi possível carregar os parâmetros de custo da Estrutura Atual");
   return (data ?? []) as WorkforceAllocationCostSettingsRow[];
 }
 
@@ -403,7 +434,7 @@ export async function saveWorkforceAllocationCostSettings(
     },
     { onConflict: "work_id" },
   );
-  assertOk(error, "Não foi possível salvar as horas mensais da nova estrutura");
+  assertOk(error, "Não foi possível salvar as horas mensais da Estrutura Atual");
 }
 
 export async function getWorkforceAllocationNodeById(
@@ -416,7 +447,7 @@ export async function getWorkforceAllocationNodeById(
     .eq("id", id)
     .maybeSingle();
 
-  assertOk(error, "Não foi possível carregar o item da nova estrutura");
+  assertOk(error, "Não foi possível carregar o item da Estrutura Atual");
   return data as unknown as WorkforceAllocationNodeRow | null;
 }
 
@@ -433,30 +464,25 @@ export async function getActiveWorkforceAllocationLinks(
   return (data ?? []) as unknown as WorkforceAllocationLinkRow[];
 }
 
-export async function getWorkforceAllocationExceptions(
-  client: SupabaseServer,
-): Promise<WorkforceAllocationExceptionRow[]> {
-  const { data, error } = await client
-    .from("workforce_allocation_exceptions")
-    .select(EXCEPTION_COLUMNS)
-    .order("status", { ascending: true })
-    .order("created_at", { ascending: false });
-
-  assertOk(error, "Não foi possível carregar as exceções de migração");
-  return (data ?? []) as unknown as WorkforceAllocationExceptionRow[];
-}
-
 export async function getWorkforceAllocationRoleOptions(
   client: SupabaseServer,
 ): Promise<WorkforceAllocationRoleOptionRow[]> {
-  const { data, error } = await client
-    .from("workforce_allocation_role_options")
-    .select("id, work_id, subwork_id, name, level, active")
-    .order("name", { ascending: true })
-    .order("level", { ascending: true });
+  return collectAllWorkforceRolePages(
+    async (from, to) => {
+      const { data, error } = await client
+        .from("workforce_allocation_role_options")
+        .select("id, work_id, subwork_id, name, level, active")
+        .order("name", { ascending: true })
+        .order("level", { ascending: true })
+        // A view pode conter milhares de níveis em várias obras.
+        .order("work_id", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to);
 
-  assertOk(error, "Não foi possível carregar os cargos das obras");
-  return (data ?? []) as unknown as WorkforceAllocationRoleOptionRow[];
+      return { data: data as unknown as WorkforceAllocationRoleOptionRow[] | null, error };
+    },
+    "Não foi possível carregar os cargos das obras",
+  );
 }
 
 type CreateWorkforceAllocationNodeInput = {
@@ -497,8 +523,8 @@ export async function createWorkforceAllocationNode(
   if (error?.code === "23505") {
     throw new Error("Já existe um item com esse nome neste nível da estrutura.");
   }
-  assertOk(error, "Não foi possível criar o item da nova estrutura");
-  if (!data) throw new Error("O item da nova estrutura não foi retornado após o cadastro.");
+  assertOk(error, "Não foi possível criar o item da Estrutura Atual");
+  if (!data) throw new Error("O item da Estrutura Atual não foi retornado após o cadastro.");
   return data.id;
 }
 
@@ -524,7 +550,7 @@ export async function updateWorkforceAllocationNode(
     })
     .eq("id", id);
 
-  assertOk(error, "Não foi possível atualizar o item da nova estrutura");
+  assertOk(error, "Não foi possível atualizar o item da Estrutura Atual");
 }
 
 export async function setWorkforceAllocationNodeActive(
@@ -564,7 +590,7 @@ export async function transferEmployeeWorkforceAllocation(
     p_reason: reason ?? null,
   });
 
-  assertOk(error, "Não foi possível alocar o funcionário na nova estrutura");
+  assertOk(error, "Não foi possível alocar o funcionário na Estrutura Atual");
   if (!data) throw new Error("O vínculo de alocação não foi retornado.");
   return data;
 }
@@ -582,28 +608,8 @@ export async function endEmployeeWorkforceAllocation(
   assertOk(error, "Não foi possível encerrar a alocação do funcionário");
 }
 
-export async function registerWorkforceAllocationException(
-  client: SupabaseServer,
-  input: {
-    employeeId: string;
-    reason?: WorkforceAllocationExceptionReason;
-    notes?: string | null;
-    userId: string;
-  },
-): Promise<void> {
-  const { error } = await client.from("workforce_allocation_exceptions").insert({
-    employee_id: input.employeeId,
-    reason: input.reason ?? "SEM_POSICAO_ANTERIOR",
-    notes: input.notes || null,
-    created_by: input.userId,
-    updated_by: input.userId,
-  });
-
-  assertOk(error, "Não foi possível registrar a exceção de migração");
-}
-
 /**
- * Vínculos ativos enriquecidos com o caminho completo da nova estrutura.
+ * Vínculos ativos enriquecidos com o caminho completo da Estrutura Atual.
  * Usado pelo quadro de alocação e pela DRE.
  */
 export async function getActiveWorkforceAllocationAssignments(
@@ -632,10 +638,10 @@ export async function getActiveWorkforceAllocationAssignments(
     result.push({
       employeeId: link.employee_id,
       positionId: position.id,
-      clientId: position.work_id ?? "",
-      locationId: position.subwork_id ?? "",
-      clientName: workById.get(position.work_id ?? "")?.name ?? "Obra não encontrada",
-      locationName: subworkById.get(position.subwork_id ?? "")?.name ?? "Sub-obra não encontrada",
+      workId: position.work_id,
+      subworkId: position.subwork_id,
+      workName: workById.get(position.work_id)?.name ?? "Obra não encontrada",
+      subworkName: subworkById.get(position.subwork_id)?.name ?? "Sub-obra não encontrada",
       areaId: area?.id ?? null,
       areaName: area?.name ?? "Sem área",
       shiftName: shift?.name ?? null,

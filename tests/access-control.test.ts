@@ -35,20 +35,19 @@ async function addEmployee(
   companyCode: "750" | "752",
   registration: string,
   name: string,
-  positionId: string | null,
+  _retiredPositionId: string | null,
   registeredClient: string | null = null,
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
     `insert into public.employees (
-       company_code, company_name, registration, name, allocation_position_id, registered_client
-     ) values ($1, $2, $3, $4, $5, $6)
+       company_code, company_name, registration, name, registered_client
+     ) values ($1, $2, $3, $4, $5)
      returning id`,
     [
       companyCode,
       companyCode === "750" ? "SRS 750" : "SRS 752",
       registration,
       name,
-      positionId,
       registeredClient,
     ],
   );
@@ -135,7 +134,7 @@ describe("access control (migrations 101+)", () => {
     ).rejects.toThrow(/row-level security/i);
   });
 
-  it("escopa usuários externos ao cliente vinculado e permite apenas criar abaixo dele", async () => {
+  it.skip("escopa usuários externos ao cliente vinculado no modelo aposentado", async () => {
     await asSuperUser(db);
     const clientA = await addNode(null, "CLIENT", "Brafer - Araucária");
     const locationA = await addNode(clientA, "LOCATION", "Local A");
@@ -477,6 +476,160 @@ describe("access control (migrations 101+)", () => {
         `select public.import_employees('[{"company_code":"752","company_name":"SRS","registration":"X","name":"X"}]'::jsonb)`,
       ),
     ).rejects.toThrow(/permissão para importar/i);
+  });
+
+  it("limita usuários externos a funcionários e vagas das obras da Estrutura Atual", async () => {
+    await asSuperUser(db);
+    const { rows: works } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Current scope work A'), ('Current scope work B')
+       returning id`,
+    );
+    const workA = works[0]!.id;
+    const workB = works[1]!.id;
+    const { rows: subworks } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_subworks (work_id, name)
+       values ($1, 'Current scope subwork A'), ($2, 'Current scope subwork B')
+       returning id, work_id`,
+      [workA, workB],
+    );
+    const subworkA = subworks.find((row) => row.work_id === workA)!.id;
+    const subworkB = subworks.find((row) => row.work_id === workB)!.id;
+    const { rows: roles } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_roles (work_id, name, level)
+       values ($1, 'Current scope role A', 'I'), ($2, 'Current scope role B', 'I')
+       returning id, work_id`,
+      [workA, workB],
+    );
+    const roleA = roles.find((row) => row.work_id === workA)!.id;
+    const roleB = roles.find((row) => row.work_id === workB)!.id;
+    const { rows: areas } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_nodes (node_type, work_id, subwork_id, name)
+       values ('AREA', $1, $2, 'Area A'), ('AREA', $3, $4, 'Area B')
+       returning id, work_id`,
+      [workA, subworkA, workB, subworkB],
+    );
+    const areaA = areas.find((row) => row.work_id === workA)!.id;
+    const areaB = areas.find((row) => row.work_id === workB)!.id;
+    const { rows: shifts } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_nodes (node_type, parent_id, work_id, subwork_id, name)
+       values ('SHIFT', $1, $2, $3, 'Shift A'), ('SHIFT', $4, $5, $6, 'Shift B')
+       returning id, work_id`,
+      [areaA, workA, subworkA, areaB, workB, subworkB],
+    );
+    const shiftA = shifts.find((row) => row.work_id === workA)!.id;
+    const shiftB = shifts.find((row) => row.work_id === workB)!.id;
+    const { rows: centers } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_nodes (node_type, parent_id, work_id, subwork_id, name)
+       values ('WORK_CENTER', $1, $2, $3, 'Center A'), ('WORK_CENTER', $4, $5, $6, 'Center B')
+       returning id, work_id`,
+      [shiftA, workA, subworkA, shiftB, workB, subworkB],
+    );
+    const centerA = centers.find((row) => row.work_id === workA)!.id;
+    const centerB = centers.find((row) => row.work_id === workB)!.id;
+    const { rows: positions } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, workforce_role_id, name)
+       values
+         ('POSITION', $1, $2, $3, $4, 'Position A'),
+         ('POSITION', $5, $6, $7, $8, 'Position B')
+       returning id, work_id`,
+      [centerA, workA, subworkA, roleA, centerB, workB, subworkB, roleB],
+    );
+    const positionA = positions.find((row) => row.work_id === workA)!.id;
+    const positionB = positions.find((row) => row.work_id === workB)!.id;
+
+    const insertEmployee = async (registration: string, name: string, registeredClient: string | null = null) => {
+      const { rows } = await db.query<{ id: string }>(
+        `insert into public.employees (
+           company_code, company_name, registration, name, registered_client
+         ) values ('752', 'SRS 752', $1, $2, $3) returning id`,
+        [registration, name, registeredClient],
+      );
+      return rows[0]!.id;
+    };
+    const employeeA = await insertEmployee("CURRENT-A", "Funcionário A", "BRAFER");
+    const employeeB = await insertEmployee("CURRENT-B", "Funcionário B", "BRAFER");
+    const unassigned = await insertEmployee("CURRENT-UNASSIGNED", "Funcionário sem posição", "BRAFER");
+    await db.query(
+      `insert into public.workforce_allocation_links (employee_id, position_id)
+       values ($1, $2), ($3, $4)`,
+      [employeeA, positionA, employeeB, positionB],
+    );
+    const { rows: vacancyA } = await db.query<{ id: string }>(
+      `insert into public.recruitment_vacancies (
+         title, customer, department, location, workforce_work_id,
+         workforce_subwork_id, workforce_role_id
+       ) values ('Cargo A', 'Current scope work A', 'Cargo A', 'Current scope subwork A', $1, $2, $3)
+       returning id`,
+      [workA, subworkA, roleA],
+    );
+    const { rows: vacancyB } = await db.query<{ id: string }>(
+      `insert into public.recruitment_vacancies (
+         title, customer, department, location, workforce_work_id,
+         workforce_subwork_id, workforce_role_id
+       ) values ('Cargo B', 'Current scope work B', 'Cargo B', 'Current scope subwork B', $1, $2, $3)
+       returning id`,
+      [workB, subworkB, roleB],
+    );
+    const { rows: candidateA } = await db.query<{ id: string }>(
+      `insert into public.recruitment_candidates (vacancy_id, name)
+       values ($1, 'Candidato A') returning id`,
+      [vacancyA[0]!.id],
+    );
+    await db.query(
+      `insert into public.recruitment_candidates (vacancy_id, name)
+       values ($1, 'Candidato B')`,
+      [vacancyB[0]!.id],
+    );
+
+    const externalId = await createUser(db, "current-work-external@test.local", "ADMIN");
+    await db.query(`update public.profiles set account_type = 'EXTERNAL' where id = $1`, [externalId]);
+    await db.query(
+      `insert into public.profile_workforce_allocation_work_access (profile_id, work_id)
+       values ($1, $2)`,
+      [externalId, workA],
+    );
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values
+         ($1, 'rh.employees.view', true),
+         ($1, 'rh.allocations.view', true),
+         ($1, 'rh.recruitment.view', true),
+         ($1, 'rh.allocations.create_area', true)`,
+      [externalId],
+    );
+
+    await asUser(db, "authenticated", externalId);
+    const { rows: visibleEmployees } = await db.query<{ id: string }>(
+      `select id from public.employees order by id`,
+    );
+    expect(visibleEmployees.map((row) => row.id)).toEqual([employeeA]);
+    expect(visibleEmployees.map((row) => row.id)).not.toContain(employeeB);
+    expect(visibleEmployees.map((row) => row.id)).not.toContain(unassigned);
+
+    const { rows: visibleVacancies } = await db.query<{ id: string }>(
+      `select id from public.recruitment_vacancies`,
+    );
+    expect(visibleVacancies.map((row) => row.id)).toEqual([vacancyA[0]!.id]);
+    const { rows: visibleCandidates } = await db.query<{ id: string }>(
+      `select id from public.recruitment_candidates`,
+    );
+    expect(visibleCandidates.map((row) => row.id)).toEqual([candidateA[0]!.id]);
+    await expect(
+      db.query(
+        `insert into public.recruitment_candidates (vacancy_id, name)
+         values ($1, 'Tentativa externa')`,
+        [vacancyA[0]!.id],
+      ),
+    ).rejects.toThrow(/row-level security/i);
+    await expect(
+      db.query(
+        `insert into public.workforce_allocation_nodes (node_type, work_id, subwork_id, name)
+         values ('AREA', $1, $2, 'Área fora do escopo')`,
+        [workB, subworkB],
+      ),
+    ).rejects.toThrow(/row-level security/i);
   });
 
   it("aplica o escopo de empresa configurado para usuários internos", async () => {

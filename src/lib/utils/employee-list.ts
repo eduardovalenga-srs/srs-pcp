@@ -9,7 +9,7 @@ import {
 
 /** A visão externa omite campos internos de cobrança antes de chegar ao cliente. */
 export type EmployeeListAllocationFields = {
-  /** Caminho da alocação atual na nova estrutura; ausente quando sem vínculo ativo. */
+  /** Caminho da alocação atual; ausente quando sem vínculo ativo. */
   allocation_work: string | null;
   allocation_subwork: string | null;
   allocation_area: string | null;
@@ -46,8 +46,8 @@ export function withWorkforceAllocations(
     const assignment = assignmentByEmployee.get(employee.id);
     return {
       ...employee,
-      allocation_work: assignment?.clientName ?? null,
-      allocation_subwork: assignment?.locationName ?? null,
+      allocation_work: assignment?.workName ?? null,
+      allocation_subwork: assignment?.subworkName ?? null,
       allocation_area: assignment?.areaName ?? null,
       allocation_shift: assignment?.shiftName ?? null,
       allocation_work_center: assignment?.workCenterName ?? null,

@@ -11,7 +11,6 @@ import {
   HardHat,
   LayoutDashboard,
   ListOrdered,
-  MapPin,
   Network,
   PackageCheck,
   Receipt,
@@ -182,7 +181,7 @@ export const NAV_ENTRIES: NavEntry[] = [
       {
         type: "item",
         href: "/rh/alocacoes",
-        label: "Alocações",
+        label: "Estrutura Atual",
         icon: Network,
         permission: "rh.allocations.view",
       },
@@ -228,20 +227,6 @@ export const NAV_ENTRIES: NavEntry[] = [
         label: "Cadastros",
         icon: ClipboardList,
         items: [
-          {
-            type: "item",
-            href: "/rh/clientes",
-            label: "Obras",
-            icon: Building2,
-            permission: "rh.obras.view",
-          },
-          {
-            type: "item",
-            href: "/rh/obras",
-            label: "Sub-Obras",
-            icon: MapPin,
-            permission: "rh.subobras.view",
-          },
           {
             type: "item",
             href: "/rh/encargos",

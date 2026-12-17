@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseServer } from "@/lib/supabase/types";
 import type { EmployeeDismissalPlanRow, EmployeeRow } from "@/lib/types/database";
 import type {
-  EmployeeAllocationRow,
+  WorkforceAllocationEmployeeRow,
   EmployeeDismissalPlanSummary,
 } from "@/lib/types/employee";
 import type { SaveEmployeeOutput } from "@/lib/validators/employee.schema";
@@ -11,9 +11,9 @@ import { assertOk } from "@/lib/utils/supabase-result";
 import { generateEmployeeRegistration } from "@/lib/utils/employee-registration";
 
 const EMPLOYEE_COLUMNS =
-  "id, company_code, company_name, registration, name, phone, photo_path, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, allocation_position_id, created_at, updated_at, created_by, updated_by";
+  "id, company_code, company_name, registration, name, phone, photo_path, billing_model, admission_date, dismissal_date, registered_client, registered_function, location, status, shift, area, client, responsible_1, responsible_2, created_at, updated_at, created_by, updated_by";
 const ALLOCATION_EMPLOYEE_COLUMNS =
-  "id, registration, name, dismissal_date, status, allocation_position_id, photo_path";
+  "id, registration, name, dismissal_date, status, photo_path";
 
 const EMPLOYEE_PAGE_SIZE = 1000;
 const SAVE_EMPLOYEE_ERROR = "Não foi possível salvar o funcionário";
@@ -63,7 +63,7 @@ async function getAllEmployeePages<T>(
 }
 
 /**
- * Carrega todos os funcionários para a lista, exportações e árvore legada.
+ * Carrega todos os funcionários para a lista e exportações.
  * A folha atual tem mais de 1.000 registros; um range fixo esconderia dados.
  */
 export async function getEmployees(client: SupabaseServer): Promise<EmployeeRow[]> {
@@ -75,13 +75,12 @@ export async function getEmployees(client: SupabaseServer): Promise<EmployeeRow[
 }
 
 /**
- * Projeção mínima usada na tela de alocações, que não precisa dos dados
- * cadastrais completos para montar as duas árvores e os seletores.
+ * Projeção mínima usada na tela de alocações e seus seletores.
  */
 export async function getAllocationEmployees(
   client: SupabaseServer,
-): Promise<EmployeeAllocationRow[]> {
-  return getAllEmployeePages<EmployeeAllocationRow>(
+): Promise<WorkforceAllocationEmployeeRow[]> {
+  return getAllEmployeePages<WorkforceAllocationEmployeeRow>(
     client,
     ALLOCATION_EMPLOYEE_COLUMNS,
     "Não foi possível carregar os funcionários para alocação",

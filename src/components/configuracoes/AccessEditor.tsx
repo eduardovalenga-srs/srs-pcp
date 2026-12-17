@@ -14,7 +14,6 @@ import {
   type AccountType,
   type PermissionKey,
 } from "@/lib/auth/access";
-import type { ClientRootOption } from "@/lib/repositories/access.repository";
 import type { WorkforceWorkOption } from "@/lib/repositories/access.repository";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -37,7 +36,6 @@ type ScreenState = "none" | "view" | "edit";
 interface AccessEditorProps {
   value: AccessConfig;
   onChange: (next: AccessConfig) => void;
-  clientRoots: ClientRootOption[];
   workforceWorks: WorkforceWorkOption[];
   disabled?: boolean;
   /** ADMIN tem acesso total e não pode ser limitado. */
@@ -76,7 +74,6 @@ function screenState(screen: AccessScreen, permissions: readonly PermissionKey[]
 export function AccessEditor({
   value,
   onChange,
-  clientRoots,
   workforceWorks,
   disabled = false,
   isAdmin = false,
@@ -95,7 +92,6 @@ export function AccessEditor({
     update({
       accountType,
       permissions,
-      clientIds: accountType === "EXTERNAL" ? value.clientIds : [],
       workforceWorkIds: accountType === "EXTERNAL" ? value.workforceWorkIds : [],
       companyCodes: accountType === "INTERNAL" ? value.companyCodes : [],
     });
@@ -134,14 +130,6 @@ export function AccessEditor({
         },
         value.accountType,
       ),
-    });
-  };
-
-  const toggleClient = (clientId: string, checked: boolean) => {
-    update({
-      clientIds: checked
-        ? [...new Set([...value.clientIds, clientId])]
-        : value.clientIds.filter((id) => id !== clientId),
     });
   };
 
@@ -197,7 +185,7 @@ export function AccessEditor({
         ) : (
           <p className="text-xs text-muted-foreground">
             {value.accountType === "EXTERNAL"
-              ? "Usuário externo: vê somente as obras vinculadas em cada estrutura; os escopos são independentes."
+              ? "Usuário externo: vê funcionários e vagas das obras vinculadas, incluindo todas as sub-obras."
               : "Usuário interno: o escopo de empresas abaixo limita os funcionários visíveis."}
           </p>
         )}
@@ -206,34 +194,10 @@ export function AccessEditor({
       {value.accountType === "EXTERNAL" ? (
         <div className="grid gap-3">
           <div className="grid gap-2">
-            <Label>Clientes da estrutura anterior</Label>
-            {clientRoots.length === 0 ? (
-              <p className="rounded border border-status-warning-bg bg-status-warning-bg px-2 py-1.5 text-xs">
-                Nenhum cliente cadastrado na árvore de alocações.
-              </p>
-            ) : (
-              <div className="max-h-40 space-y-1.5 overflow-auto rounded border px-2 py-2">
-                {clientRoots.map((client) => (
-                  <label key={client.id} className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={value.clientIds.includes(client.id)}
-                      onCheckedChange={(checked) => toggleClient(client.id, checked === true)}
-                      disabled={locked}
-                    />
-                    {client.name}
-                  </label>
-                ))}
-              </div>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Este escopo libera somente funcionários e alocações da estrutura anterior.
-            </p>
-          </div>
-          <div className="grid gap-2">
-            <Label>Obras da nova estrutura</Label>
+            <Label>Obras da Estrutura Atual</Label>
             {workforceWorks.length === 0 ? (
               <p className="rounded border border-status-warning-bg bg-status-warning-bg px-2 py-1.5 text-xs">
-                Nenhuma obra cadastrada na nova estrutura.
+                Nenhuma obra cadastrada na Estrutura Atual.
               </p>
             ) : (
               <div className="max-h-40 space-y-1.5 overflow-auto rounded border px-2 py-2">
@@ -250,7 +214,7 @@ export function AccessEditor({
               </div>
             )}
             <p className="text-xs text-muted-foreground">
-              Esse escopo é separado; selecionar obras antigas não libera nenhuma obra da nova estrutura.
+              A seleção libera os funcionários e as vagas de todas as sub-obras da obra.
             </p>
           </div>
         </div>

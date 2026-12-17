@@ -20,7 +20,6 @@ import {
   deleteWorkforceAllocationWork,
   endEmployeeWorkforceAllocation,
   getWorkforceAllocationNodeById,
-  registerWorkforceAllocationException,
   setWorkforceAllocationNodeActive,
   setWorkforceAllocationRoleActive,
   saveWorkforceAllocationSubworkCostTables,
@@ -64,7 +63,6 @@ import {
   createWorkforceWorkCenterSchema,
   deleteWorkforceNodeSchema,
   endWorkforceAllocationSchema,
-  registerWorkforceExceptionSchema,
   setWorkforceNodeActiveSchema,
   transferWorkforceEmployeeSchema,
   updateWorkforceNodeSchema,
@@ -89,7 +87,6 @@ import {
   type CreateWorkforceWorkCenterInput,
   type DeleteWorkforceNodeInput,
   type EndWorkforceAllocationInput,
-  type RegisterWorkforceExceptionInput,
   type SetWorkforceNodeActiveInput,
   type TransferWorkforceEmployeeInput,
   type UpdateWorkforceNodeInput,
@@ -158,7 +155,7 @@ async function loadNodeOrThrow(
   id: string,
 ): Promise<WorkforceAllocationNode> {
   const node = await getWorkforceAllocationNodeById(client, id);
-  if (!node) throw new Error("Item da nova estrutura não encontrado.");
+  if (!node) throw new Error("Item da Estrutura Atual não encontrado.");
   return node;
 }
 
@@ -190,7 +187,7 @@ export async function createWorkforceWorkAction(
     const client = await createClient();
     await createWorkforceAllocationWork(client, { name: parsed.data.name, userId: user.id });
     revalidateAllocationViews();
-    return { success: true, message: "Obra criada na nova estrutura." };
+    return { success: true, message: "Obra criada na Estrutura Atual." };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }
@@ -262,7 +259,7 @@ export async function deleteWorkforceWorkAction(
     if (error || !work) return { success: false, message: "Obra não encontrada." };
     await deleteWorkforceAllocationWork(client, work.id);
     revalidateAllocationViews();
-    return { success: true, message: "Obra excluída da nova estrutura." };
+    return { success: true, message: "Obra excluída da Estrutura Atual." };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }
@@ -288,7 +285,7 @@ export async function createWorkforceSubworkAction(
       .eq("id", parsed.data.workId)
       .maybeSingle();
     if (error || !work || !work.active) {
-      return { success: false, message: "Selecione uma obra ativa da nova estrutura." };
+      return { success: false, message: "Selecione uma obra ativa da Estrutura Atual." };
     }
     if (!(await isWorkInScope(client, user.access, work.id))) {
       return { success: false, message: "A obra está fora do seu escopo de acesso." };
@@ -299,7 +296,7 @@ export async function createWorkforceSubworkAction(
       userId: user.id,
     });
     revalidateAllocationViews();
-    return { success: true, message: "Sub-obra criada na nova estrutura." };
+    return { success: true, message: "Sub-obra criada na Estrutura Atual." };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }
@@ -374,7 +371,7 @@ export async function deleteWorkforceSubworkAction(
     }
     await deleteWorkforceAllocationSubwork(client, subwork.id);
     revalidateAllocationViews();
-    return { success: true, message: "Sub-obra excluída da nova estrutura." };
+    return { success: true, message: "Sub-obra excluída da Estrutura Atual." };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }
@@ -394,7 +391,7 @@ export async function createWorkforceRoleAction(
       .eq("id", parsed.data.workId)
       .maybeSingle();
     if (workError || !work || !work.active) {
-      return { success: false, message: "Selecione uma obra ativa da nova estrutura." };
+      return { success: false, message: "Selecione uma obra ativa da Estrutura Atual." };
     }
     if (!(await isWorkInScope(client, user.access, work.id))) {
       return { success: false, message: "A obra está fora do seu escopo de acesso." };
@@ -416,7 +413,7 @@ export async function createWorkforceRoleAction(
     revalidatePath("/rh/cargos");
     return {
       success: true,
-      message: `Cargo cadastrado na nova estrutura com ${levels.length} nível(is).`,
+      message: `Cargo cadastrado na Estrutura Atual com ${levels.length} nível(is).`,
     };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
@@ -470,7 +467,7 @@ export async function deleteWorkforceRoleGroupAction(
     revalidateAllocationViews();
     revalidatePath("/rh/cargos");
     revalidatePath("/rh/epis");
-    return { success: true, message: "Cargo excluído da nova estrutura." };
+    return { success: true, message: "Cargo excluído da Estrutura Atual." };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }
@@ -574,7 +571,7 @@ export async function saveWorkforceAllocationTableAssignmentsAction(
     revalidatePath("/gerencial/dre-custos");
     return {
       success: true,
-      message: `Vínculos de ${parsed.data.tableKind.toLocaleLowerCase("pt-BR")} atualizados na nova estrutura.`,
+      message: `Vínculos de ${parsed.data.tableKind.toLocaleLowerCase("pt-BR")} atualizados na Estrutura Atual.`,
     };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
@@ -647,7 +644,7 @@ async function createNode(
       workId = parent.work_id ?? "";
       subworkId = parent.subwork_id ?? "";
       if (!workId || !subworkId) {
-        return { success: false, message: "O item superior não pertence à nova estrutura." };
+        return { success: false, message: "O item superior não pertence à Estrutura Atual." };
       }
       if (!(await isWorkInScope(client, user.access, workId))) {
         return { success: false, message: "O item pertence a outra operação." };
@@ -878,7 +875,7 @@ export async function transferEmployeeWorkforceAllocationAction(
     revalidateAllocationViews();
     return {
       success: true,
-      message: "Funcionário transferido para a nova estrutura. A posição anterior foi liberada.",
+      message: "Funcionário alocado na Estrutura Atual.",
     };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
@@ -897,32 +894,6 @@ export async function endWorkforceAllocationAction(
     await endEmployeeWorkforceAllocation(client, parsed.data.employeeId, parsed.data.reason);
     revalidateAllocationViews();
     return { success: true, message: "Alocação encerrada; a posição ficou vaga." };
-  } catch (error) {
-    return { success: false, message: errorMessage(error) };
-  }
-}
-
-export async function registerWorkforceExceptionAction(
-  input: RegisterWorkforceExceptionInput,
-): Promise<WorkforceAllocationActionResult> {
-  try {
-    const user = await requirePermission("rh.allocations.manage_exceptions");
-    const parsed = registerWorkforceExceptionSchema.safeParse(input);
-    if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
-
-    if (isExternalAccess(user.access)) {
-      return { success: false, message: "Usuários externos não podem registrar exceções de migração." };
-    }
-
-    const client = await createClient();
-    await registerWorkforceAllocationException(client, {
-      employeeId: parsed.data.employeeId,
-      reason: parsed.data.reason,
-      notes: parsed.data.notes,
-      userId: user.id,
-    });
-    revalidateAllocationViews();
-    return { success: true, message: "Exceção de migração registrada." };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }

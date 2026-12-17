@@ -29,19 +29,27 @@ describe("WorkforceTaxTablesManager", () => {
         canManage: true,
         tableKind: "ENCARGOS",
         data: {
-          clients: [{
-            id: "client-1",
-            name: "Cliente A",
+          works: [{
+            id: "work-1",
+            name: "Obra A",
             active: true,
-            locations: [{
-              id: "location-1",
-              name: "Sub-obra A",
-              active: true,
-              location_leader: null,
-              location_supervisor: null,
-            }],
+            sort_order: 0,
+            created_at: "2026-01-01",
+            updated_at: "2026-01-01",
+            created_by: null,
+            updated_by: null,
           }],
-          functions: [],
+          subworks: [{
+            id: "subwork-1",
+            work_id: "work-1",
+            name: "Sub-obra A",
+            active: true,
+            sort_order: 0,
+            created_at: "2026-01-01",
+            updated_at: "2026-01-01",
+            created_by: null,
+            updated_by: null,
+          }],
           roles: [],
           items: [],
           taxTables: [{
@@ -50,7 +58,7 @@ describe("WorkforceTaxTablesManager", () => {
             name: "Encargos padrão",
             description: null,
             active: true,
-            assigned_location_ids: ["location-1"],
+            assigned_subwork_ids: ["subwork-1"],
             created_at: "2026-01-01",
             updated_at: "2026-01-01",
             created_by: null,
@@ -110,8 +118,8 @@ describe("WorkforceTaxTablesManager", () => {
           }],
           taxAssignments: [{
             id: "assignment-1",
-            client_id: "client-1",
-            location_id: "location-1",
+            work_id: "work-1",
+            subwork_id: "subwork-1",
             tax_table_id: "tax-table-1",
             valid_from: "2026-01-01",
             valid_to: null,
@@ -121,7 +129,7 @@ describe("WorkforceTaxTablesManager", () => {
           benefitTables: [],
           benefitAssignments: [],
           settings: [],
-          hoursByClient: {},
+          hoursByWork: {},
         },
       }),
     );
@@ -133,7 +141,7 @@ describe("WorkforceTaxTablesManager", () => {
     expect(markup).toContain("Encargos padrão");
     expect(markup).toContain("Editar");
     expect(markup).toContain("Excluir");
-    expect(markup).toContain("Sub-obras vinculadas");
+    expect(markup).toContain("Sub-obras");
     expect(markup).toContain("20,00%");
     // Soma apenas das alíquotas ativas: CPP 20% + FGTS 8% (Terceiros inativo fica fora).
     expect(markup).toContain("28,00%");
@@ -146,8 +154,8 @@ describe("WorkforceTaxTablesManager", () => {
         canManage: true,
         tableKind: "PROVISOES",
         data: {
-          clients: [],
-          functions: [],
+          works: [],
+          subworks: [],
           roles: [],
           items: [],
           taxTables: [{
@@ -156,7 +164,7 @@ describe("WorkforceTaxTablesManager", () => {
             name: "Provisões padrão",
             description: null,
             active: true,
-            assigned_location_ids: [],
+            assigned_subwork_ids: [],
             created_at: "2026-01-01",
             updated_at: "2026-01-01",
             created_by: null,
@@ -184,7 +192,7 @@ describe("WorkforceTaxTablesManager", () => {
           benefitTables: [],
           benefitAssignments: [],
           settings: [],
-          hoursByClient: {},
+          hoursByWork: {},
         },
       }),
     );

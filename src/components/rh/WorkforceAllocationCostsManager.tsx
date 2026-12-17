@@ -107,7 +107,7 @@ export function WorkforceAllocationCostsManager({
   if (works.length === 0 || activeSubworks.length === 0) {
     return (
       <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-        Cadastre uma obra e uma sub-obra na nova estrutura antes de vincular custos.
+        Cadastre uma obra e uma sub-obra na Estrutura Atual antes de vincular custos.
       </p>
     );
   }
@@ -120,7 +120,7 @@ export function WorkforceAllocationCostsManager({
     <div className="space-y-5">
       <section className="grid gap-4 rounded-lg border bg-card p-4 sm:grid-cols-2">
         <div className="space-y-1.5 sm:col-span-2">
-          <h2 className="font-semibold">Custos da nova estrutura</h2>
+          <h2 className="font-semibold">Custos da Estrutura Atual</h2>
           <p className="text-sm text-muted-foreground">
             As definições de tabelas continuam reutilizáveis; estes vínculos são novos e independentes das
             sub-obras antigas.
