@@ -12,6 +12,7 @@ import {
   fabrica1ProcessColumns,
   isItemOverdue,
   isProcessStartOverdue,
+  predecessorsBeforeProcess,
   predecessorsToComplete,
 } from "@/lib/utils/production";
 import { FABRICA1_EDITABLE_PROCESS_CODES } from "@/lib/constants/processes";
@@ -362,6 +363,21 @@ describe("cascata da linha do tempo (regra 62 revisada)", () => {
     expect(predecessorsToComplete(chain, "pp-punc")).toEqual([]);
     expect(predecessorsToComplete(chain, "pp-serra")).toEqual([]);
     expect(concludedProcessesToReset(chain, "SERRA")).toEqual([]);
+  });
+
+  it("lote da OF conclui predecessores mesmo quando SERRA não se aplica ao item", () => {
+    const processChain = [
+      { id: "pp-mp", code: "MP", displayOrder: 5, status: "NAO_INICIADO" as const },
+      { id: "pp-laser", code: "LASER", displayOrder: 10, status: "NAO_INICIADO" as const },
+      { id: "pp-dbch", code: "DB_CH", displayOrder: 20, status: "NAO_INICIADO" as const },
+      { id: "pp-serra", code: "SERRA", displayOrder: 30, status: "NAO_APLICAVEL" as const },
+      { id: "pp-db-tb", code: "DB_TB", displayOrder: 40, status: "NAO_INICIADO" as const },
+    ];
+
+    expect(predecessorsBeforeProcess(processChain, "SERRA").map((process) => process.code)).toEqual([
+      "LASER",
+      "DB_CH",
+    ]);
   });
 
   it("reinício da linha devolve os concluídos antes e depois do alvo", () => {

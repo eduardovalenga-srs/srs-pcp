@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   getOrderProcessTargets: vi.fn<
     (client: unknown, orderId: string, processCode: string) => Promise<unknown[]>
   >(),
+  getOrderRootItemIdsByOrder: vi.fn<(client: unknown, orderId: string) => Promise<string[]>>(),
   // order-items.repository — cadeia da cascata, derivação e refresh.
   getItemProcessChains: vi.fn<
     (client: unknown, itemIds: readonly string[], options: unknown) => Promise<Map<string, unknown>>
@@ -43,6 +44,7 @@ vi.mock("@/lib/repositories/production.repository", () => ({
   updateProductionProcessesStatus: mocks.updateProductionProcessesStatus,
   insertProductionEvents: mocks.insertProductionEvents,
   getOrderProcessTargets: mocks.getOrderProcessTargets,
+  getOrderRootItemIdsByOrder: mocks.getOrderRootItemIdsByOrder,
 }));
 vi.mock("@/lib/repositories/order-items.repository", () => ({
   getItemProcessChains: mocks.getItemProcessChains,
@@ -127,6 +129,7 @@ describe("cascata da linha do tempo (regra 62 revisada)", () => {
     mocks.updateProductionProcessesStatus.mockResolvedValue(undefined);
     mocks.insertProductionEvents.mockResolvedValue(undefined);
     mocks.getOrderProcessTargets.mockResolvedValue([]);
+    mocks.getOrderRootItemIdsByOrder.mockResolvedValue([]);
     mocks.getItemProcessChains.mockResolvedValue(new Map());
     mocks.getItemProcessChain.mockResolvedValue([]);
     mocks.getItemProcessChainWithChildren.mockResolvedValue([]);
@@ -426,20 +429,21 @@ describe("cascata da linha do tempo (regra 62 revisada)", () => {
       target("pp-s1", "item-1", "NAO_INICIADO"),
       target("pp-s2", "item-2", "NAO_INICIADO"),
     ]);
+    mocks.getOrderRootItemIdsByOrder.mockResolvedValue(["root-1", "root-2"]);
     mocks.getItemProcessChains.mockResolvedValue(
       new Map([
         [
-          "item-1",
+          "root-1",
           [
-            chainProcess("pp-mp1", "MP", 5, "NAO_INICIADO"),
-            chainProcess("pp-s1", "SOLDA", 90, "CONCLUIDO"),
+            chainProcess("pp-mp1", "MP", 5, "NAO_INICIADO", { orderItemId: "root-1" }),
+            chainProcess("pp-s1", "SOLDA", 90, "NAO_INICIADO", { orderItemId: "item-1" }),
           ],
         ],
         [
-          "item-2",
+          "root-2",
           [
-            chainProcess("pp-mp2", "MP", 5, "CONCLUIDO", { orderItemId: "item-2" }),
-            chainProcess("pp-s2", "SOLDA", 90, "CONCLUIDO", { orderItemId: "item-2" }),
+            chainProcess("pp-mp2", "MP", 5, "CONCLUIDO", { orderItemId: "root-2" }),
+            chainProcess("pp-s2", "SOLDA", 90, "NAO_INICIADO", { orderItemId: "item-2" }),
           ],
         ],
       ]),
@@ -476,12 +480,78 @@ describe("cascata da linha do tempo (regra 62 revisada)", () => {
     expect(mocks.getItemProcessChains).toHaveBeenCalledTimes(1);
     expect(mocks.getItemProcessChains).toHaveBeenCalledWith(
       expect.anything(),
-      ["item-1", "item-2"],
+      ["root-1", "root-2"],
       { includeChildren: true },
     );
     expect(mocks.getItemAggregates).toHaveBeenCalledTimes(1);
     expect(mocks.getItemProcessChains.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.getItemAggregates.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("lote da OF conclui predecessores de todos os itens, mesmo com SERRA não aplicável ou já concluído", async () => {
+    mocks.getOrderProcessTargets.mockResolvedValue([
+      target("pp-serra-done", "child-1", "CONCLUIDO"),
+      target("pp-serra-na", "child-2", "NAO_APLICAVEL"),
+    ]);
+    mocks.getOrderRootItemIdsByOrder.mockResolvedValue(["root-1", "root-2"]);
+    mocks.getItemProcessChains.mockResolvedValue(
+      new Map([
+        [
+          "root-1",
+          [
+            chainProcess("pp-mp-1", "MP", 5, "NAO_INICIADO", { orderItemId: "root-1" }),
+            chainProcess("pp-laser-1", "LASER", 10, "NAO_INICIADO", { orderItemId: "child-1" }),
+            chainProcess("pp-dbch-1", "DB_CH", 20, "NAO_INICIADO", { orderItemId: "child-1" }),
+            chainProcess("pp-serra-done", "SERRA", 30, "CONCLUIDO", { orderItemId: "child-1" }),
+          ],
+        ],
+        [
+          "root-2",
+          [
+            chainProcess("pp-mp-2", "MP", 5, "NAO_INICIADO", { orderItemId: "root-2" }),
+            chainProcess("pp-laser-2", "LASER", 10, "NAO_INICIADO", { orderItemId: "child-2" }),
+            chainProcess("pp-dbch-2", "DB_CH", 20, "NAO_INICIADO", { orderItemId: "child-2" }),
+            chainProcess("pp-serra-na", "SERRA", 30, "NAO_APLICAVEL", { orderItemId: "child-2" }),
+          ],
+        ],
+      ]),
+    );
+
+    const result = await updateProcessBatchAction({
+      orderId: "of-1",
+      processCode: "SERRA",
+      status: "CONCLUIDO",
+    });
+
+    expect(result).toMatchObject({ success: true, changed: true, updated: 0, total: 1 });
+    expect(result.message).toBe("SERRA já estava concluído · +4 concluídos automaticamente.");
+    expect(mocks.getOrderRootItemIdsByOrder).toHaveBeenCalledWith(expect.anything(), "of-1");
+    expect(mocks.getItemProcessChains).toHaveBeenCalledWith(
+      expect.anything(),
+      ["root-1", "root-2"],
+      { includeChildren: true },
+    );
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      ["pp-laser-1", "pp-dbch-1", "pp-laser-2", "pp-dbch-2"],
+      "CONCLUIDO",
+    );
+    expect(mocks.insertProductionEvents).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining([
+        expect.objectContaining({
+          productionProcessId: "pp-laser-2",
+          oldStatus: "NAO_INICIADO",
+          newStatus: "CONCLUIDO",
+          notes: "Concluído automaticamente ao concluir SERRA",
+        }),
+      ]),
+    );
+    expect(mocks.updateProductionProcessesStatus).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining(["pp-mp-1", "pp-mp-2", "pp-serra-na"]),
+      expect.anything(),
     );
   });
 

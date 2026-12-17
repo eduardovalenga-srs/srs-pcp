@@ -17,6 +17,7 @@ export type EmployeePhotoMime = (typeof EMPLOYEE_PHOTO_MIME_TYPES)[number];
 /** Tempo de validade das URLs assinadas usadas na tela. */
 const SIGNED_URL_TTL_SECONDS = 60 * 60;
 const SIGNED_URL_BATCH_SIZE = 100;
+const SIGNED_URL_BATCH_CONCURRENCY = 4;
 
 const EMPLOYEE_PHOTO_EXTENSIONS: Record<EmployeePhotoMime, string> = {
   "image/jpeg": "jpg",
@@ -178,16 +179,30 @@ export async function getEmployeePhotoUrls(
   if (uniquePaths.length === 0) return {};
 
   const urls: Record<string, string> = {};
-  for (let offset = 0; offset < uniquePaths.length; offset += SIGNED_URL_BATCH_SIZE) {
-    const batch = uniquePaths.slice(offset, offset + SIGNED_URL_BATCH_SIZE);
-    const { data, error } = await client.storage
-      .from(EMPLOYEE_PHOTO_BUCKET)
-      .createSignedUrls(batch, SIGNED_URL_TTL_SECONDS);
+  const batchesPerGroup = SIGNED_URL_BATCH_SIZE * SIGNED_URL_BATCH_CONCURRENCY;
+  for (let offset = 0; offset < uniquePaths.length; offset += batchesPerGroup) {
+    const group = uniquePaths.slice(offset, offset + batchesPerGroup);
+    const results = await Promise.all(
+      Array.from(
+        { length: Math.ceil(group.length / SIGNED_URL_BATCH_SIZE) },
+        (_, index) => {
+          const batch = group.slice(
+            index * SIGNED_URL_BATCH_SIZE,
+            (index + 1) * SIGNED_URL_BATCH_SIZE,
+          );
+          return client.storage
+            .from(EMPLOYEE_PHOTO_BUCKET)
+            .createSignedUrls(batch, SIGNED_URL_TTL_SECONDS);
+        },
+      ),
+    );
 
-    if (error) throw new Error(`Não foi possível carregar as fotos: ${error.message}`);
+    for (const { data, error } of results) {
+      if (error) throw new Error(`Não foi possível carregar as fotos: ${error.message}`);
 
-    for (const item of data ?? []) {
-      if (item.path && item.signedUrl) urls[item.path] = item.signedUrl;
+      for (const item of data ?? []) {
+        if (item.path && item.signedUrl) urls[item.path] = item.signedUrl;
+      }
     }
   }
   return urls;

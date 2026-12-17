@@ -48,6 +48,89 @@ async function tableExists(name: string): Promise<boolean> {
 }
 
 describe("migrations", () => {
+  it("163 mantém opções de cargo seguras no contexto do usuário", async () => {
+    await asSuperUser(db);
+
+    const { rows: viewRows } = await db.query<{ reloptions: string[] | null }>(
+      `select reloptions
+         from pg_class relation
+         join pg_namespace schema on schema.oid = relation.relnamespace
+        where schema.nspname = 'public'
+          and relation.relname = 'workforce_allocation_role_options'`,
+    );
+    expect(viewRows[0]?.reloptions).toContain("security_invoker=true");
+
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Opções de cargo seguras 163')
+       returning id`,
+    );
+    const workId = workRows[0]?.id as string;
+    const { rows: roleRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_roles
+         (work_id, name, level, base_salary)
+       values ($1, 'Cargo visível 163', 'Nível 1', 9876.54)
+       returning id`,
+      [workId],
+    );
+    const roleId = roleRows[0]?.id as string;
+    const allocationOnlyUser = await createUser(db, "allocation-only-163@test.local", "VISUALIZADOR");
+
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values
+         ($1, 'rh.allocations.view', true),
+         ($1, 'rh.cargos.view', false)`,
+      [allocationOnlyUser],
+    );
+
+    await asUser(db, "authenticated", allocationOnlyUser);
+    const { rows: roleOptions } = await db.query<{
+      id: string;
+      name: string;
+      base_salary?: number;
+    }>(
+      `select id, name
+         from public.workforce_allocation_role_options
+        where id = $1`,
+      [roleId],
+    );
+    expect(roleOptions).toEqual([{ id: roleId, name: "Cargo visível 163" }]);
+
+    const { rows: directRoleRows } = await db.query<{ id: string; base_salary: number }>(
+      `select id, base_salary
+         from public.workforce_allocation_roles
+        where id = $1`,
+      [roleId],
+    );
+    expect(directRoleRows).toHaveLength(0);
+
+    await asSuperUser(db);
+  });
+
+  it("162 cobre a agregação de romaneios confirmados usada na produção", async () => {
+    await asSuperUser(db);
+    const { rows } = await db.query<{ indexname: string; indexdef: string }>(
+      `select indexname, indexdef
+         from pg_indexes
+        where schemaname = 'public'
+          and indexname in (
+            'idx_romaneios_confirmed_id',
+            'idx_romaneio_items_shipped_aggregate',
+            'idx_production_processes_process_item_state'
+          )`,
+    );
+    const indexes = new Map(rows.map((row) => [row.indexname, row.indexdef]));
+
+    expect(indexes.get("idx_romaneios_confirmed_id")).toContain("WHERE (status = 'CONFIRMADO'::text)");
+    expect(indexes.get("idx_romaneio_items_shipped_aggregate")).toContain(
+      "(romaneio_id, order_item_id) INCLUDE (quantity)",
+    );
+    expect(indexes.get("idx_production_processes_process_item_state")).toContain(
+      "(process_id, order_item_id) INCLUDE (status, completed_at)",
+    );
+  });
+
   it("132 limita as telas de fábrica às OFs abertas por padrão", async () => {
     await asSuperUser(db);
     const { rows } = await db.query<{ proname: string; definition: string }>(

@@ -266,6 +266,23 @@ export function predecessorsToComplete<
 }
 
 /**
+ * Predecessores pendentes antes de um processo em uma cadeia agregada de OF.
+ * Diferente de `predecessorsToComplete`, não depende de o próprio processo
+ * alvo ser aplicável naquele item: a conclusão em lote da OF também pode
+ * fechar predecessores dos itens em que o alvo está `NAO_APLICAVEL`.
+ */
+export function predecessorsBeforeProcess<
+  T extends { code: string; displayOrder: number; status: ProcessStatus },
+>(processes: readonly T[], targetCode: string): T[] {
+  const target = processes.find((process) => process.code === targetCode);
+  if (!target) return [];
+
+  return itemTimeline(processes).filter(
+    (process) => process.displayOrder < target.displayOrder && process.status === "NAO_INICIADO",
+  );
+}
+
+/**
  * Processos a devolver a NAO_INICIADO quando `code` sai de CONCLUIDO
  * (reinício da linha — regra 62 revisada): todos os concluídos aplicáveis
  * da linha do tempo, ANTES e DEPOIS do alvo. Alvo fora da linha do tempo

@@ -169,13 +169,19 @@ function BatchForm({ selection, onClose }: { selection: ProcessBatchSelection; o
           <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
             Cancelar
           </Button>
-          <Button type="button" onClick={onSave} disabled={saving || status === cell.status}>
+          <Button
+            type="button"
+            onClick={onSave}
+            disabled={saving || (status === cell.status && status !== "CONCLUIDO")}
+          >
             {saving ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             ) : (
               <Save className="h-4 w-4" aria-hidden />
             )}
-            Aplicar à OF
+            {status === cell.status && status === "CONCLUIDO"
+              ? "Verificar pendências"
+              : "Aplicar à OF"}
           </Button>
         </SheetFooter>
       </div>

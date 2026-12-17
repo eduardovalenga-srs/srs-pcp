@@ -13,6 +13,7 @@ import {
   getFabrica2FilteredSummary as getFabrica2FilteredSummaryFromRepository,
   getEventsByItemId,
   getOrderProcessTargets,
+  getOrderRootItemIdsByOrder,
   getProductionOrderRows,
   getProductionProcessById,
   getProductionRows,
@@ -37,6 +38,7 @@ import {
   deriveOrderItemStatus,
   isAcabOverdue,
   isProcessOverdue,
+  predecessorsBeforeProcess,
   predecessorsToComplete,
   productionRowsTotals,
 } from "@/lib/utils/production";
@@ -745,25 +747,43 @@ export async function updateProcessBatch(
   // Cascata da linha do tempo decidida em memória — antes de re-derivar,
   // porque a derivação lê o estado final dos processos. Forward atravessa
   // as fábricas (item raiz + filhos, 090); backward reinicia só o item.
+  // Concluir em lote sempre reconcilia os predecessores de toda a OF,
+  // inclusive quando o alvo já estava concluído ou é NAO_APLICAVEL em
+  // alguns itens. Reabrir continua limitado aos alvos realmente alterados.
   let cascadeDirection: CascadeDirection | null = null;
-  if (changedTargets.length > 0) {
-    if (input.status === "CONCLUIDO") {
-      cascadeDirection = "forward";
-    } else if (input.status === "NAO_INICIADO") {
-      cascadeDirection = "backward";
-    }
+  if (input.status === "CONCLUIDO") {
+    cascadeDirection = "forward";
+  } else if (changedTargets.length > 0 && input.status === "NAO_INICIADO") {
+    cascadeDirection = "backward";
   }
 
   const cascadeTargetsById = new Map<string, ItemProcessChainEntry>();
   const cascadeItemIds = new Set<string>();
   let cascadeNote = "";
 
-  if (cascadeDirection) {
-    // 092: uma leitura de cadeias para TODOS os alvos (3 consultas no total).
+  if (cascadeDirection === "forward") {
+    // Cadeia completa da OF: processos anteriores são concluídos também nos
+    // itens em que o processo-alvo não se aplica.
+    const rootItemIds = await getOrderRootItemIdsByOrder(client, input.orderId);
+    const chains = await getItemProcessChains(
+      client,
+      rootItemIds,
+      { includeChildren: true },
+    );
+
+    cascadeNote = `Concluído automaticamente ao concluir ${input.processCode}`;
+    for (const chain of chains.values()) {
+      for (const entry of predecessorsBeforeProcess(chain, input.processCode)) {
+        cascadeTargetsById.set(entry.id, entry);
+        cascadeItemIds.add(entry.orderItemId);
+      }
+    }
+  } else if (cascadeDirection === "backward") {
+    // 092: uma leitura de cadeias para todos os alvos que realmente reabriram.
     const chains = await getItemProcessChains(
       client,
       changedTargets.map((target) => target.orderItemId),
-      { includeChildren: cascadeDirection === "forward" },
+      { includeChildren: false },
     );
 
     for (const target of changedTargets) {
@@ -818,6 +838,7 @@ export async function updateProcessBatch(
   }
 
   const cascadeCount = cascadeTargetsById.size;
+  const changed = changesById.size > 0;
 
   // Status agregado re-derivado dos itens que mudaram — incluindo os FILHOS
   // alcançados pela cascata forward (090), para o item/OF fecharem certo.
@@ -831,12 +852,14 @@ export async function updateProcessBatch(
   const label = PROCESS_STATUS_LABELS[input.status].toLowerCase();
   const suffix = cascadeDirection ? cascadeSuffix(cascadeCount, cascadeDirection) : "";
   return {
-    changed: updated > 0,
+    changed,
     updated,
     total: applicable.length,
     message:
       updated > 0
         ? `${input.processCode} → ${label} em ${updated} de ${applicable.length} ${applicable.length === 1 ? "item" : "itens"}${suffix}.`
+        : cascadeCount > 0
+          ? `${input.processCode} já estava concluído${suffix}.`
         : "Nenhuma alteração para salvar.",
   };
 }

@@ -63,70 +63,73 @@ export default async function FuncionariosPage() {
       getActiveWorkforceAllocationAssignments(client),
     ]);
     employees = withWorkforceAllocations(employeeRows, allocationAssignments);
-    if (!external) {
+    const photoPaths = external
+      ? []
+      : employees
+          .map((employee) => employee.photo_path)
+          .filter((path): path is string => Boolean(path));
+    const [loadedPayrollBases, loadedPhotoUrls, loadedRemunerations, loadedDismissalPlans] =
+      await Promise.all([
+        !external
+          ? getEmployeePayrollBases(client).catch((error: unknown) => {
+              // A lista permanece disponível sem a base, e nenhum valor salarial é lido aqui.
+              console.error(
+                "[funcionarios] Não foi possível carregar as bases da folha.",
+                error instanceof Error ? error.message : error,
+              );
+              return [];
+            })
+          : Promise.resolve([]),
+        photoPaths.length > 0
+          ? getEmployeePhotoUrls(client, photoPaths).catch((error: unknown) => {
+              // A lista continua disponível mesmo sem as miniaturas.
+              console.error(
+                "[funcionarios] Não foi possível gerar as URLs das fotos.",
+                error instanceof Error ? error.message : error,
+              );
+              return {};
+            })
+          : Promise.resolve({}),
+        canViewRemuneration
+          ? getEmployeeRemunerations(client).catch((error: unknown) => {
+              // O salário nunca é registrado em log.
+              console.error(
+                "[funcionarios] Não foi possível carregar as remunerações.",
+                error instanceof Error ? error.message : error,
+              );
+              return [];
+            })
+          : Promise.resolve([]),
+        !external
+          ? getEmployeeDismissalPlans(client).catch((error: unknown) => {
+              // A lista funcional continua disponível sem as marcações.
+              console.error(
+                "[funcionarios] Não foi possível carregar as marcações de desligamento.",
+                error instanceof Error ? error.message : error,
+              );
+              return [];
+            })
+          : Promise.resolve([]),
+      ]);
+    payrollBases = loadedPayrollBases;
+    photoUrls = loadedPhotoUrls;
+    remunerations = loadedRemunerations;
+    dismissalPlans = loadedDismissalPlans;
+
+    if (canViewRemuneration && remunerations.some((item) => item.amount === 0)) {
       try {
-        payrollBases = await getEmployeePayrollBases(client);
-      } catch (error) {
-        // A lista permanece disponível sem a base, e nenhum valor salarial é lido aqui.
-        console.error(
-          "[funcionarios] Não foi possível carregar as bases da folha.",
-          error instanceof Error ? error.message : error,
+        const roles = await getWorkforceAllocationRoles(client);
+        remunerations = withWorkforceSalaryFallbacks(
+          remunerations,
+          allocationAssignments,
+          roles,
+          todayISODate(),
         );
-      }
-    }
-    if (!external) {
-      const photoPaths = employees
-        .map((employee) => employee.photo_path)
-        .filter((path): path is string => Boolean(path));
-      if (photoPaths.length > 0) {
-        try {
-          photoUrls = await getEmployeePhotoUrls(client, photoPaths);
-        } catch (error) {
-          // A lista continua disponível mesmo sem as miniaturas.
-          console.error(
-            "[funcionarios] Não foi possível gerar as URLs das fotos.",
-            error instanceof Error ? error.message : error,
-          );
-        }
-      }
-    }
-    if (canViewRemuneration) {
-      try {
-        remunerations = await getEmployeeRemunerations(client);
-        if (remunerations.some((item) => item.amount === 0)) {
-          try {
-            const roles = await getWorkforceAllocationRoles(client);
-            remunerations = withWorkforceSalaryFallbacks(
-              remunerations,
-              allocationAssignments,
-              roles,
-              todayISODate(),
-            );
-          } catch (error) {
-            // A remuneração original segue disponível se o catálogo de cargos
-            // não puder ser consultado pelo perfil atual.
-            console.error(
-              "[funcionarios] Não foi possível consultar os salários I-A dos cargos.",
-              error instanceof Error ? error.message : error,
-            );
-          }
-        }
       } catch (error) {
-        // A lista funcional continua disponível mesmo se a leitura da
-        // remuneração falhar; o salário nunca é registrado em log.
+        // A remuneração original segue disponível se o catálogo de cargos
+        // não puder ser consultado pelo perfil atual.
         console.error(
-          "[funcionarios] Não foi possível carregar as remunerações.",
-          error instanceof Error ? error.message : error,
-        );
-      }
-    }
-    if (!external) {
-      try {
-        dismissalPlans = await getEmployeeDismissalPlans(client);
-      } catch (error) {
-        // A lista funcional continua disponível sem as marcações.
-        console.error(
-          "[funcionarios] Não foi possível carregar as marcações de desligamento.",
+          "[funcionarios] Não foi possível consultar os salários I-A dos cargos.",
           error instanceof Error ? error.message : error,
         );
       }

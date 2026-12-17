@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { getOrderProcessTargets } from "@/lib/repositories/production.repository";
+import {
+  getOrderProcessTargets,
+  getOrderRootItemIdsByOrder,
+} from "@/lib/repositories/production.repository";
 
 /**
  * REGRESSÃO DO ESCOPO DA EDIÇÃO EM LOTE (025 + 039).
@@ -19,6 +22,7 @@ import { getOrderProcessTargets } from "@/lib/repositories/production.repository
 interface QueryResult {
   data: unknown;
   error: { message: string } | null;
+  count?: number;
 }
 
 /** Registro de uma cadeia de consulta, para asserir o escopo escolhido. */
@@ -49,8 +53,10 @@ function createClient(rowsByTable: TableRows, extra: QueryResult[] = []) {
       const call: QueryCall = { table, chain: [] };
       calls.push(call);
 
-      const filters: { column: string; values: unknown[]; op: "eq" | "in" }[] = [];
+      const filters: { column: string; values: unknown[]; op: "eq" | "is" | "in" }[] = [];
       let single = false;
+      let orderBy: { column: string; ascending: boolean } | null = null;
+      let range: [number, number] | null = null;
 
       const exec = (): QueryResult => {
         if (queue.length > 0) {
@@ -58,14 +64,25 @@ function createClient(rowsByTable: TableRows, extra: QueryResult[] = []) {
           if (scripted) return scripted;
         }
 
-        const rows = (rowsByTable[table] ?? []).filter((row) =>
+        let rows = (rowsByTable[table] ?? []).filter((row) =>
           filters.every((filter) =>
             filter.op === "eq"
               ? (row as Record<string, unknown>)[filter.column] === filter.values[0]
-              : filter.values.includes((row as Record<string, unknown>)[filter.column]),
+              : filter.op === "is"
+                ? (row as Record<string, unknown>)[filter.column] === filter.values[0]
+                : filter.values.includes((row as Record<string, unknown>)[filter.column]),
           ),
         );
-        return { data: single ? (rows[0] ?? null) : rows, error: null };
+        const count = rows.length;
+        if (orderBy) {
+          rows = [...rows].sort((a, b) => {
+            const left = String((a as Record<string, unknown>)[orderBy!.column]);
+            const right = String((b as Record<string, unknown>)[orderBy!.column]);
+            return (left.localeCompare(right) || 0) * (orderBy!.ascending ? 1 : -1);
+          });
+        }
+        if (range) rows = rows.slice(range[0], range[1] + 1);
+        return { data: single ? (rows[0] ?? null) : rows, error: null, count };
       };
 
       const builder: Record<string, unknown> = {};
@@ -76,6 +93,21 @@ function createClient(rowsByTable: TableRows, extra: QueryResult[] = []) {
       builder.eq = (column: string, value: unknown) => {
         call.chain.push(`eq(${column}, ${String(value)})`);
         filters.push({ column, values: [value], op: "eq" });
+        return builder;
+      };
+      builder.is = (column: string, value: unknown) => {
+        call.chain.push(`is(${column}, ${String(value)})`);
+        filters.push({ column, values: [value], op: "is" });
+        return builder;
+      };
+      builder.order = (column: string, options?: { ascending?: boolean }) => {
+        call.chain.push(`order(${column}, ${options?.ascending ?? true})`);
+        orderBy = { column, ascending: options?.ascending ?? true };
+        return builder;
+      };
+      builder.range = (from: number, to: number) => {
+        call.chain.push(`range(${from}, ${to})`);
+        range = [from, to];
         return builder;
       };
       builder.in = (column: string, values: unknown[]) => {
@@ -132,7 +164,40 @@ function itemIdsConsultados(calls: QueryCall[]): string[] {
   return match ? match[1].split(",").map((id) => id.trim()) : [];
 }
 
+function lotesDeItemIdsConsultados(calls: QueryCall[]): string[][] {
+  return calls
+    .filter((call) => call.table === "production_processes")
+    .map((call) => {
+      const inCall = call.chain.find((entry) => entry.startsWith("in("));
+      const match = inCall?.match(/order_item_id, \[([^\]]*)\]/);
+      return match?.[1] ? match[1].split(",").map((id) => id.trim()) : [];
+    });
+}
+
 describe("getOrderProcessTargets — escopo raiz x filho (025 + 039)", () => {
+  it("lista todas as raízes de uma OF paginando acima do limite REST", async () => {
+    const rootIds = Array.from({ length: 1_001 }, (_, index) =>
+      `root-${String(index).padStart(4, "0")}`,
+    );
+    const { client, calls } = createClient({
+      order_items: rootIds.map((id) => ({
+        id,
+        parent_order_item_id: null,
+        order_id: "of-1",
+      })),
+    });
+
+    const result = await getOrderRootItemIdsByOrder(client, "of-1");
+
+    expect(result).toHaveLength(rootIds.length);
+    expect(result).toEqual(rootIds);
+    expect(
+      calls
+        .filter((call) => call.table === "order_items")
+        .map((call) => call.chain.find((entry) => entry.startsWith("range("))),
+    ).toEqual(["range(0, 999)", "range(1000, 1999)"]);
+  });
+
   it("KIT grava nos ITENS FILHOS (espelha a coluna exibida da gestão de OF)", async () => {
     const { client, calls } = ofComDoisFilhos("KIT", "NAO_APLICAVEL", "NAO_INICIADO");
 
@@ -177,6 +242,53 @@ describe("getOrderProcessTargets — escopo raiz x filho (025 + 039)", () => {
 
       expect(itemIdsConsultados(calls), `escopo do ${code}`).toEqual(["child-1", "child-2"]);
     }
+  });
+
+  it("pagina todos os itens de OFs grandes e consulta os processos em lotes", async () => {
+    const rootCount = 363;
+    const childCount = 848;
+    const items = [
+      ...Array.from({ length: rootCount }, (_, index) => ({
+        id: `root-${String(index).padStart(4, "0")}`,
+        parent_order_item_id: null,
+        order_id: "of-1",
+      })),
+      ...Array.from({ length: childCount }, (_, index) => ({
+        id: `child-${String(index).padStart(4, "0")}`,
+        parent_order_item_id: "root-0000",
+        order_id: "of-1",
+      })),
+    ];
+    const itemIds = items
+      .filter((item) => item.parent_order_item_id !== null)
+      .map((item) => item.id)
+      .sort();
+    const { client, calls } = createClient({
+      processes: [{ id: "proc-1", code: "KIT" }],
+      order_items: items,
+      production_processes: itemIds.map((orderItemId, index) => ({
+        id: `pp-${index}`,
+        order_item_id: orderItemId,
+        process_id: "proc-1",
+        status: "NAO_INICIADO",
+        quantity_planned: 1,
+        quantity_completed: 0,
+        notes: null,
+      })),
+    });
+
+    const targets = await getOrderProcessTargets(client, "of-1", "KIT");
+
+    const itemPageCalls = calls.filter((call) => call.table === "order_items");
+    expect(itemPageCalls.map((call) => call.chain.find((entry) => entry.startsWith("range(")))).toEqual([
+      "range(0, 999)",
+      "range(1000, 1999)",
+    ]);
+    expect(lotesDeItemIdsConsultados(calls).map((chunk) => chunk.length)).toEqual([
+      100, 100, 100, 100, 100, 100, 100, 100, 48,
+    ]);
+    expect(targets).toHaveLength(childCount);
+    expect(targets.map((target) => target.orderItemId)).toEqual(itemIds);
   });
 
   it("MP grava nos ITENS RAIZ", async () => {

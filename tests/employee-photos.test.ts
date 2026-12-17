@@ -4,8 +4,10 @@ vi.mock("server-only", () => ({}));
 
 import {
   detectEmployeePhotoMime,
+  getEmployeePhotoUrls,
   validateEmployeePhotoFile,
 } from "@/lib/repositories/employee-photos.repository";
+import type { SupabaseServer } from "@/lib/supabase/types";
 import { saveEmployeeSchema } from "@/lib/validators/employee.schema";
 
 describe("foto de funcionário", () => {
@@ -54,6 +56,30 @@ describe("foto de funcionário", () => {
     await expect(validateEmployeePhotoFile(oversized)).rejects.toThrow(
       "A foto deve ter no máximo 5 MB.",
     );
+  });
+
+  it("gera URLs em lotes, remove caminhos repetidos e mantém o mapa por caminho", async () => {
+    const createSignedUrls = vi.fn(async (paths: string[]) => ({
+      data: paths.map((path) => ({ path, signedUrl: `signed:${path}` })),
+      error: null,
+    }));
+    const client = {
+      storage: {
+        from: vi.fn(() => ({ createSignedUrls })),
+      },
+    } as unknown as SupabaseServer;
+    const paths = [
+      ...Array.from({ length: 205 }, (_, index) => `employee-${index}/photo.webp`),
+      "employee-0/photo.webp",
+      "",
+    ];
+
+    const urls = await getEmployeePhotoUrls(client, paths);
+
+    expect(createSignedUrls).toHaveBeenCalledTimes(3);
+    expect(createSignedUrls.mock.calls.map(([batch]) => batch.length)).toEqual([100, 100, 5]);
+    expect(urls["employee-0/photo.webp"]).toBe("signed:employee-0/photo.webp");
+    expect(Object.keys(urls)).toHaveLength(205);
   });
 
   it("mantém os dados da foto fora do schema de cadastro do funcionário", () => {

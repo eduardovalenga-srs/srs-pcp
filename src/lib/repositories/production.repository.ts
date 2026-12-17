@@ -2,6 +2,7 @@ import type { ProcessStatus, WeightGranularity } from "@/lib/constants/productio
 import { CHILD_SCOPED_PROCESS_CODES } from "@/lib/constants/processes";
 import type { ProductionOrderRowRecord, ProductionRowRecord, ProcessStatusValue } from "@/lib/types/database";
 import type { SupabaseServer } from "@/lib/supabase/types";
+import { collectAllPages, EXPORT_PAGE_SIZE } from "@/lib/utils/collect-pages";
 import type {
   CompletedWeightStats,
   OrderProcessCell,
@@ -327,28 +328,26 @@ export async function getOrderProcessTargets(
   if (itemScope !== null) {
     itemIds = [...itemScope];
   } else {
-    const { data: items, error: itemsError } = await client
-      .from("order_items")
-      .select("id, parent_order_item_id")
-      .eq("order_id", orderId);
-    assertOk(itemsError, "Não foi possível carregar os itens da OF");
+    const items = await collectAllPages(async (page) => {
+      const from = (page - 1) * EXPORT_PAGE_SIZE;
+      const { data, error, count } = await client
+        .from("order_items")
+        .select("id, parent_order_item_id", { count: "exact" })
+        .eq("order_id", orderId)
+        .order("id", { ascending: true })
+        .range(from, from + EXPORT_PAGE_SIZE - 1);
+      assertOk(error, "Não foi possível carregar os itens da OF");
+      return { rows: data ?? [], total: count ?? 0 };
+    });
 
     const isChildScope = CHILD_SCOPED_PROCESS_CODES.includes(processCode);
-    itemIds = (items ?? [])
+    itemIds = items
       .filter((item) =>
         isChildScope ? item.parent_order_item_id !== null : item.parent_order_item_id === null,
       )
       .map((item) => item.id);
   }
   if (itemIds.length === 0) return [];
-
-  const { data: rows, error: rowsError } = await client
-    .from("production_processes")
-    .select("id, order_item_id, status, quantity_planned, quantity_completed, notes")
-    .eq("process_id", process.id)
-    .in("order_item_id", itemIds);
-
-  assertOk(rowsError, "Não foi possível carregar os processos da OF");
 
   type Raw = {
     id: string;
@@ -359,7 +358,23 @@ export async function getOrderProcessTargets(
     notes: string | null;
   };
 
-  return ((rows ?? []) as unknown as Raw[]).map((row) => ({
+  // Filtros `in` são enviados na URL do PostgREST. Manter cada lote pequeno
+  // evita ultrapassar o limite de tamanho da URL em OFs com muitos itens.
+  const PROCESS_READ_CHUNK_SIZE = 100;
+  const rows: Raw[] = [];
+  for (let index = 0; index < itemIds.length; index += PROCESS_READ_CHUNK_SIZE) {
+    const itemIdChunk = itemIds.slice(index, index + PROCESS_READ_CHUNK_SIZE);
+    const { data: batchRows, error: batchError } = await client
+      .from("production_processes")
+      .select("id, order_item_id, status, quantity_planned, quantity_completed, notes")
+      .eq("process_id", process.id)
+      .in("order_item_id", itemIdChunk);
+
+    assertOk(batchError, "Não foi possível carregar os processos da OF");
+    rows.push(...((batchRows ?? []) as unknown as Raw[]));
+  }
+
+  return rows.map((row) => ({
     id: row.id,
     orderItemId: row.order_item_id,
     status: row.status as ProcessStatus,
@@ -367,6 +382,27 @@ export async function getOrderProcessTargets(
     quantityCompleted: toNumber(row.quantity_completed),
     notes: row.notes,
   }));
+}
+
+/** IDs das raízes da OF, paginados para montar a cadeia completa (raiz + filhos). */
+export async function getOrderRootItemIdsByOrder(
+  client: SupabaseServer,
+  orderId: string,
+): Promise<string[]> {
+  const roots = await collectAllPages(async (page) => {
+    const from = (page - 1) * EXPORT_PAGE_SIZE;
+    const { data, error, count } = await client
+      .from("order_items")
+      .select("id", { count: "exact" })
+      .eq("order_id", orderId)
+      .is("parent_order_item_id", null)
+      .order("id", { ascending: true })
+      .range(from, from + EXPORT_PAGE_SIZE - 1);
+    assertOk(error, "Não foi possível carregar os itens da OF");
+    return { rows: data ?? [], total: count ?? 0 };
+  });
+
+  return roots.map((item) => item.id);
 }
 
 /** Estatísticas do dashboard e dos cards. */

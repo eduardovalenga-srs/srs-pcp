@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getOrderProcessTargets: vi.fn<
     (client: unknown, orderId: string, processCode: string) => Promise<unknown[]>
   >(),
+  getOrderRootItemIdsByOrder: vi.fn<(client: unknown, orderId: string) => Promise<string[]>>(),
   // 092: escrita em lote (um UPDATE para todos os processos do lote).
   updateProductionProcessesStatus: vi.fn<
     (client: unknown, ids: readonly string[], status: string) => Promise<void>
@@ -32,6 +33,7 @@ vi.mock("@/lib/auth/guards", () => ({ requireCapability: mocks.requireCapability
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/repositories/production.repository", () => ({
   getOrderProcessTargets: mocks.getOrderProcessTargets,
+  getOrderRootItemIdsByOrder: mocks.getOrderRootItemIdsByOrder,
   updateProductionProcessesStatus: mocks.updateProductionProcessesStatus,
   insertProductionEvents: mocks.insertProductionEvents,
 }));
@@ -71,6 +73,7 @@ describe("updateProcessBatchAction (025 — edição em lote por OF)", () => {
     mocks.requireCapability.mockResolvedValue({ id: "user-1", role: "GESTOR" });
     mocks.createClient.mockResolvedValue({ name: "client" });
     mocks.getOrderProcessTargets.mockResolvedValue([]);
+    mocks.getOrderRootItemIdsByOrder.mockResolvedValue([]);
     mocks.updateProductionProcessesStatus.mockResolvedValue(undefined);
     mocks.insertProductionEvents.mockResolvedValue(undefined);
     mocks.getItemAggregates.mockResolvedValue(new Map());

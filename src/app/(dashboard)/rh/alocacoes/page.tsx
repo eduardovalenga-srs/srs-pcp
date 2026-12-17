@@ -87,36 +87,53 @@ export default async function EmployeeAllocationsPage() {
       getWorkforceAllocationSubworks(client),
     ]);
 
-    if (!external) {
-      [
-        simulations,
-        simulationSubworks,
-        simulationNodes,
-        simulationAssignments,
-      ] = await Promise.all([
-        getWorkforceAllocationSimulations(client),
-        getWorkforceAllocationSimulationSubworks(client),
-        getWorkforceAllocationSimulationNodes(client),
-        getWorkforceAllocationSimulationAssignments(client),
-      ]);
-    }
-
-    if (!external) {
-      const photoPaths = employeeRows
-        .map((employee) => employee.photo_path)
-        .filter((path): path is string => Boolean(path));
-      if (photoPaths.length > 0) {
-        try {
-          photoUrls = await getEmployeePhotoUrls(client, photoPaths);
-        } catch (error) {
-          // A tela de alocação continua funcional se o Storage estiver indisponível.
-          console.error(
-            "[alocacoes] Não foi possível gerar as URLs das fotos dos funcionários.",
-            error instanceof Error ? error.message : error,
-          );
-        }
-      }
-    }
+    const photoPaths = external
+      ? []
+      : employeeRows
+          .map((employee) => employee.photo_path)
+          .filter((path): path is string => Boolean(path));
+    const [simulationData, loadedPhotoUrls] = await Promise.all([
+      !external
+        ? Promise.all([
+            getWorkforceAllocationSimulations(client),
+            getWorkforceAllocationSimulationSubworks(client),
+            getWorkforceAllocationSimulationNodes(client),
+            getWorkforceAllocationSimulationAssignments(client),
+          ]).then(
+            ([
+              loadedSimulations,
+              loadedSimulationSubworks,
+              loadedSimulationNodes,
+              loadedSimulationAssignments,
+            ]) => ({
+              simulations: loadedSimulations,
+              subworks: loadedSimulationSubworks,
+              nodes: loadedSimulationNodes,
+              assignments: loadedSimulationAssignments,
+            }),
+          )
+        : Promise.resolve({
+            simulations: [],
+            subworks: [],
+            nodes: [],
+            assignments: [],
+          }),
+      photoPaths.length > 0
+        ? getEmployeePhotoUrls(client, photoPaths).catch((error: unknown) => {
+            // A tela de alocação continua funcional se o Storage estiver indisponível.
+            console.error(
+              "[alocacoes] Não foi possível gerar as URLs das fotos dos funcionários.",
+              error instanceof Error ? error.message : error,
+            );
+            return {};
+          })
+        : Promise.resolve({}),
+    ]);
+    simulations = simulationData.simulations;
+    simulationSubworks = simulationData.subworks;
+    simulationNodes = simulationData.nodes;
+    simulationAssignments = simulationData.assignments;
+    photoUrls = loadedPhotoUrls;
 
   } catch (error) {
     loadError = error;
