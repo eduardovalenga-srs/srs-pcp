@@ -8,16 +8,20 @@ import { hasPermission } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import {
-  getWorkforceAllocationRoles,
+  getActiveWorkforceAllocationAssignments,
   getWorkforceAllocationCostSettings,
+  getWorkforceAllocationRoleBillingPrices,
+  getWorkforceAllocationRoles,
   getWorkforceAllocationSubworks,
   getWorkforceAllocationWorks,
 } from "@/lib/repositories/workforce-allocation.repository";
 import type {
+  WorkforceAllocationRoleBillingPriceRow,
   WorkforceAllocationRoleRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
 } from "@/lib/types/database";
+import type { WorkforceAllocationAssignment } from "@/lib/types/workforce-allocation";
 
 export const metadata = { title: "Cargos e salários" };
 
@@ -37,19 +41,25 @@ export default async function WorkforceRolesPage() {
   let newWorks: WorkforceAllocationWorkRow[] = [];
   let newSubworks: WorkforceAllocationSubworkRow[] = [];
   let newRoles: WorkforceAllocationRoleRow[] = [];
+  let newPrices: WorkforceAllocationRoleBillingPriceRow[] = [];
+  let newAssignments: WorkforceAllocationAssignment[] = [];
   let newHoursByWork: Record<string, number> = {};
   let loadError: unknown = null;
   try {
     const client = await createClient();
-    const [works, subworks, roles, settings] = await Promise.all([
+    const [works, subworks, roles, settings, prices, assignments] = await Promise.all([
       getWorkforceAllocationWorks(client),
       getWorkforceAllocationSubworks(client),
       getWorkforceAllocationRoles(client),
       getWorkforceAllocationCostSettings(client),
+      getWorkforceAllocationRoleBillingPrices(client),
+      getActiveWorkforceAllocationAssignments(client),
     ]);
     newWorks = works;
     newSubworks = subworks;
     newRoles = roles;
+    newPrices = prices;
+    newAssignments = assignments;
     newHoursByWork = Object.fromEntries(
       settings.map((setting) => [setting.work_id, Number(setting.hours_per_month)]),
     );
@@ -79,6 +89,8 @@ export default async function WorkforceRolesPage() {
         works={newWorks}
         subworks={newSubworks}
         roles={newRoles}
+        billingPrices={newPrices}
+        assignments={newAssignments}
         hoursByWork={newHoursByWork}
         canManage={hasPermission(user.access, "rh.cargos.manage")}
         canManageCosts={hasPermission(user.access, "rh.costs.manage")}

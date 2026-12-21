@@ -195,22 +195,15 @@ export const NAV_ENTRIES: NavEntry[] = [
     items: [
       {
         type: "item",
-        href: "/gerencial/dre",
-        label: "DRE de mão de obra",
-        icon: ChartColumn,
-        permission: "gerencial.dre.view",
-      },
-      {
-        type: "item",
         href: "/gerencial/dre-custos",
-        label: "Projeção DRE",
+        label: "DRE Projeção Sal. Base",
         icon: ChartColumn,
         permission: "gerencial.dre_costs.view",
       },
       {
         type: "item",
         href: "/gerencial/dre-projecao-custo-func-cargo",
-        label: "DRE Projeção Custo Func Cargo",
+        label: "DRE Projeção Alocação",
         icon: ChartColumn,
         permission: "gerencial.dre_costs.view",
       },

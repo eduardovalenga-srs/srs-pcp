@@ -48,6 +48,21 @@ async function tableExists(name: string): Promise<boolean> {
 }
 
 describe("migrations", () => {
+  it("167 calcula EXP em lote sobre candidatos e limita processos aos itens raiz", async () => {
+    await asSuperUser(db);
+    const { rows } = await db.query<{ definition: string }>(
+      `select pg_get_functiondef(
+         'public.get_production_rows(text,text,text,text,text,date,text,text,integer,integer,text,text,text,text,text,numeric,numeric,numeric,numeric,date,date,integer,text)'::regprocedure
+       ) as definition`,
+    );
+    const definition = rows[0]?.definition ?? "";
+
+    expect(definition).toContain("public.order_exp_concluded_bulk(");
+    expect(definition).not.toContain("public.order_exp_concluded(");
+    expect(definition).toContain("scope_oi.parent_order_item_id is null");
+    expect(definition).toContain("from candidate_rows candidate");
+  });
+
   it("163 mantém opções de cargo seguras no contexto do usuário", async () => {
     await asSuperUser(db);
 

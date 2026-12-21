@@ -237,6 +237,122 @@ async function callRows(params: Record<string, unknown> = {}): Promise<RowResult
 }
 
 describe("get_production_rows", () => {
+  it("filtra janelas do Sequenciamento antes da página e calcula os cards do recorte", async () => {
+    const isolated = await createTestDatabase();
+    const scheduledDb = isolated.db;
+    await asSuperUser(scheduledDb);
+    try {
+      const { rows: orderRows } = await scheduledDb.query<{ id: string }>(
+        `insert into public.orders (code, type, customer_name, status, delivery_date)
+         values ('OF-SCHEDULE-CUT', 'OF', 'Cliente Schedule', 'EM_PRODUCAO', '2026-10-20')
+         returning id`,
+      );
+      const orderId = orderRows[0]?.id as string;
+      const items = [
+        {
+          parent: "SCHED-ACAB-NA",
+          description: "Somente processo atrasado",
+          quantity: 7,
+          acab: "NAO_APLICAVEL",
+          laser: "NAO_INICIADO",
+        },
+        {
+          parent: "SCHED-ACAB",
+          description: "Somente ACAB atrasado",
+          quantity: 5,
+          acab: "NAO_INICIADO",
+          laser: "CONCLUIDO",
+        },
+        {
+          parent: "SCHED-BOTH",
+          description: "Ambos atrasados",
+          quantity: 3,
+          acab: "NAO_INICIADO",
+          laser: "NAO_INICIADO",
+        },
+      ] as const;
+      for (const item of items) {
+        const { rows: itemRows } = await scheduledDb.query<{ id: string }>(
+          `insert into public.order_items
+             (order_id, family, parent_item, description, quantity, unit_weight_kg, delivery_date, status)
+           values ($1, 'ESTRUTURA', $2, $3, $4, 12.5, '2026-10-20', 'EM_PRODUCAO')
+           returning id`,
+          [orderId, item.parent, item.description, item.quantity],
+        );
+        const itemId = itemRows[0]?.id;
+        await scheduledDb.query(
+          `insert into public.production_processes
+             (order_item_id, process_id, status, quantity_planned, quantity_completed)
+           select $1, process.id, statuses.status, $2, $2
+             from (values
+               ('ACAB', $3::text),
+               ('LASER', $4::text),
+               ('QUALITY', 'NAO_INICIADO')
+             ) statuses(code, status)
+             join public.processes process on process.code = statuses.code`,
+          [itemId, item.quantity, item.acab, item.laser],
+        );
+      }
+
+      const queryScheduledRows = async (filters: {
+        acab?: boolean;
+        process?: boolean;
+        offset?: number;
+      }) => {
+        const { rows } = await scheduledDb.query<{
+          data: {
+            total: number;
+            qtyTotal: number;
+            overdue: { records: number; qty: number; weight: number };
+            acabamento: { records: number; qty: number; weight: number };
+            rows: { parent_item: string }[];
+          };
+        }>(
+          `select public.get_production_rows_scheduled(
+             p_search => 'OF-SCHEDULE-CUT',
+             p_today => '2026-10-10',
+             p_offset => $1,
+             p_limit => 1,
+             p_filter_acab_overdue => $2,
+             p_filter_process_overdue => $3,
+             p_acab_overdue_order_ids => array[$4::uuid],
+             p_process_overdue_by_code => jsonb_build_object(
+               'LASER', jsonb_build_array($4::text)
+             )
+           ) as data`,
+          [filters.offset ?? 0, filters.acab ?? false, filters.process ?? false, orderId],
+        );
+        return rows[0]?.data as {
+          total: number;
+          qtyTotal: number;
+          overdue: { records: number; qty: number; weight: number };
+          acabamento: { records: number; qty: number; weight: number };
+          rows: { parent_item: string }[];
+        };
+      };
+
+      const onlyAcab = await queryScheduledRows({ acab: true });
+      const onlyProcess = await queryScheduledRows({ process: true });
+      const both = await queryScheduledRows({ acab: true, process: true });
+
+      expect(onlyAcab.total).toBe(2);
+      expect(onlyAcab.qtyTotal).toBe(8);
+      expect(onlyAcab.overdue).toEqual({ records: 2, qty: 8, weight: 100 });
+      expect(onlyProcess.total).toBe(2);
+      expect(both.total).toBe(1);
+      expect(both.qtyTotal).toBe(3);
+      expect(both.overdue).toEqual({ records: 1, qty: 3, weight: 37.5 });
+      expect(both.acabamento.records).toBe(0);
+      expect(both.rows).toHaveLength(1);
+
+      const nextPage = await queryScheduledRows({ acab: true, process: true, offset: 1 });
+      expect(nextPage.rows).toEqual([]);
+      expect(nextPage.total).toBe(1);
+    } finally {
+      await isolated.close();
+    }
+  });
+
   it("retorna todos os itens com total e processos agregados", async () => {
     const rows = await callRows();
     expect(rows).toHaveLength(4);

@@ -131,6 +131,93 @@ export async function getProductionRows(
   return { rows, total, weightTotal, qtyTotal, overdue, expedition };
 }
 
+export interface ProductionScheduledPage {
+  rows: ProductionRow[];
+  total: number;
+  qtyTotal: number;
+  weightTotal: number;
+  overdue: ProductionResult["overdue"];
+  acabamento: ProductionResult["overdue"];
+}
+
+/**
+ * Aplica os recortes das janelas do Sequenciamento no banco, antes da
+ * paginação. A RPC base é executada uma vez para o conjunto filtrado inteiro;
+ * a aplicação recebe apenas a página e os agregados.
+ */
+export async function getProductionRowsScheduled(
+  client: SupabaseServer,
+  filters: ProductionFilters,
+  today: string,
+  schedule: {
+    filterAcabOverdue: boolean;
+    acabOverdueOrderIds: readonly string[];
+    processOverdueByCode: Readonly<Record<string, readonly string[]>>;
+  },
+): Promise<ProductionScheduledPage> {
+  const { data, error } = await client.rpc("get_production_rows_scheduled", {
+    p_search: filters.search || null,
+    p_order_status:
+      filters.orderStatus === "ATIVAS" || filters.orderStatus === "ALL"
+        ? null
+        : filters.orderStatus === "TODAS" ? "__ALL__" : filters.orderStatus,
+    p_process_code: filters.processCode === "ALL" ? null : filters.processCode,
+    p_process_status: filters.processStatus === "ALL" ? null : filters.processStatus,
+    p_delivery_filter: filters.delivery,
+    p_today: today,
+    p_sort: filters.sort,
+    p_sort_dir: filters.sortDir,
+    p_offset: (filters.page - 1) * filters.pageSize,
+    p_limit: filters.pageSize,
+    p_order_code: filters.orderCode || null,
+    p_customer: filters.customer || null,
+    p_family: filters.family || null,
+    p_parent_item: filters.parentItem || null,
+    p_description: filters.description || null,
+    p_qty_min: filters.qtyMin,
+    p_qty_max: filters.qtyMax,
+    p_weight_min: filters.weightMin,
+    p_weight_max: filters.weightMax,
+    p_delivery_from: filters.deliveryFrom,
+    p_delivery_to: filters.deliveryTo,
+    p_seq: filters.seq,
+    p_op: filters.op || null,
+    p_filter_acab_overdue: schedule.filterAcabOverdue,
+    p_filter_process_overdue: filters.processOverdue,
+    p_acab_overdue_order_ids: [...schedule.acabOverdueOrderIds],
+    p_process_overdue_by_code: Object.fromEntries(
+      Object.entries(schedule.processOverdueByCode).map(([code, orderIds]) => [
+        code,
+        [...orderIds],
+      ]),
+    ),
+  });
+  assertOk(error, "Não foi possível carregar a página agendada da Fábrica 2");
+
+  const payload = (data ?? {}) as unknown as {
+    rows?: ProductionRowRecord[];
+    total?: number | string;
+    qtyTotal?: number | string;
+    weightTotal?: number | string;
+    overdue?: { records?: number | string; qty?: number | string; weight?: number | string };
+    acabamento?: { records?: number | string; qty?: number | string; weight?: number | string };
+  };
+  const totals = (value: typeof payload.overdue) => ({
+    records: Number(value?.records ?? 0),
+    qty: Number(value?.qty ?? 0),
+    weight: roundWeight(Number(value?.weight ?? 0)),
+  });
+
+  return {
+    rows: (payload.rows ?? []).map((row) => mapProductionRow(row)),
+    total: Number(payload.total ?? 0),
+    qtyTotal: Number(payload.qtyTotal ?? 0),
+    weightTotal: roundWeight(Number(payload.weightTotal ?? 0)),
+    overdue: totals(payload.overdue),
+    acabamento: totals(payload.acabamento),
+  };
+}
+
 /** Resumos dos cards da Fábrica 2 a partir do conjunto filtrado, sem carregar todas as linhas. */
 export async function getFabrica2FilteredSummary(
   client: SupabaseServer,

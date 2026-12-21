@@ -6,6 +6,7 @@ import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { WorkforceRoleBillingPricesManager } from "@/components/rh/WorkforceRoleBillingPricesManager";
 import {
   Dialog,
   DialogContent,
@@ -27,11 +28,13 @@ import {
   WORKFORCE_ROLE_BASE_LEVEL,
   compareWorkforceRoleLevels,
   groupWorkforceRolesByCargo,
+  type WorkforceAllocationAssignment,
   type WorkforceAllocationRole,
   type WorkforceAllocationSubwork,
   type WorkforceAllocationWork,
   type WorkforceRoleLevel,
 } from "@/lib/types/workforce-allocation";
+import type { WorkforceAllocationRoleBillingPriceRow } from "@/lib/types/database";
 import { formatCurrency } from "@/lib/workforce-costs";
 import { calculateWorkforceRoleSalaries } from "@/lib/workforce-role-salaries";
 
@@ -67,6 +70,8 @@ export function WorkforceAllocationRolesManager({
   works,
   subworks,
   roles,
+  billingPrices,
+  assignments,
   hoursByWork,
   canManage,
   canManageCosts,
@@ -74,6 +79,8 @@ export function WorkforceAllocationRolesManager({
   works: WorkforceAllocationWork[];
   subworks: WorkforceAllocationSubwork[];
   roles: WorkforceAllocationRole[];
+  billingPrices: WorkforceAllocationRoleBillingPriceRow[];
+  assignments: WorkforceAllocationAssignment[];
   hoursByWork: Record<string, number>;
   canManage: boolean;
   canManageCosts: boolean;
@@ -508,6 +515,16 @@ export function WorkforceAllocationRolesManager({
               </div>
             )}
           </section>
+
+          <WorkforceRoleBillingPricesManager
+            workId={workId}
+            subworks={subworks}
+            roles={roles}
+            prices={billingPrices}
+            hoursPerMonth={Number(hours) || 160}
+            assignments={assignments}
+            canManage={canManage}
+          />
 
           <Dialog
             open={editDraft !== null}

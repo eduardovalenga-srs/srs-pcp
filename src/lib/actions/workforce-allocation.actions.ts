@@ -14,6 +14,7 @@ import {
   createWorkforceAllocationRoles,
   createWorkforceAllocationWork,
   createWorkforceAllocationNode,
+  deleteWorkforceAllocationRoleBillingPrice,
   deleteWorkforceAllocationRoleGroup,
   deleteWorkforceAllocationSubwork,
   deleteWorkforceAllocationSubtree,
@@ -22,6 +23,8 @@ import {
   getWorkforceAllocationNodeById,
   setWorkforceAllocationNodeActive,
   setWorkforceAllocationRoleActive,
+  setWorkforceAllocationRoleBillingPriceActive,
+  saveWorkforceAllocationRoleBillingPrice,
   saveWorkforceAllocationSubworkCostTables,
   saveWorkforceAllocationTableAssignments,
   saveWorkforceAllocationCostSettings,
@@ -52,6 +55,9 @@ import {
   updateWorkforceRoleGroupSchema,
   deleteWorkforceRoleGroupSchema,
   setWorkforceRoleActiveSchema,
+  saveWorkforceRoleBillingPriceSchema,
+  setWorkforceRoleBillingPriceActiveSchema,
+  deleteWorkforceRoleBillingPriceSchema,
   saveWorkforceSubworkCostTablesSchema,
   saveWorkforceAllocationTableAssignmentsSchema,
   saveWorkforceAllocationCostSettingsSchema,
@@ -76,6 +82,9 @@ import {
   type UpdateWorkforceRoleGroupInput,
   type DeleteWorkforceRoleGroupInput,
   type SetWorkforceRoleActiveInput,
+  type SaveWorkforceRoleBillingPriceInput,
+  type SetWorkforceRoleBillingPriceActiveInput,
+  type DeleteWorkforceRoleBillingPriceInput,
   type SaveWorkforceSubworkCostTablesInput,
   type SaveWorkforceAllocationTableAssignmentsInput,
   type SaveWorkforceAllocationCostSettingsInput,
@@ -485,6 +494,79 @@ export async function setWorkforceRoleActiveAction(
     revalidateAllocationViews();
     revalidatePath("/rh/cargos");
     return { success: true, message: parsed.data.active ? "Cargo reativado." : "Cargo inativado." };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
+  }
+}
+
+export async function saveWorkforceRoleBillingPriceAction(
+  input: SaveWorkforceRoleBillingPriceInput,
+): Promise<WorkforceAllocationActionResult> {
+  const parsed = saveWorkforceRoleBillingPriceSchema.safeParse(input);
+  if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+  try {
+    const user = await requirePermission("rh.cargos.manage");
+    const client = await createClient();
+    const workId = await getRoleGroupWorkId(client, parsed.data.roleIds);
+    if (!(await isWorkInScope(client, user.access, workId))) {
+      return { success: false, message: "A obra está fora do seu escopo de acesso." };
+    }
+    await saveWorkforceAllocationRoleBillingPrice(client, {
+      id: parsed.data.id ?? null,
+      roleIds: parsed.data.roleIds,
+      subworkId: parsed.data.subworkId,
+      hourlyRate: parsed.data.hourlyRate,
+      validFrom: parsed.data.validFrom,
+      validTo: parsed.data.validTo ?? null,
+      active: parsed.data.active ?? true,
+    });
+    revalidatePath("/rh/cargos");
+    revalidatePath("/gerencial/dre-projecao-custo-func-cargo");
+    return {
+      success: true,
+      message: parsed.data.id
+        ? "Preço de faturamento atualizado."
+        : "Preço de faturamento cadastrado.",
+    };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
+  }
+}
+
+export async function setWorkforceRoleBillingPriceActiveAction(
+  input: SetWorkforceRoleBillingPriceActiveInput,
+): Promise<WorkforceAllocationActionResult> {
+  const parsed = setWorkforceRoleBillingPriceActiveSchema.safeParse(input);
+  if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+  try {
+    await requirePermission("rh.cargos.manage");
+    const client = await createClient();
+    await setWorkforceAllocationRoleBillingPriceActive(client, parsed.data.id, parsed.data.active);
+    revalidatePath("/rh/cargos");
+    revalidatePath("/gerencial/dre-projecao-custo-func-cargo");
+    return {
+      success: true,
+      message: parsed.data.active
+        ? "Preço de faturamento reativado."
+        : "Preço de faturamento inativado.",
+    };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
+  }
+}
+
+export async function deleteWorkforceRoleBillingPriceAction(
+  input: DeleteWorkforceRoleBillingPriceInput,
+): Promise<WorkforceAllocationActionResult> {
+  const parsed = deleteWorkforceRoleBillingPriceSchema.safeParse(input);
+  if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+  try {
+    await requirePermission("rh.cargos.manage");
+    const client = await createClient();
+    await deleteWorkforceAllocationRoleBillingPrice(client, parsed.data.id);
+    revalidatePath("/rh/cargos");
+    revalidatePath("/gerencial/dre-projecao-custo-func-cargo");
+    return { success: true, message: "Preço de faturamento excluído." };
   } catch (error) {
     return { success: false, message: errorMessage(error) };
   }

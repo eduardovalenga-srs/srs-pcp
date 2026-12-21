@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ProcessCell, ProductionResult, ProductionRow, ProcessDefinition } from "@/lib/types/production";
+import type { ProcessCell, ProductionFilters, ProductionResult, ProductionRow, ProcessDefinition } from "@/lib/types/production";
 import type { OrderScheduleIndex } from "@/lib/types/scheduling";
 import { parseProductionFilters } from "@/lib/utils/filters";
-import { isProcessOverdue } from "@/lib/utils/production";
+import { isAcabOverdue, isProcessOverdue, productionRowsTotals } from "@/lib/utils/production";
 
 /**
  * 051 — opção "Atrasados" dos filtros de PROCESSO da Fábrica 2:
@@ -11,8 +11,8 @@ import { isProcessOverdue } from "@/lib/utils/production";
  *  - a REGRA: início previsto da janela anterior à data de referência e o
  *    processo ainda não concluído (a mesma data que a célula pinta de
  *    vermelho); por coluna ou por qualquer processo (filtro do grupo);
- *  - o RECORTE: varredura do conjunto filtrado inteiro + paginação em
- *    memória, combinando por E com o "Atrasados" do ACAB (`entrega=OVERDUE`).
+ *  - o RECORTE: conjunto filtrado + paginação no banco, combinando por E
+ *    com o "Atrasados" do ACAB (`entrega=OVERDUE`).
  *
  * Entrega em 2020 (janelas vencidas) e em 2099 (janela futura): os casos
  * ficam estáveis em qualquer data de execução.
@@ -24,8 +24,9 @@ vi.mock("@/lib/repositories/orders.repository", () => ({
   getOrderFamilyAbbreviations: vi.fn().mockResolvedValue(new Map()),
 }));
 
-const { getProductionRowsMock, getActiveProcessesMock } = vi.hoisted(() => ({
+const { getProductionRowsMock, getProductionRowsScheduledMock, getActiveProcessesMock } = vi.hoisted(() => ({
   getProductionRowsMock: vi.fn(),
+  getProductionRowsScheduledMock: vi.fn(),
   getActiveProcessesMock: vi.fn(),
 }));
 
@@ -58,6 +59,7 @@ const SCHEDULE: OrderScheduleIndex = {
 vi.mock("@/lib/repositories/production.repository", () => ({
   getActiveProcesses: getActiveProcessesMock,
   getProductionRows: getProductionRowsMock,
+  getProductionRowsScheduled: getProductionRowsScheduledMock,
   getEventsByItemId: vi.fn(),
   getOrderProcessTargets: vi.fn(),
   getProductionOrderRows: vi.fn(),
@@ -209,7 +211,63 @@ const ALL_ROWS = [atraso, qualConcluido, acabOk, futuro];
 beforeEach(() => {
   getActiveProcessesMock.mockReset();
   getProductionRowsMock.mockReset();
+  getProductionRowsScheduledMock.mockReset();
   getActiveProcessesMock.mockResolvedValue(CATALOG);
+  getProductionRowsScheduledMock.mockImplementation(
+    async (
+      _client: unknown,
+      filters: ProductionFilters,
+      today: string,
+      schedule: {
+        filterAcabOverdue: boolean;
+        acabOverdueOrderIds: readonly string[];
+        processOverdueByCode: Readonly<Record<string, readonly string[]>>;
+      },
+    ) => {
+      const selected = ALL_ROWS.filter((item) => {
+        if (
+          schedule.filterAcabOverdue &&
+          (!schedule.acabOverdueOrderIds.includes(item.orderId) ||
+            !item.processes.ACAB ||
+            item.processes.ACAB.status === "NAO_APLICAVEL" ||
+            item.processes.ACAB.status === "CONCLUIDO")
+        ) {
+          return false;
+        }
+        if (
+          filters.processOverdue &&
+          !Object.entries(schedule.processOverdueByCode).some(([code, orderIds]) => {
+            const status = item.processes[code]?.status;
+            return (
+              orderIds.includes(item.orderId) &&
+              status !== undefined &&
+              status !== "NAO_APLICAVEL" &&
+              status !== "CONCLUIDO"
+            );
+          })
+        ) {
+          return false;
+        }
+        return true;
+      });
+      const overdue = productionRowsTotals(
+        selected.filter((item) => isAcabOverdue(item, SCHEDULE, today)),
+      );
+      const acabamento = productionRowsTotals(
+        selected.filter((item) => item.processes.ACAB?.status === "CONCLUIDO"),
+      );
+      const totals = productionRowsTotals(selected);
+      const start = (filters.page - 1) * filters.pageSize;
+      return {
+        rows: selected.slice(start, start + filters.pageSize),
+        total: selected.length,
+        qtyTotal: totals.qty,
+        weightTotal: totals.weight,
+        overdue,
+        acabamento,
+      };
+    },
+  );
 });
 
 describe("isProcessOverdue — regra do filtro 'Atrasados' (051)", () => {
@@ -277,15 +335,20 @@ describe("getProductionPage — filtro de processo 'Atrasados' (051)", () => {
       parseProductionFilters({ processo: "QUALITY", procsatrasado: "1" }),
     );
 
-    // A RPC já reduz o conjunto ao item que TEM o processo (situação = ALL);
-    // o recorte de data continua em memória.
-    expect(getProductionRowsMock).toHaveBeenCalled();
-    const rpcFilters = getProductionRowsMock.mock.calls[0][1] as {
+    // A RPC reduz o conjunto aos itens do processo escolhido com janela vencida.
+    expect(getProductionRowsScheduledMock).toHaveBeenCalled();
+    const rpcFilters = getProductionRowsScheduledMock.mock.calls[0][1] as {
       processCode: string;
       processStatus: string;
     };
     expect(rpcFilters.processCode).toBe("QUALITY");
     expect(rpcFilters.processStatus).toBe("ALL");
+    const scheduleArgs = getProductionRowsScheduledMock.mock.calls[0][3] as {
+      processOverdueByCode: Record<string, string[]>;
+    };
+    expect(scheduleArgs.processOverdueByCode).toEqual({
+      QUALITY: ["atraso", "qual-concluido", "acab-ok"],
+    });
 
     // QUALITY vencido em "atraso" e "acab-ok"; "qual-concluido" ficou de fora.
     expect(page.rows.map((item) => item.orderItemId)).toEqual(["atraso", "acab-ok"]);
@@ -294,9 +357,7 @@ describe("getProductionPage — filtro de processo 'Atrasados' (051)", () => {
     expect(page.weightTotal).toBe(12);
   });
 
-  it("pagina em memória sobre o recorte (a página da tela não vem da RPC)", async () => {
-    getProductionRowsMock.mockResolvedValue(result(ALL_ROWS));
-
+  it("pagina no banco depois de aplicar os recortes agendados", async () => {
     const page = await getProductionPage(
       {} as never,
       parseProductionFilters({ procsatrasado: "1", pagina: "2", porpagina: "2" }),
@@ -304,23 +365,23 @@ describe("getProductionPage — filtro de processo 'Atrasados' (051)", () => {
 
     expect(page.total).toBe(3);
     expect(page.rows.map((item) => item.orderItemId)).toEqual(["acab-ok"]);
-    for (const call of getProductionRowsMock.mock.calls) {
-      expect((call[1] as { pageSize: number }).pageSize).toBe(1000);
-    }
+    expect(getProductionRowsScheduledMock.mock.calls[0]?.[1]).toMatchObject({
+      page: 2,
+      pageSize: 2,
+    });
   });
 
   it("combina por E com o 'Atrasados' do ACAB (entrega=OVERDUE)", async () => {
-    getProductionRowsMock.mockResolvedValue(result(ALL_ROWS));
-
     const page = await getProductionPage(
       {} as never,
       parseProductionFilters({ procsatrasado: "1", entrega: "OVERDUE" }),
     );
 
-    // O recorte antigo do banco é desligado para a comparação do ACAB em memória.
-    for (const call of getProductionRowsMock.mock.calls) {
-      expect((call[1] as { delivery: string }).delivery).toBe("ALL");
-    }
+    // O filtro por entrega "OVERDUE" do banco é neutralizado na RPC base;
+    // a RPC agendada aplica o recorte pelo início da janela ACAB.
+    expect(getProductionRowsScheduledMock.mock.calls[0]?.[1]).toMatchObject({
+      delivery: "ALL",
+    });
 
     // Interseção: processos vencidos E ACAB vencido (o "acab-ok" sai aqui).
     expect(page.rows.map((item) => item.orderItemId)).toEqual(["atraso", "qual-concluido"]);

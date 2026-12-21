@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  clearWorkforceRoleGroupEpiOverrideAction,
   deleteWorkforceEpiAction,
   saveWorkforceEpiAction,
   saveWorkforceRoleGroupEpisAction,
@@ -16,13 +17,17 @@ import {
 } from "@/lib/actions/workforce-epi.actions";
 import type {
   WorkforceAllocationRoleRow,
+  WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
   WorkforceEpiFrequencyValue,
   WorkforceEpiRow,
   WorkforceRoleEpiRow,
+  WorkforceRoleSubworkEpiOverrideRow,
+  WorkforceRoleSubworkEpiRow,
 } from "@/lib/types/database";
 import { groupWorkforceRolesByCargo } from "@/lib/types/workforce-allocation";
 import {
+  hasWorkforceRoleSubworkEpiOverride,
   WORKFORCE_EPI_FREQUENCY_LABEL,
 } from "@/lib/workforce-epis";
 import { formatCurrency } from "@/lib/workforce-costs";
@@ -40,7 +45,7 @@ const FREQUENCIES = Object.keys(
 ) as WorkforceEpiFrequencyValue[];
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 
-function assignmentDraftForRole(
+function baseAssignmentDraftForRole(
   roleId: string,
   roleEpis: WorkforceRoleEpiRow[],
 ): Record<string, WorkforceEpiFrequencyValue> {
@@ -49,6 +54,42 @@ function assignmentDraftForRole(
       .filter((item) => item.role_id === roleId)
       .map((item) => [item.epi_id, item.replacement_frequency]),
   );
+}
+
+function subworkAssignmentDraftForRole(
+  roleId: string,
+  subworkId: string,
+  subworkEpis: WorkforceRoleSubworkEpiRow[],
+): Record<string, WorkforceEpiFrequencyValue> {
+  return Object.fromEntries(
+    subworkEpis
+      .filter((item) => item.role_id === roleId && item.subwork_id === subworkId)
+      .map((item) => [item.epi_id, item.replacement_frequency]),
+  );
+}
+
+function effectiveAssignmentDraftForRole(input: {
+  roleId: string;
+  subworkId: string;
+  roleEpis: WorkforceRoleEpiRow[];
+  subworkEpis: WorkforceRoleSubworkEpiRow[];
+  subworkOverrides: WorkforceRoleSubworkEpiOverrideRow[];
+}): Record<string, WorkforceEpiFrequencyValue> {
+  if (
+    input.subworkId &&
+    hasWorkforceRoleSubworkEpiOverride(
+      input.subworkOverrides,
+      input.roleId,
+      input.subworkId,
+    )
+  ) {
+    return subworkAssignmentDraftForRole(
+      input.roleId,
+      input.subworkId,
+      input.subworkEpis,
+    );
+  }
+  return baseAssignmentDraftForRole(input.roleId, input.roleEpis);
 }
 
 function sameAssignments(
@@ -66,13 +107,19 @@ export function WorkforceEpisManager({
   epis,
   roles,
   works,
+  subworks,
   roleEpis,
+  subworkEpis,
+  subworkOverrides,
   canManage,
 }: {
   epis: WorkforceEpiRow[];
   roles: WorkforceAllocationRoleRow[];
   works: WorkforceAllocationWorkRow[];
+  subworks: WorkforceAllocationSubworkRow[];
   roleEpis: WorkforceRoleEpiRow[];
+  subworkEpis: WorkforceRoleSubworkEpiRow[];
+  subworkOverrides: WorkforceRoleSubworkEpiOverrideRow[];
   canManage: boolean;
 }) {
   const router = useRouter();
@@ -80,11 +127,17 @@ export function WorkforceEpisManager({
   const [draft, setDraft] = useState<EpiDraft>(EMPTY_DRAFT);
   const [search, setSearch] = useState("");
   const [workId, setWorkId] = useState(works.find((work) => work.active)?.id ?? "");
+  const workSubworks = useMemo(
+    () =>
+      subworks.filter((subwork) => subwork.work_id === workId && subwork.active),
+    [subworks, workId],
+  );
   const workGroups = useMemo(
     () => groupWorkforceRolesByCargo(roles.filter((role) => role.work_id === workId)),
     [roles, workId],
   );
   const [groupKey, setGroupKey] = useState(workGroups[0]?.key ?? "");
+  const [subworkId, setSubworkId] = useState("");
   const selectedGroup = workGroups.find((group) => group.key === groupKey) ?? workGroups[0];
   const groupRoleIds = useMemo(
     () => new Set(selectedGroup?.roles.map((role) => role.id) ?? []),
@@ -92,20 +145,30 @@ export function WorkforceEpisManager({
   );
   const representativeRoleId = selectedGroup?.roles[0]?.id ?? "";
   const [assignmentSearch, setAssignmentSearch] = useState("");
+  const scopeKey = selectedGroup ? `${selectedGroup.key}::${subworkId || "default"}` : "";
   const [assignmentsDraft, setAssignmentsDraft] = useState<{
-    groupKey: string;
+    scopeKey: string;
     items: Record<string, WorkforceEpiFrequencyValue>;
-  }>(() => ({
-    groupKey: workGroups[0]?.key ?? "",
-    items: assignmentDraftForRole(workGroups[0]?.roles[0]?.id ?? "", roleEpis),
-  }));
+  }>(() => {
+    const firstGroup = workGroups[0];
+    return {
+      scopeKey: firstGroup ? `${firstGroup.key}::default` : "",
+      items: baseAssignmentDraftForRole(firstGroup?.roles[0]?.id ?? "", roleEpis),
+    };
+  });
 
-  // Mantém a edição local no cargo selecionado; ao trocar de cargo, a lista
-  // volta a ser a do primeiro nível do novo grupo, sem efeito de sincronização.
+  // Mantém a edição local no cargo/sub-obra selecionados; ao trocar de escopo,
+  // a lista volta a ser a efetiva do novo escopo, sem efeito de sincronização.
   const assignments =
-    assignmentsDraft.groupKey === (selectedGroup?.key ?? "")
+    assignmentsDraft.scopeKey === scopeKey
       ? assignmentsDraft.items
-      : assignmentDraftForRole(representativeRoleId, roleEpis);
+      : effectiveAssignmentDraftForRole({
+          roleId: representativeRoleId,
+          subworkId,
+          roleEpis,
+          subworkEpis,
+          subworkOverrides,
+        });
 
   function updateAssignments(
     updater: (
@@ -113,23 +176,45 @@ export function WorkforceEpisManager({
     ) => Record<string, WorkforceEpiFrequencyValue>,
   ) {
     setAssignmentsDraft({
-      groupKey: selectedGroup?.key ?? "",
+      scopeKey,
       items: updater(assignments),
     });
   }
 
+  const selectedSubwork = workSubworks.find((subwork) => subwork.id === subworkId);
+  const overrideExists = Boolean(
+    subworkId &&
+      representativeRoleId &&
+      hasWorkforceRoleSubworkEpiOverride(subworkOverrides, representativeRoleId, subworkId),
+  );
+
   const divergentLevels = useMemo(() => {
     if (!selectedGroup || selectedGroup.roles.length <= 1) return [];
-    const reference = assignmentDraftForRole(selectedGroup.roles[0].id, roleEpis);
+    const effectiveForRole = (roleId: string) =>
+      effectiveAssignmentDraftForRole({
+        roleId,
+        subworkId,
+        roleEpis,
+        subworkEpis,
+        subworkOverrides,
+      });
+    const reference = effectiveForRole(selectedGroup.roles[0].id);
     return selectedGroup.roles
       .slice(1)
-      .filter((role) => !sameAssignments(reference, assignmentDraftForRole(role.id, roleEpis)))
+      .filter((role) => !sameAssignments(reference, effectiveForRole(role.id)))
       .map((role) => role.level);
-  }, [selectedGroup, roleEpis]);
+  }, [selectedGroup, subworkId, roleEpis, subworkEpis, subworkOverrides]);
 
-  const groupEpis = useMemo(
-    () => roleEpis.filter((item) => groupRoleIds.has(item.role_id)),
-    [roleEpis, groupRoleIds],
+  const scopeAssignedEpis = useMemo(
+    () => [
+      ...roleEpis.filter((item) => groupRoleIds.has(item.role_id)),
+      ...(subworkId
+        ? subworkEpis.filter(
+            (item) => groupRoleIds.has(item.role_id) && item.subwork_id === subworkId,
+          )
+        : []),
+    ],
+    [roleEpis, subworkEpis, groupRoleIds, subworkId],
   );
   const filteredEpis = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("pt-BR");
@@ -142,13 +227,13 @@ export function WorkforceEpisManager({
     return epis
       .filter(
         (epi) =>
-          epi.active || groupEpis.some((assignment) => assignment.epi_id === epi.id),
+          epi.active || scopeAssignedEpis.some((assignment) => assignment.epi_id === epi.id),
       )
       .filter((epi) =>
         `${epi.name} ${epi.ca}`.toLocaleLowerCase("pt-BR").includes(query),
       )
       .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"));
-  }, [epis, groupEpis, assignmentSearch]);
+  }, [epis, scopeAssignedEpis, assignmentSearch]);
 
   function resetDraft() {
     setDraft(EMPTY_DRAFT);
@@ -203,6 +288,7 @@ export function WorkforceEpisManager({
     startTransition(async () => {
       const result = await saveWorkforceRoleGroupEpisAction({
         roleIds: selectedGroup.roles.map((role) => role.id),
+        subworkId: subworkId || null,
         items: Object.entries(assignments).map(([epiId, replacementFrequency]) => ({
           epiId,
           replacementFrequency,
@@ -217,25 +303,44 @@ export function WorkforceEpisManager({
     });
   }
 
+  function clearOverride() {
+    if (!selectedGroup || !subworkId) return;
+    if (
+      !window.confirm(
+        `Restaurar a lista padrão do cargo na sub-obra “${selectedSubwork?.name ?? ""}”?`,
+      )
+    ) {
+      return;
+    }
+    startTransition(async () => {
+      const result = await clearWorkforceRoleGroupEpiOverrideAction({
+        roleIds: selectedGroup.roles.map((role) => role.id),
+        subworkId,
+      });
+      if (!result.success) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.message);
+      setAssignmentsDraft({
+        scopeKey,
+        items: baseAssignmentDraftForRole(representativeRoleId, roleEpis),
+      });
+      router.refresh();
+    });
+  }
+
   function changeWork(nextWorkId: string) {
     const nextGroups = groupWorkforceRolesByCargo(
       roles.filter((role) => role.work_id === nextWorkId),
     );
     setWorkId(nextWorkId);
+    setSubworkId("");
     setGroupKey(nextGroups[0]?.key ?? "");
-    setAssignmentsDraft({
-      groupKey: nextGroups[0]?.key ?? "",
-      items: assignmentDraftForRole(nextGroups[0]?.roles[0]?.id ?? "", roleEpis),
-    });
   }
 
   function changeGroup(nextGroupKey: string) {
     setGroupKey(nextGroupKey);
-    const nextGroup = workGroups.find((group) => group.key === nextGroupKey);
-    setAssignmentsDraft({
-      groupKey: nextGroupKey,
-      items: assignmentDraftForRole(nextGroup?.roles[0]?.id ?? "", roleEpis),
-    });
   }
 
   function startEditing(epi: WorkforceEpiRow) {
@@ -405,9 +510,10 @@ export function WorkforceEpisManager({
         <div>
           <h2 className="text-lg font-semibold">EPIs necessários por cargo</h2>
           <p className="text-sm text-muted-foreground">
-            Selecione os EPIs e informe a frequência de troca uma única vez para o cargo. Ao salvar,
-            a mesma lista é replicada para todos os níveis cadastrados. O custo mensal considera uma
-            unidade por funcionário em cada ciclo de troca.
+            Configure a lista padrão do cargo, replicada para todos os níveis, ou uma lista
+            específica para uma sub-obra. A lista específica substitui a padrão apenas para os
+            funcionários alocados naquela sub-obra. O custo mensal considera uma unidade por
+            funcionário em cada ciclo de troca.
           </p>
         </div>
 
@@ -417,7 +523,7 @@ export function WorkforceEpisManager({
           </p>
         ) : (
           <>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <Label htmlFor="workforce-epi-work">Obra</Label>
                 <select
@@ -448,13 +554,33 @@ export function WorkforceEpisManager({
                   ))}
                 </select>
               </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="workforce-epi-subwork">Abrangência dos EPIs</Label>
+                <select
+                  id="workforce-epi-subwork"
+                  className={selectClass}
+                  value={subworkId}
+                  onChange={(event) => setSubworkId(event.target.value)}
+                  disabled={pending || workSubworks.length === 0}
+                >
+                  <option value="">Lista padrão do cargo (todas as sub-obras)</option>
+                  {workSubworks.map((subwork) => (
+                    <option key={subwork.id} value={subwork.id}>
+                      {subwork.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {selectedGroup ? (
               <form onSubmit={saveGroupEpis} className="space-y-3">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <p className="text-sm font-medium">{selectedGroup.name}</p>
+                    <p className="text-sm font-medium">
+                      {selectedGroup.name}
+                      {selectedSubwork ? ` · ${selectedSubwork.name}` : " · lista padrão"}
+                    </p>
                     <p className="text-xs text-muted-foreground">
                       Níveis: {selectedGroup.roles.map((role) => role.level).join(", ")}
                     </p>
@@ -468,11 +594,30 @@ export function WorkforceEpisManager({
                   />
                 </div>
 
+                {subworkId ? (
+                  <p
+                    className={
+                      overrideExists
+                        ? "rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                        : "rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200"
+                    }
+                  >
+                    {overrideExists
+                      ? "Esta sub-obra possui uma lista específica, que substitui a lista padrão do cargo."
+                      : "Esta sub-obra ainda usa a lista padrão do cargo. Ao salvar, será criada uma lista específica para ela."}
+                  </p>
+                ) : (
+                  <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                    Lista padrão usada por todas as sub-obras que não tenham uma lista específica.
+                  </p>
+                )}
+
                 {divergentLevels.length > 0 ? (
                   <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-                    Os níveis {divergentLevels.join(", ")} têm EPIs diferentes dos demais. A lista
-                    abaixo é do nível {selectedGroup.roles[0].level} e, ao salvar, será replicada
-                    para todos os níveis.
+                    Os níveis {divergentLevels.join(", ")} têm EPIs diferentes dos demais
+                    {selectedSubwork ? ` na sub-obra ${selectedSubwork.name}` : " na lista padrão"}.
+                    A lista abaixo é do nível {selectedGroup.roles[0].level} e, ao salvar, será
+                    replicada para todos os níveis.
                   </p>
                 ) : null}
 
@@ -530,7 +675,7 @@ export function WorkforceEpisManager({
                                         <label key={value} className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs">
                                           <input
                                             type="radio"
-                                            name={`epi-frequency-${selectedGroup.key}-${epi.id}`}
+                                            name={`epi-frequency-${selectedGroup.key}-${subworkId || "default"}-${epi.id}`}
                                             value={value}
                                             checked={frequency === value}
                                             onChange={() =>
@@ -560,12 +705,29 @@ export function WorkforceEpisManager({
                 {canManage ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs text-muted-foreground">
-                      {selectedGroup.roles.length} nível(is) receberão esta lista.
+                      {subworkId
+                        ? overrideExists
+                          ? `${selectedGroup.roles.length} nível(is) usam esta lista específica nesta sub-obra.`
+                          : `Ao salvar, esta lista substituirá a padrão nesta sub-obra para ${selectedGroup.roles.length} nível(is).`
+                        : `${selectedGroup.roles.length} nível(is) receberão esta lista padrão.`}
                     </p>
-                    <Button type="submit" disabled={pending || !selectedGroup.roles.length}>
-                      {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
-                      Salvar EPIs do cargo
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      {subworkId && overrideExists ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={clearOverride}
+                          disabled={pending}
+                        >
+                          <X className="h-4 w-4" aria-hidden />
+                          Restaurar lista padrão
+                        </Button>
+                      ) : null}
+                      <Button type="submit" disabled={pending || !selectedGroup.roles.length}>
+                        {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
+                        {subworkId ? "Salvar EPIs da sub-obra" : "Salvar EPIs do cargo"}
+                      </Button>
+                    </div>
                   </div>
                 ) : null}
               </form>

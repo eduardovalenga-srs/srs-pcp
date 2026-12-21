@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type {
+  WorkforceAllocationRoleRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
   WorkforceEpiRow,
@@ -12,6 +13,7 @@ import {
   buildWorkforceCostDre,
   calculateCostPerHour,
   DEFAULT_ADMINISTRATIVE_ALLOCATION,
+  DEFAULT_ROLE_SALARY_LEVEL,
   filterWorkforceCostDreRows,
   formatAdministrativeAllocationAmount,
   includeUnallocatedWorkforceCostDreTotals,
@@ -88,6 +90,30 @@ const benefitTable: WorkforceBenefitTableRow = {
   created_by: null,
   updated_by: null,
 };
+
+function role(
+  id: string,
+  work_id: string,
+  name: string,
+  level: string,
+  base_salary: number | null,
+  active = true,
+): WorkforceAllocationRoleRow {
+  return {
+    id,
+    work_id,
+    subwork_id: null,
+    name,
+    level,
+    description: null,
+    base_salary,
+    active,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    created_by: null,
+    updated_by: null,
+  };
+}
 
 function fixture() {
   return buildWorkforceCostDre({
@@ -629,6 +655,125 @@ describe("Projeção DRE", () => {
       roleLevel: "I-A",
     });
     expect(result.rows[0]?.payroll).toBe(2800);
+  });
+
+  it("define II-A como nível padrão da projeção por cargo", () => {
+    expect(DEFAULT_ROLE_SALARY_LEVEL).toBe("II-A");
+  });
+
+  it("inclui todos os alocados da função no nível selecionado, mesmo vinculados a níveis diferentes", () => {
+    const result = buildWorkforceCostDre({
+      works: [work("client", "Obra A")],
+      subworks: [subwork("location", "client", "Sub-obra 1")],
+      workforceRoles: [
+        role("welder-1a", "client", "Soldador", "I-A", 2000),
+        role("welder-2a", "client", "Soldador", "II-A", 3000),
+        role("welder-2b", "client", "Soldador", "II-B", 3500),
+        role("electrician-2a", "client", "Eletricista", "II-A", 4000),
+      ],
+      employees: [
+        {
+          id: "welder-at-1a",
+          name: "Soldador I-A",
+          registered_function: "Soldador",
+          workforce_assignment: {
+            workId: "client",
+            subworkId: "location",
+            roleId: "welder-1a",
+          },
+        },
+        {
+          id: "welder-at-2b",
+          name: "Soldador II-B",
+          registered_function: "Soldador",
+          workforce_assignment: {
+            workId: "client",
+            subworkId: "location",
+            roleId: "welder-2b",
+          },
+        },
+        {
+          id: "electrician-at-2a",
+          name: "Eletricista II-A",
+          registered_function: "Eletricista",
+          workforce_assignment: {
+            workId: "client",
+            subworkId: "location",
+            roleId: "electrician-2a",
+          },
+        },
+      ],
+      remunerations: [],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      salaryBasis: "ROLE",
+      roleSalaryLevel: "II-A",
+      administrativeAllocationAmount: 0,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows[0]?.employeeCount).toBe(3);
+    expect(result.rows[0]?.missingSalaryCount).toBe(0);
+    expect(result.rows[0]?.payroll).toBe(10000);
+    expect(result.rows[0]?.employees).toMatchObject([
+      { id: "welder-at-1a", salary: 3000, roleName: "Soldador", roleLevel: "II-A" },
+      { id: "welder-at-2b", salary: 3000, roleName: "Soldador", roleLevel: "II-A" },
+      { id: "electrician-at-2a", salary: 4000, roleName: "Eletricista", roleLevel: "II-A" },
+    ]);
+  });
+
+  it("resolve o salário pela função cadastrada quando a posição não tem cargo vinculado", () => {
+    const result = buildWorkforceCostDre({
+      works: [work("client", "Obra A")],
+      subworks: [subwork("location", "client", "Sub-obra 1")],
+      workforceRoles: [
+        role("welder-2a", "client", "Soldador", "II-A", 3000),
+        role("electrician-2a", "client", "Eletricista", "II-A", 4000),
+      ],
+      employees: [
+        {
+          id: "by-registered-function",
+          name: "Sem cargo na posição",
+          registered_function: "SOLDADOR",
+          workforce_assignment: { workId: "client", subworkId: "location" },
+        },
+        {
+          id: "role-name-first",
+          name: "Cargo da posição tem prioridade",
+          registered_function: "Eletricista",
+          workforce_assignment: {
+            workId: "client",
+            subworkId: "location",
+            roleId: "electrician-2a",
+          },
+        },
+      ],
+      remunerations: [],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      salaryBasis: "ROLE",
+      roleSalaryLevel: "II-A",
+      administrativeAllocationAmount: 0,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows[0]?.missingSalaryCount).toBe(0);
+    expect(result.rows[0]?.employees).toMatchObject([
+      {
+        id: "by-registered-function",
+        salary: 3000,
+        roleName: "Soldador",
+        roleLevel: "II-A",
+        basis: "Cargo cadastrado — nível II-A",
+      },
+      { id: "role-name-first", salary: 4000, roleName: "Eletricista", roleLevel: "II-A" },
+    ]);
   });
 
   it("não usa folha quando o cargo não tem salário cadastrado no nível selecionado", () => {

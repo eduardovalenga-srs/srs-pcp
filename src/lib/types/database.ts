@@ -300,6 +300,22 @@ export type WorkforceAllocationRoleRow = {
   updated_by: string | null;
 };
 
+/** Preço faturável por hora de um cargo lógico em uma sub-obra. */
+export type WorkforceAllocationRoleBillingPriceRow = {
+  id: string;
+  work_id: string;
+  role_id: string;
+  subwork_id: string;
+  hourly_rate: number | string;
+  valid_from: string;
+  valid_to: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
 export type WorkforceEpiFrequencyValue =
   | "DIARIA"
   | "SEMANAL"
@@ -322,6 +338,29 @@ export type WorkforceEpiRow = {
 export type WorkforceRoleEpiRow = {
   id: string;
   role_id: string;
+  epi_id: string;
+  replacement_frequency: WorkforceEpiFrequencyValue;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+/** Marca que o cargo possui uma lista de EPIs própria para a sub-obra. */
+export type WorkforceRoleSubworkEpiOverrideRow = {
+  id: string;
+  role_id: string;
+  subwork_id: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceRoleSubworkEpiRow = {
+  id: string;
+  role_id: string;
+  subwork_id: string;
   epi_id: string;
   replacement_frequency: WorkforceEpiFrequencyValue;
   created_at: string;
@@ -1388,6 +1427,32 @@ export type Database = {
         }>;
         Relationships: [];
       };
+      workforce_allocation_role_billing_prices: {
+        Row: WorkforceAllocationRoleBillingPriceRow;
+        Insert: {
+          id?: string;
+          work_id: string;
+          role_id: string;
+          subwork_id: string;
+          hourly_rate: number | string;
+          valid_from?: string;
+          valid_to?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          work_id: string;
+          role_id: string;
+          subwork_id: string;
+          hourly_rate: number | string;
+          valid_from: string;
+          valid_to: string | null;
+          active: boolean;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
       workforce_epis: {
         Row: WorkforceEpiRow;
         Insert: {
@@ -1420,6 +1485,42 @@ export type Database = {
         };
         Update: Partial<{
           role_id: string;
+          epi_id: string;
+          replacement_frequency: WorkforceEpiFrequencyValue;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_role_subwork_epi_overrides: {
+        Row: WorkforceRoleSubworkEpiOverrideRow;
+        Insert: {
+          id?: string;
+          role_id: string;
+          subwork_id: string;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          role_id: string;
+          subwork_id: string;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
+      workforce_role_subwork_epis: {
+        Row: WorkforceRoleSubworkEpiRow;
+        Insert: {
+          id?: string;
+          role_id: string;
+          subwork_id: string;
+          epi_id: string;
+          replacement_frequency: WorkforceEpiFrequencyValue;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          role_id: string;
+          subwork_id: string;
           epi_id: string;
           replacement_frequency: WorkforceEpiFrequencyValue;
           updated_by: string | null;
@@ -2453,11 +2554,19 @@ export type Database = {
         Returns: undefined;
       };
       save_workforce_role_epis: {
-        Args: { p_role_id: string; p_items: Json };
+        Args: { p_role_id: string; p_items: Json; p_subwork_id?: string | null };
         Returns: undefined;
       };
       save_workforce_allocation_role_group_epis: {
-        Args: { p_role_ids: string[]; p_items: Json };
+        Args: {
+          p_role_ids: string[];
+          p_items: Json;
+          p_subwork_id?: string | null;
+        };
+        Returns: undefined;
+      };
+      clear_workforce_allocation_role_group_epi_override: {
+        Args: { p_role_ids: string[]; p_subwork_id: string };
         Returns: undefined;
       };
       update_workforce_allocation_role_group: {
@@ -2482,6 +2591,26 @@ export type Database = {
       };
       delete_workforce_allocation_role_group: {
         Args: { p_role_ids: string[] };
+        Returns: undefined;
+      };
+      save_workforce_allocation_role_billing_price: {
+        Args: {
+          p_id: string | null;
+          p_role_ids: string[];
+          p_subwork_id: string;
+          p_hourly_rate: number;
+          p_valid_from: string;
+          p_valid_to: string | null;
+          p_active?: boolean;
+        };
+        Returns: string;
+      };
+      set_workforce_allocation_role_billing_price_active: {
+        Args: { p_id: string; p_active: boolean };
+        Returns: undefined;
+      };
+      delete_workforce_allocation_role_billing_price: {
+        Args: { p_id: string };
         Returns: undefined;
       };
       save_employee_dismissal_plan: {
@@ -2628,6 +2757,38 @@ export type Database = {
           p_delivery_to?: string | null;
         };
         Returns: ProductionRowRecord[];
+      };
+      get_production_rows_scheduled: {
+        Args: {
+          p_search?: string | null;
+          p_order_status?: string | null;
+          p_process_code?: string | null;
+          p_process_status?: string | null;
+          p_delivery_filter?: string | null;
+          p_today?: string | null;
+          p_sort?: string | null;
+          p_sort_dir?: string | null;
+          p_offset?: number | null;
+          p_limit?: number | null;
+          p_order_code?: string | null;
+          p_customer?: string | null;
+          p_family?: string | null;
+          p_parent_item?: string | null;
+          p_description?: string | null;
+          p_qty_min?: number | null;
+          p_qty_max?: number | null;
+          p_weight_min?: number | null;
+          p_weight_max?: number | null;
+          p_delivery_from?: string | null;
+          p_delivery_to?: string | null;
+          p_seq?: number | null;
+          p_op?: string | null;
+          p_filter_acab_overdue?: boolean | null;
+          p_filter_process_overdue?: boolean | null;
+          p_acab_overdue_order_ids?: string[] | null;
+          p_process_overdue_by_code?: Json | null;
+        };
+        Returns: Json;
       };
       get_production_rows_by_order: {
         // 025: gestão de entregas consolidada — UMA linha por OF.

@@ -13,6 +13,8 @@ import type {
   WorkforceTaxTableRow,
   WorkforceEpiRow,
   WorkforceRoleEpiRow,
+  WorkforceRoleSubworkEpiOverrideRow,
+  WorkforceRoleSubworkEpiRow,
 } from "@/lib/types/database";
 
 /** Cargo atual junto dos nomes da obra e da sub-obra. */
@@ -96,4 +98,6 @@ export type WorkforceCostDreData = {
   benefitAssignments: WorkforceAllocationBenefitAssignmentRow[];
   epis: WorkforceEpiRow[];
   roleEpis: WorkforceRoleEpiRow[];
+  subworkEpis: WorkforceRoleSubworkEpiRow[];
+  subworkOverrides: WorkforceRoleSubworkEpiOverrideRow[];
 };

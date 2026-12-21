@@ -5,8 +5,8 @@ import { parseProductionFilters } from "@/lib/utils/filters";
 
 /**
  * Página da Fábrica 2: o card "Atrasados" usa a data da coluna ACAB e, com o
- * filtro ligado (`entrega=OVERDUE`), a lista é o próprio recorte — varredura
- * do conjunto filtrado inteiro, paginação em memória e totais consistentes.
+ * filtro ligado (`entrega=OVERDUE`), a lista é o próprio recorte, paginado no
+ * banco com totais consistentes.
  */
 
 vi.mock("server-only", () => ({}));
@@ -15,8 +15,14 @@ vi.mock("@/lib/repositories/orders.repository", () => ({
   getOrderFamilyAbbreviations: vi.fn().mockResolvedValue(new Map()),
 }));
 
-const { getProductionRowsMock, getActiveProcessesMock, getFabrica2SummaryMock } = vi.hoisted(() => ({
+const {
+  getProductionRowsMock,
+  getProductionRowsScheduledMock,
+  getActiveProcessesMock,
+  getFabrica2SummaryMock,
+} = vi.hoisted(() => ({
   getProductionRowsMock: vi.fn(),
+  getProductionRowsScheduledMock: vi.fn(),
   getActiveProcessesMock: vi.fn(),
   getFabrica2SummaryMock: vi.fn(),
 }));
@@ -25,6 +31,7 @@ vi.mock("@/lib/repositories/production.repository", () => ({
   getActiveProcesses: getActiveProcessesMock,
   getFabrica2FilteredSummary: getFabrica2SummaryMock,
   getProductionRows: getProductionRowsMock,
+  getProductionRowsScheduled: getProductionRowsScheduledMock,
   getEventsByItemId: vi.fn(),
   getOrderProcessTargets: vi.fn(),
   getProductionOrderRows: vi.fn(),
@@ -126,8 +133,40 @@ const ALL_ROWS = [vencido1, vencido2, vencido3, concluido, futuro];
 beforeEach(() => {
   getActiveProcessesMock.mockReset();
   getProductionRowsMock.mockReset();
+  getProductionRowsScheduledMock.mockReset();
   getFabrica2SummaryMock.mockReset();
   getActiveProcessesMock.mockResolvedValue(CATALOG);
+  getProductionRowsScheduledMock.mockImplementation(
+    async (
+      _client: unknown,
+      filters: { page: number; pageSize: number },
+      _today: string,
+      schedule: { filterAcabOverdue: boolean; acabOverdueOrderIds: readonly string[] },
+    ) => {
+      const selected = schedule.filterAcabOverdue
+        ? ALL_ROWS.filter(
+            (item) =>
+              schedule.acabOverdueOrderIds.includes(item.orderId) &&
+              item.processes.ACAB?.status !== "NAO_APLICAVEL" &&
+              item.processes.ACAB?.status !== "CONCLUIDO",
+          )
+        : ALL_ROWS;
+      const qty = selected.reduce((sum, item) => sum + item.quantity, 0);
+      const weight = selected.reduce(
+        (sum, item) => sum + item.quantity * (item.unitWeightKg ?? 0),
+        0,
+      );
+      const start = (filters.page - 1) * filters.pageSize;
+      return {
+        rows: selected.slice(start, start + filters.pageSize),
+        total: selected.length,
+        qtyTotal: qty,
+        weightTotal: weight,
+        overdue: { records: selected.length, qty, weight },
+        acabamento: { records: 0, qty: 0, weight: 0 },
+      };
+    },
+  );
   getFabrica2SummaryMock.mockResolvedValue({
     overdue: { records: 4, qty: 10, weight: 12 },
     acabamento: { records: 1, qty: 1, weight: 0 },
@@ -157,9 +196,7 @@ describe("getProductionPage — card Atrasados pela data do ACAB", () => {
     expect(page.total).toBe(5);
   });
 
-  it("com entrega=OVERDUE a lista é o recorte do ACAB, paginado em memória", async () => {
-    getProductionRowsMock.mockResolvedValue(result(ALL_ROWS));
-
+  it("com entrega=OVERDUE a lista é o recorte do ACAB, paginado no banco", async () => {
     const page = await getProductionPage(
       {} as never,
       parseProductionFilters({ entrega: "OVERDUE", pagina: "2", porpagina: "2" }),
@@ -167,9 +204,16 @@ describe("getProductionPage — card Atrasados pela data do ACAB", () => {
 
     // O recorte antigo do banco é desligado para não perder itens antes da
     // comparação da data do ACAB.
-    for (const call of getProductionRowsMock.mock.calls) {
-      expect((call[1] as { delivery: string }).delivery).toBe("ALL");
-    }
+    expect(getProductionRowsScheduledMock).toHaveBeenCalledTimes(1);
+    expect(getProductionRowsScheduledMock.mock.calls[0]?.[1]).toMatchObject({
+      delivery: "ALL",
+      page: 2,
+      pageSize: 2,
+    });
+    expect(getProductionRowsScheduledMock.mock.calls[0]?.[3]).toMatchObject({
+      filterAcabOverdue: true,
+      acabOverdueOrderIds: ["order"],
+    });
 
     expect(page.total).toBe(4);
     expect(page.rows).toEqual([vencido3, futuro]);
@@ -181,14 +225,15 @@ describe("getProductionPage — card Atrasados pela data do ACAB", () => {
     expect(getFabrica2SummaryMock).not.toHaveBeenCalled();
   });
 
-  it("a varredura usa páginas de exportação (não a página da tela)", async () => {
-    getProductionRowsMock.mockResolvedValue(result(ALL_ROWS));
+  it("envia o tamanho da página da tela para a RPC agendada", async () => {
+    const filters = parseProductionFilters({ entrega: "OVERDUE", pagina: "1", porpagina: "2" });
+    await getProductionPage({} as never, filters);
 
-    await getProductionPage({} as never, parseProductionFilters({ entrega: "OVERDUE" }));
-
-    expect(getProductionRowsMock).toHaveBeenCalled();
-    for (const call of getProductionRowsMock.mock.calls) {
-      expect((call[1] as { pageSize: number }).pageSize).toBe(1000);
-    }
+    expect(getProductionRowsScheduledMock).toHaveBeenCalledTimes(1);
+    expect(getProductionRowsScheduledMock.mock.calls[0]?.[1]).toMatchObject({
+      page: 1,
+      pageSize: 2,
+    });
+    expect(getProductionRowsMock).not.toHaveBeenCalled();
   });
 });

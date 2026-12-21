@@ -48,6 +48,27 @@ export const setWorkforceRoleActiveSchema = z.object({
   id: z.string().uuid(),
   active: z.boolean(),
 });
+export const saveWorkforceRoleBillingPriceSchema = z
+  .object({
+    id: z.string().uuid("Preço inválido").nullable().optional(),
+    roleIds: roleGroupIdsSchema,
+    subworkId: z.string().uuid("Selecione uma sub-obra válida"),
+    hourlyRate: decimalInput("Valor por hora", { min: 0, decimals: 2 }),
+    validFrom: z.string().date("Informe a data inicial da vigência"),
+    validTo: z.string().date("Data final inválida").nullable().optional(),
+    active: z.boolean().optional().default(true),
+  })
+  .refine((value) => !value.validTo || value.validTo >= value.validFrom, {
+    message: "A data final deve ser igual ou posterior à inicial.",
+    path: ["validTo"],
+  });
+export const setWorkforceRoleBillingPriceActiveSchema = z.object({
+  id: z.string().uuid("Preço inválido"),
+  active: z.boolean(),
+});
+export const deleteWorkforceRoleBillingPriceSchema = z.object({
+  id: z.string().uuid("Preço inválido"),
+});
 export const saveWorkforceSubworkCostTablesSchema = z.object({
   subworkId: z.string().uuid(),
   chargeTableId: z.string().uuid(),
@@ -137,6 +158,13 @@ export type CreateWorkforceRoleInput = z.input<typeof createWorkforceRoleSchema>
 export type UpdateWorkforceRoleGroupInput = z.input<typeof updateWorkforceRoleGroupSchema>;
 export type DeleteWorkforceRoleGroupInput = z.input<typeof deleteWorkforceRoleGroupSchema>;
 export type SetWorkforceRoleActiveInput = z.input<typeof setWorkforceRoleActiveSchema>;
+export type SaveWorkforceRoleBillingPriceInput = z.input<typeof saveWorkforceRoleBillingPriceSchema>;
+export type SetWorkforceRoleBillingPriceActiveInput = z.input<
+  typeof setWorkforceRoleBillingPriceActiveSchema
+>;
+export type DeleteWorkforceRoleBillingPriceInput = z.input<
+  typeof deleteWorkforceRoleBillingPriceSchema
+>;
 export type SaveWorkforceSubworkCostTablesInput = z.input<typeof saveWorkforceSubworkCostTablesSchema>;
 export type SaveWorkforceAllocationTableAssignmentsInput =
   z.input<typeof saveWorkforceAllocationTableAssignmentsSchema>;

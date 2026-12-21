@@ -11,6 +11,8 @@ import type {
   WorkforceBenefitTableRow,
   WorkforceEpiRow,
   WorkforceRoleEpiRow,
+  WorkforceRoleSubworkEpiOverrideRow,
+  WorkforceRoleSubworkEpiRow,
   WorkforceTaxTableItemRow,
   WorkforceTaxTableRow,
 } from "@/lib/types/database";
@@ -287,6 +289,8 @@ export async function getWorkforceCostDreData(
     workforceAssignments,
     epiResult,
     roleEpiResult,
+    subworkEpiResult,
+    subworkEpiOverrideResult,
   ] = await Promise.all([
     client
       .from("employees")
@@ -302,10 +306,26 @@ export async function getWorkforceCostDreData(
     client
       .from("workforce_role_epis")
       .select("id, role_id, epi_id, replacement_frequency, created_at, updated_at, created_by, updated_by"),
+    client
+      .from("workforce_role_subwork_epis")
+      .select(
+        "id, role_id, subwork_id, epi_id, replacement_frequency, created_at, updated_at, created_by, updated_by",
+      ),
+    client
+      .from("workforce_role_subwork_epi_overrides")
+      .select("id, role_id, subwork_id, created_at, updated_at, created_by, updated_by"),
   ]);
   assertOk(employeeResult.error, "Não foi possível carregar os funcionários alocados");
   assertOk(epiResult.error, "Não foi possível carregar o catálogo de EPIs");
   assertOk(roleEpiResult.error, "Não foi possível carregar os vínculos de EPIs dos cargos");
+  assertOk(
+    subworkEpiResult.error,
+    "Não foi possível carregar os EPIs específicos das sub-obras",
+  );
+  assertOk(
+    subworkEpiOverrideResult.error,
+    "Não foi possível carregar as listas específicas de EPIs",
+  );
   const assignmentByEmployee = assignmentsByEmployee(workforceAssignments);
   return {
     works: current.works,
@@ -325,6 +345,9 @@ export async function getWorkforceCostDreData(
     benefitAssignments: current.benefitAssignments,
     epis: (epiResult.data ?? []) as unknown as WorkforceEpiRow[],
     roleEpis: (roleEpiResult.data ?? []) as unknown as WorkforceRoleEpiRow[],
+    subworkEpis: (subworkEpiResult.data ?? []) as unknown as WorkforceRoleSubworkEpiRow[],
+    subworkOverrides: (subworkEpiOverrideResult.data ??
+      []) as unknown as WorkforceRoleSubworkEpiOverrideRow[],
   };
 }
 

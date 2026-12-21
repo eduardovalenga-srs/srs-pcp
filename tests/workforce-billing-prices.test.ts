@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+
+import type { WorkforceAllocationRoleBillingPriceRow } from "@/lib/types/database";
+import {
+  calculateProjectedMonthlyBilling,
+  countAllocatedEmployeesForWorkforceRoleGroup,
+  getWorkforceBillingPriceStatus,
+  resolveEffectiveWorkforceBillingPrice,
+} from "@/lib/workforce-billing-prices";
+import { saveWorkforceRoleBillingPriceSchema } from "@/lib/validators/workforce-allocation.schema";
+
+const WORK_ID = "11111111-1111-4111-8111-111111111111";
+const ROLE_A = "22222222-2222-4222-8222-222222222222";
+const ROLE_B = "33333333-3333-4333-8333-333333333333";
+const SUBWORK_A = "44444444-4444-4444-8444-444444444444";
+const SUBWORK_B = "55555555-5555-4555-8555-555555555555";
+
+function price(
+  overrides: Partial<WorkforceAllocationRoleBillingPriceRow> & { id: string },
+): WorkforceAllocationRoleBillingPriceRow {
+  return {
+    work_id: WORK_ID,
+    role_id: ROLE_A,
+    subwork_id: SUBWORK_A,
+    hourly_rate: 100,
+    valid_from: "2026-01-01",
+    valid_to: null,
+    active: true,
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+    created_by: null,
+    updated_by: null,
+    ...overrides,
+  };
+}
+
+describe("preço de faturamento por hora", () => {
+  it("classifica o status pela vigência e pelo ativo", () => {
+    expect(
+      getWorkforceBillingPriceStatus(
+        { active: true, valid_from: "2026-01-01", valid_to: "2026-12-31" },
+        "2026-06-01",
+      ),
+    ).toBe("VIGENTE");
+    expect(
+      getWorkforceBillingPriceStatus(
+        { active: true, valid_from: "2026-07-01", valid_to: null },
+        "2026-06-01",
+      ),
+    ).toBe("FUTURO");
+    expect(
+      getWorkforceBillingPriceStatus(
+        { active: true, valid_from: "2025-01-01", valid_to: "2025-12-31" },
+        "2026-06-01",
+      ),
+    ).toBe("EXPIRADO");
+    expect(
+      getWorkforceBillingPriceStatus(
+        { active: false, valid_from: "2026-01-01", valid_to: null },
+        "2026-06-01",
+      ),
+    ).toBe("INATIVO");
+  });
+
+  it("resolve o preço vigente do cargo lógico em uma sub-obra", () => {
+    const prices = [
+      price({ id: "expired", valid_from: "2025-01-01", valid_to: "2025-12-31" }),
+      price({ id: "current", valid_from: "2026-01-01", valid_to: null, hourly_rate: 120 }),
+      price({ id: "future", valid_from: "2027-01-01", valid_to: null }),
+      price({ id: "inactive", valid_from: "2026-02-01", valid_to: null, active: false }),
+      price({ id: "other-subwork", subwork_id: SUBWORK_B, valid_from: "2026-01-01" }),
+    ];
+
+    const resolved = resolveEffectiveWorkforceBillingPrice({
+      roleIds: [ROLE_A, ROLE_B],
+      subworkId: SUBWORK_A,
+      prices,
+      referenceDate: "2026-06-01",
+    });
+    expect(resolved?.id).toBe("current");
+    expect(resolved?.hourly_rate).toBe(120);
+
+    expect(
+      resolveEffectiveWorkforceBillingPrice({
+        roleIds: [ROLE_B],
+        subworkId: SUBWORK_A,
+        prices,
+        referenceDate: "2026-06-01",
+      }),
+    ).toBeNull();
+  });
+
+  it("conta funcionários alocados em qualquer nível do cargo e sem duplicar", () => {
+    const assignments = [
+      { employeeId: "emp-1", roleId: ROLE_A, subworkId: SUBWORK_A },
+      { employeeId: "emp-2", roleId: ROLE_B, subworkId: SUBWORK_A },
+      { employeeId: "emp-1", roleId: ROLE_B, subworkId: SUBWORK_A },
+      { employeeId: "emp-3", roleId: ROLE_A, subworkId: SUBWORK_B },
+      { employeeId: "emp-4", roleId: null, subworkId: SUBWORK_A },
+    ];
+    expect(
+      countAllocatedEmployeesForWorkforceRoleGroup({
+        roleIds: [ROLE_A, ROLE_B],
+        subworkId: SUBWORK_A,
+        assignments,
+      }),
+    ).toBe(2);
+  });
+
+  it("projeta faturamento mensal por preço/hora, horas e funcionários", () => {
+    expect(
+      calculateProjectedMonthlyBilling({
+        hourlyRate: 123.45,
+        hoursPerMonth: 160,
+        employeeCount: 2,
+      }),
+    ).toBe(39_504);
+    expect(
+      calculateProjectedMonthlyBilling({
+        hourlyRate: "100",
+        hoursPerMonth: 0,
+        employeeCount: 2,
+      }),
+    ).toBe(0);
+    expect(
+      calculateProjectedMonthlyBilling({
+        hourlyRate: 0,
+        hoursPerMonth: 160,
+        employeeCount: 2,
+      }),
+    ).toBe(0);
+  });
+
+  it("valida o formulário de preço de faturamento", () => {
+    const valid = saveWorkforceRoleBillingPriceSchema.safeParse({
+      id: null,
+      roleIds: [ROLE_A, ROLE_B],
+      subworkId: SUBWORK_A,
+      hourlyRate: "123,45",
+      validFrom: "2026-01-01",
+      validTo: null,
+      active: true,
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      expect(valid.data.hourlyRate).toBe(123.45);
+    }
+
+    expect(
+      saveWorkforceRoleBillingPriceSchema.safeParse({
+        roleIds: [ROLE_A, ROLE_B],
+        subworkId: SUBWORK_A,
+        hourlyRate: "10",
+        validFrom: "2026-02-01",
+        validTo: "2026-01-31",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      saveWorkforceRoleBillingPriceSchema.safeParse({
+        roleIds: [ROLE_A, ROLE_B],
+        subworkId: SUBWORK_A,
+        hourlyRate: "-1",
+        validFrom: "2026-01-01",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      saveWorkforceRoleBillingPriceSchema.safeParse({
+        roleIds: [ROLE_A, ROLE_A],
+        subworkId: SUBWORK_A,
+        hourlyRate: "10",
+        validFrom: "2026-01-01",
+      }).success,
+    ).toBe(false);
+  });
+});

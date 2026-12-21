@@ -10,6 +10,8 @@ import type {
   WorkforceTaxTableRow,
   WorkforceEpiRow,
   WorkforceRoleEpiRow,
+  WorkforceRoleSubworkEpiOverrideRow,
+  WorkforceRoleSubworkEpiRow,
 } from "@/lib/types/database";
 import {
   calculateRoleCost,
@@ -18,7 +20,10 @@ import {
   sumBenefitTableValues,
   toNumber,
 } from "@/lib/workforce-costs";
-import { calculateRoleEpiMonthlyCosts } from "@/lib/workforce-epis";
+import {
+  calculateRoleEpiMonthlyCosts,
+  workforceRoleSubworkKey,
+} from "@/lib/workforce-epis";
 import { resolveWorkforceSalaryFallback } from "@/lib/workforce-salary-fallback";
 import {
   normalizeWorkforceRoleName,
@@ -26,6 +31,9 @@ import {
 } from "@/lib/types/workforce-allocation";
 
 export const DEFAULT_ADMINISTRATIVE_ALLOCATION = 140_000;
+
+/** Nível usado como referência salarial quando a tela não informa outro. */
+export const DEFAULT_ROLE_SALARY_LEVEL: WorkforceRoleLevel = "II-A";
 
 type DREEmployee = {
   id: string;
@@ -355,6 +363,38 @@ function normalizeWorkforceName(value: string): string {
     .replace(/\s+/g, " ");
 }
 
+/**
+ * Localiza o salário da função no nível escolhido. A função é identificada
+ * pelo cargo vinculado à posição e, quando necessário, pela função cadastrada
+ * no funcionário. O nível vinculado à posição não limita a busca: todos os
+ * funcionários da mesma função usam o nível selecionado na tela.
+ */
+function resolveFunctionSalaryRole(input: {
+  roles: readonly WorkforceAllocationRoleRow[];
+  workId: string | null;
+  functionNames: readonly (string | null | undefined)[];
+  level: WorkforceRoleLevel;
+}): WorkforceAllocationRoleRow | null {
+  if (!input.workId) return null;
+  const seen = new Set<string>();
+  for (const name of input.functionNames) {
+    const normalizedName = name ? normalizeWorkforceRoleName(name) : "";
+    if (!normalizedName || seen.has(normalizedName)) continue;
+    seen.add(normalizedName);
+
+    const candidates = input.roles.filter(
+      (candidate) =>
+        candidate.work_id === input.workId &&
+        candidate.level.trim().toUpperCase() === input.level &&
+        normalizeWorkforceRoleName(candidate.name) === normalizedName,
+    );
+    const match =
+      candidates.find((candidate) => candidate.active) ?? candidates[0] ?? null;
+    if (match) return match;
+  }
+  return null;
+}
+
 export function parseAdministrativeAllocationAmount(
   value: string | string[] | undefined,
 ): number {
@@ -451,6 +491,8 @@ export function buildWorkforceCostDre(input: {
   benefitAssignments: readonly WorkforceAllocationBenefitAssignmentRow[];
   epis?: readonly WorkforceEpiRow[];
   roleEpis?: readonly WorkforceRoleEpiRow[];
+  subworkEpis?: readonly WorkforceRoleSubworkEpiRow[];
+  subworkOverrides?: readonly WorkforceRoleSubworkEpiOverrideRow[];
   salaryBasis?: WorkforceCostSalaryBasis;
   roleSalaryLevel?: WorkforceRoleLevel;
   administrativeAllocationAmount?: number;
@@ -460,7 +502,26 @@ export function buildWorkforceCostDre(input: {
   const epiCosts = calculateRoleEpiMonthlyCosts({
     epis: input.epis ?? [],
     roleEpis: input.roleEpis ?? [],
+    subworkEpis: input.subworkEpis ?? [],
+    subworkOverrides: input.subworkOverrides ?? [],
   });
+  function resolveEmployeeEpi(roleId: string, subworkId: string): {
+    epi: number;
+    epiIncomplete: boolean;
+  } {
+    if (!roleId) return { epi: 0, epiIncomplete: false };
+    const scopeKey = workforceRoleSubworkKey(roleId, subworkId);
+    if (epiCosts.overriddenScopes.has(scopeKey)) {
+      return {
+        epi: epiCosts.costsByRoleSubwork.get(scopeKey) ?? 0,
+        epiIncomplete: Boolean(epiCosts.unpricedByRoleSubwork.get(scopeKey)),
+      };
+    }
+    return {
+      epi: epiCosts.costsByRole.get(roleId) ?? 0,
+      epiIncomplete: Boolean(epiCosts.unpricedByRole.get(roleId)),
+    };
+  }
   const worksById = new Map(input.works.map((work) => [work.id, work]));
   const subworksById = new Map(input.subworks.map((subwork) => [subwork.id, subwork]));
   const allocationAmount =
@@ -521,16 +582,14 @@ export function buildWorkforceCostDre(input: {
   } {
     const remuneration = remunerationByEmployee.get(employee.id);
     const role = workforceRoleById.get(employee.workforce_assignment?.roleId ?? "");
-    const salaryRole =
-      role && input.roleSalaryLevel
-        ? input.workforceRoles?.find(
-            (candidate) =>
-              candidate.work_id === role.work_id &&
-              normalizeWorkforceRoleName(candidate.name) ===
-                normalizeWorkforceRoleName(role.name) &&
-              candidate.level.trim().toUpperCase() === input.roleSalaryLevel,
-          )
-        : role;
+    const salaryRole = input.roleSalaryLevel
+      ? resolveFunctionSalaryRole({
+          roles: input.workforceRoles ?? [],
+          workId: role?.work_id ?? employee.workforce_assignment?.workId ?? null,
+          functionNames: [role?.name, employee.registered_function],
+          level: input.roleSalaryLevel,
+        })
+      : role;
     const roleSalary =
       salaryRole?.base_salary === null || salaryRole?.base_salary === undefined
         ? null
@@ -540,13 +599,13 @@ export function buildWorkforceCostDre(input: {
       return {
         salary: roleSalary,
         sourceAmount: roleSalary,
-        basis: role
-          ? `Cargo cadastrado — nível ${input.roleSalaryLevel ?? role.level}`
+        basis: salaryRole
+          ? `Cargo cadastrado — nível ${input.roleSalaryLevel ?? salaryRole.level}`
           : null,
         fallbackRoleName: null,
         fallbackUnavailable: false,
         roleName: salaryRole?.name ?? role?.name ?? null,
-        roleLevel: role ? input.roleSalaryLevel ?? role.level : null,
+        roleLevel: input.roleSalaryLevel ?? salaryRole?.level ?? role?.level ?? null,
       };
     }
 
@@ -700,8 +759,7 @@ export function buildWorkforceCostDre(input: {
         const salaryData = resolveSalary(employee);
         const salary = salaryData.salary;
         const roleId = employee.workforce_assignment?.roleId ?? "";
-        const epi = epiCosts.costsByRole.get(roleId) ?? 0;
-        const epiIncomplete = Boolean(epiCosts.unpricedByRole.get(roleId));
+        const { epi, epiIncomplete } = resolveEmployeeEpi(roleId, subwork.id);
         return {
           id: employee.id,
           name: employee.name,
@@ -758,16 +816,9 @@ export function buildWorkforceCostDre(input: {
           ? null
           : roundMoney(benefitsConfig.perEmployee * employeesWithSalary.length);
       const epi = roundMoney(
-        subworkEmployees.reduce(
-          (sum, employee) =>
-            sum +
-            (epiCosts.costsByRole.get(employee.workforce_assignment?.roleId ?? "") ?? 0),
-          0,
-        ),
+        employeesWithSalary.reduce((sum, employee) => sum + employee.epi, 0),
       );
-      const epiIncomplete = subworkEmployees.some((employee) =>
-        Boolean(epiCosts.unpricedByRole.get(employee.workforce_assignment?.roleId ?? "")),
-      );
+      const epiIncomplete = employeesWithSalary.some((employee) => employee.epiIncomplete);
       const total = roundMoney(
         payroll + (charges ?? 0) + (provisions ?? 0) + (benefits ?? 0) + epi,
       );

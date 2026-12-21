@@ -2,6 +2,8 @@ import type {
   WorkforceEpiFrequencyValue,
   WorkforceEpiRow,
   WorkforceRoleEpiRow,
+  WorkforceRoleSubworkEpiOverrideRow,
+  WorkforceRoleSubworkEpiRow,
 } from "@/lib/types/database";
 
 export const WORKFORCE_EPI_FREQUENCY_LABEL: Record<WorkforceEpiFrequencyValue, string> = {
@@ -21,6 +23,20 @@ export const WORKFORCE_EPI_MONTHLY_REPLACEMENTS: Record<WorkforceEpiFrequencyVal
   SEMESTRAL: 1 / 6,
 };
 
+export function workforceRoleSubworkKey(roleId: string, subworkId: string): string {
+  return `${roleId}::${subworkId}`;
+}
+
+export function hasWorkforceRoleSubworkEpiOverride(
+  overrides: readonly WorkforceRoleSubworkEpiOverrideRow[],
+  roleId: string,
+  subworkId: string,
+): boolean {
+  return overrides.some(
+    (override) => override.role_id === roleId && override.subwork_id === subworkId,
+  );
+}
+
 export function calculateEpiMonthlyUnitCost(
   estimatedValue: number | string | null | undefined,
   frequency: WorkforceEpiFrequencyValue,
@@ -34,9 +50,14 @@ export function calculateEpiMonthlyUnitCost(
 export function calculateRoleEpiMonthlyCosts(input: {
   epis: readonly WorkforceEpiRow[];
   roleEpis: readonly WorkforceRoleEpiRow[];
+  subworkEpis?: readonly WorkforceRoleSubworkEpiRow[];
+  subworkOverrides?: readonly WorkforceRoleSubworkEpiOverrideRow[];
 }): {
   costsByRole: Map<string, number>;
   unpricedByRole: Map<string, number>;
+  costsByRoleSubwork: Map<string, number>;
+  unpricedByRoleSubwork: Map<string, number>;
+  overriddenScopes: Set<string>;
   unpricedAssignments: number;
 } {
   const activeEpisById = new Map(
@@ -44,27 +65,54 @@ export function calculateRoleEpiMonthlyCosts(input: {
   );
   const costsByRole = new Map<string, number>();
   const unpricedByRole = new Map<string, number>();
+  const costsByRoleSubwork = new Map<string, number>();
+  const unpricedByRoleSubwork = new Map<string, number>();
+  const overriddenScopes = new Set<string>();
   let unpricedAssignments = 0;
 
-  for (const assignment of input.roleEpis) {
+  function addAssignment(
+    costs: Map<string, number>,
+    unpriced: Map<string, number>,
+    key: string,
+    assignment: Pick<
+      WorkforceRoleEpiRow | WorkforceRoleSubworkEpiRow,
+      "epi_id" | "replacement_frequency"
+    >,
+  ) {
     const epi = activeEpisById.get(assignment.epi_id);
-    if (!epi) continue;
+    if (!epi) return;
     const monthlyCost = calculateEpiMonthlyUnitCost(
       epi.estimated_value,
       assignment.replacement_frequency,
     );
     if (monthlyCost === null) {
       unpricedAssignments += 1;
-      unpricedByRole.set(
-        assignment.role_id,
-        (unpricedByRole.get(assignment.role_id) ?? 0) + 1,
-      );
-      continue;
+      unpriced.set(key, (unpriced.get(key) ?? 0) + 1);
+      return;
     }
-    costsByRole.set(
-      assignment.role_id,
-      Math.round(((costsByRole.get(assignment.role_id) ?? 0) + monthlyCost) * 100) / 100,
-    );
+    costs.set(key, Math.round(((costs.get(key) ?? 0) + monthlyCost) * 100) / 100);
   }
-  return { costsByRole, unpricedByRole, unpricedAssignments };
+
+  for (const assignment of input.roleEpis) {
+    addAssignment(costsByRole, unpricedByRole, assignment.role_id, assignment);
+  }
+
+  for (const override of input.subworkOverrides ?? []) {
+    overriddenScopes.add(workforceRoleSubworkKey(override.role_id, override.subwork_id));
+  }
+
+  for (const assignment of input.subworkEpis ?? []) {
+    const key = workforceRoleSubworkKey(assignment.role_id, assignment.subwork_id);
+    if (!overriddenScopes.has(key)) continue;
+    addAssignment(costsByRoleSubwork, unpricedByRoleSubwork, key, assignment);
+  }
+
+  return {
+    costsByRole,
+    unpricedByRole,
+    costsByRoleSubwork,
+    unpricedByRoleSubwork,
+    overriddenScopes,
+    unpricedAssignments,
+  };
 }

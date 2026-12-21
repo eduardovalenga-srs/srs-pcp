@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   buildWorkforceCostDre,
   DEFAULT_ADMINISTRATIVE_ALLOCATION,
+  DEFAULT_ROLE_SALARY_LEVEL,
   filterWorkforceCostDreRows,
   formatAdministrativeAllocationAmount,
   includeUnallocatedWorkforceCostDreTotals,
@@ -59,7 +60,7 @@ export default async function WorkforceCostDrePage({
     requestedRoleLevel as WorkforceRoleLevel,
   )
     ? (requestedRoleLevel as WorkforceRoleLevel)
-    : "I-A";
+    : DEFAULT_ROLE_SALARY_LEVEL;
   let result: ReturnType<typeof buildWorkforceCostDre> | null = null;
   let workOptions: { id: string; name: string }[] = [];
   let subworkOptions: { id: string; work_id: string; name: string }[] = [];
@@ -215,7 +216,7 @@ export default async function WorkforceCostDrePage({
           {selectedWorkId ||
           selectedSubworkId ||
           selectedUnallocated ||
-          roleSalaryLevel !== "I-A" ||
+          roleSalaryLevel !== DEFAULT_ROLE_SALARY_LEVEL ||
           administrativeAllocationAmount !== DEFAULT_ADMINISTRATIVE_ALLOCATION ? (
             <Link
               href={`/gerencial/dre-projecao-custo-func-cargo?administrativeAllocation=${encodeURIComponent(
@@ -265,8 +266,8 @@ export default async function WorkforceCostDrePage({
         {summaryTotals.missingSalaryCount > 0 ? (
           <Notice>
             {summaryTotals.missingSalaryCount} funcionário(s) sem{" "}
-            salário do nível {roleSalaryLevel} no cargo da alocação.
-            Os valores de salário-base, encargos e provisões são parciais.
+            salário do nível {roleSalaryLevel} para a função (cargo da alocação ou função
+            cadastrada). Os valores de salário-base, encargos e provisões são parciais.
           </Notice>
         ) : null}
         {summaryTotals.chargesIncomplete ||
@@ -355,7 +356,8 @@ export default async function WorkforceCostDrePage({
         <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
           <p>
             <strong className="text-foreground">Cálculo:</strong>{" "}
-            salário-base = nível {roleSalaryLevel} do mesmo cargo e obra; encargos = base salarial ×
+            salário-base = nível {roleSalaryLevel} da função (cargo da alocação ou função
+            cadastrada) na mesma obra; encargos = base salarial ×
             percentual efetivo da tabela de encargos da sub-obra; provisões = base salarial ×
             percentual efetivo da tabela de provisões + valores fixos por funcionário; benefícios =
             valor mensal somado da tabela da sub-obra × funcionários alocados. O Total de Despesas
@@ -366,8 +368,10 @@ export default async function WorkforceCostDrePage({
             diária = 30 trocas/mês; semanal = 52/12; mensal = 1; trimestral = 1/3; semestral = 1/6.
           </p>
           <p className="mt-1">
-            A remuneração importada não é usada nesta projeção. Se um cargo não tiver salário
-            cadastrado no nível selecionado, o custo salarial e seus componentes ficam parciais.
+            Todos os funcionários com alocação vigente entram no relatório, independentemente do
+            nível vinculado à posição. A remuneração importada não é usada nesta projeção. Se a
+            função não tiver salário cadastrado no nível selecionado, o custo salarial e seus
+            componentes ficam parciais.
             Como o cadastro atual não mantém histórico completo, esta tela mostra um retrato estimado
             com os dados vigentes, não uma DRE histórica fechada.
           </p>

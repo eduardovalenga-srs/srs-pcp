@@ -145,10 +145,16 @@ afterAll(async () => {
 
 describe("visibilidade das OFs nas telas de produção", () => {
   it("a migração 084 pode ser reaplicada sem duplicar os filtros", async () => {
-    await asSuperUser(db);
-    await db.exec(
-      readFileSync("supabase/migrations/084_production_visibility_and_shipped_sequence.sql", "utf8"),
-    );
+    const isolated = await createTestDatabase({
+      maxMigration: "084_production_visibility_and_shipped_sequence.sql",
+    });
+    try {
+      await isolated.db.exec(
+        readFileSync("supabase/migrations/084_production_visibility_and_shipped_sequence.sql", "utf8"),
+      );
+    } finally {
+      await isolated.close();
+    }
   });
 
   it("tira da Fábrica 1 quando todos os KIT aplicáveis estão concluídos", async () => {

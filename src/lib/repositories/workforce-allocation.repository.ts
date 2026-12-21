@@ -1,6 +1,7 @@
 import type { SupabaseServer } from "@/lib/supabase/types";
 import type {
   WorkforceAllocationRoleRow,
+  WorkforceAllocationRoleBillingPriceRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
   WorkforceAllocationTaxAssignmentRow,
@@ -20,6 +21,8 @@ import { assertOk } from "@/lib/utils/supabase-result";
 
 const NODE_COLUMNS =
   "id, node_type, parent_id, work_id, subwork_id, workforce_role_id, name, leader, supervisor, active, sort_order, created_at, updated_at, created_by, updated_by";
+const BILLING_PRICE_COLUMNS =
+  "id, work_id, role_id, subwork_id, hourly_rate, valid_from, valid_to, active, created_at, updated_at, created_by, updated_by";
 const LINK_COLUMNS =
   "id, employee_id, position_id, started_at, ended_at, end_reason, created_at, updated_at, created_by, updated_by";
 const WORKFORCE_ROLE_PAGE_SIZE = 1000;
@@ -410,6 +413,73 @@ export async function getWorkforceAllocationCostItems(
     .order("name", { ascending: true });
   assertOk(error, "Não foi possível carregar os custos da Estrutura Atual");
   return (data ?? []) as WorkforceAllocationCostItemRow[];
+}
+
+export async function getWorkforceAllocationRoleBillingPrices(
+  client: SupabaseServer,
+): Promise<WorkforceAllocationRoleBillingPriceRow[]> {
+  const { data, error } = await client
+    .from("workforce_allocation_role_billing_prices")
+    .select(BILLING_PRICE_COLUMNS)
+    .order("valid_from", { ascending: false })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: true });
+  assertOk(error, "Não foi possível carregar os preços de faturamento");
+  return (data ?? []) as unknown as WorkforceAllocationRoleBillingPriceRow[];
+}
+
+export async function saveWorkforceAllocationRoleBillingPrice(
+  client: SupabaseServer,
+  input: {
+    id: string | null;
+    roleIds: string[];
+    subworkId: string;
+    hourlyRate: number;
+    validFrom: string;
+    validTo: string | null;
+    active: boolean;
+  },
+): Promise<string> {
+  const { data, error } = await client.rpc("save_workforce_allocation_role_billing_price", {
+    p_id: input.id,
+    p_role_ids: input.roleIds,
+    p_subwork_id: input.subworkId,
+    p_hourly_rate: input.hourlyRate,
+    p_valid_from: input.validFrom,
+    p_valid_to: input.validTo,
+    p_active: input.active,
+  });
+  if (error?.code === "23505") {
+    throw new Error("Já existe um preço cadastrado para este cargo e sub-obra nesta vigência.");
+  }
+  if (error?.code === "P0001") throw new Error(error.message);
+  assertOk(error, "Não foi possível salvar o preço de faturamento");
+  if (!data) throw new Error("O preço de faturamento não foi retornado após o salvamento.");
+  return data as string;
+}
+
+export async function setWorkforceAllocationRoleBillingPriceActive(
+  client: SupabaseServer,
+  id: string,
+  active: boolean,
+): Promise<void> {
+  const { error } = await client.rpc("set_workforce_allocation_role_billing_price_active", {
+    p_id: id,
+    p_active: active,
+  });
+  if (error?.code === "P0001") throw new Error(error.message);
+  assertOk(error, "Não foi possível atualizar o status do preço de faturamento");
+}
+
+export async function deleteWorkforceAllocationRoleBillingPrice(
+  client: SupabaseServer,
+  id: string,
+): Promise<void> {
+  const { error } = await client.rpc("delete_workforce_allocation_role_billing_price", {
+    p_id: id,
+  });
+  if (error?.code === "P0001") throw new Error(error.message);
+  assertOk(error, "Não foi possível excluir o preço de faturamento");
 }
 
 export async function getWorkforceAllocationCostSettings(

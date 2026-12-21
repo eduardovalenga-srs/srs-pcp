@@ -171,6 +171,28 @@ describe(`performance com base grande (${ORDER_COUNT} OFs)`, () => {
     expect(ms).toBeLessThan(BUDGET_MS);
   });
 
+  it("get_production_rows_scheduled filtra antes da página sem reexecutar a RPC por lote", async () => {
+    const { value, ms } = await timed(() =>
+      db.query<{ data: { total: number } }>(
+        `select public.get_production_rows_scheduled(
+           p_process_code => 'LASER',
+           p_process_overdue_by_code => jsonb_build_object(
+             'LASER', (
+               select jsonb_agg(id::text) from public.orders
+                where code like 'OF-PERF-%'
+             )
+           ),
+           p_filter_process_overdue => true,
+           p_today => current_date,
+           p_offset => 0,
+           p_limit => 50
+         ) as data`,
+      ),
+    );
+    expect(Number(value.rows[0]?.data.total)).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(PAGE_RPC_BUDGET_MS);
+  });
+
   it("get_production_rows_by_order (gestão consolidada por OF) responde dentro do orçamento", async () => {
     // Uma linha por OF com TODAS as etapas agregadas — o volume de linhas
     // do banco é o mesmo, mas a consolinação varre itens + processos.
