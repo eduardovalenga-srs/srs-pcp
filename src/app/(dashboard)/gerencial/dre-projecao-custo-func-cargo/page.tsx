@@ -7,8 +7,11 @@ import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { hasPermission } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
+import { WorkforceAllocationExpensesDreSection } from "@/components/gerencial/WorkforceAllocationExpensesDreSection";
+import { getWorkforceAllocationExpenseDreInput } from "@/lib/repositories/workforce-allocation-expense.repository";
 import { getWorkforceCostDreData } from "@/lib/repositories/workforce-cost.repository";
 import { createClient } from "@/lib/supabase/server";
+import { buildWorkforceAllocationExpenseDre } from "@/lib/workforce-allocation-expenses";
 import {
   buildWorkforceCostDre,
   DEFAULT_ADMINISTRATIVE_ALLOCATION,
@@ -62,12 +65,17 @@ export default async function WorkforceCostDrePage({
     ? (requestedRoleLevel as WorkforceRoleLevel)
     : DEFAULT_ROLE_SALARY_LEVEL;
   let result: ReturnType<typeof buildWorkforceCostDre> | null = null;
+  let expenseDre: ReturnType<typeof buildWorkforceAllocationExpenseDre> | null = null;
   let workOptions: { id: string; name: string }[] = [];
   let subworkOptions: { id: string; work_id: string; name: string }[] = [];
   let loadError: unknown = null;
   try {
     const client = await createClient();
-    const data = await getWorkforceCostDreData(client);
+    const referenceDate = new Date().toISOString().slice(0, 10);
+    const [data, expenseInput] = await Promise.all([
+      getWorkforceCostDreData(client),
+      getWorkforceAllocationExpenseDreInput(client),
+    ]);
     workOptions = data.works
       .filter((work) => work.active)
       .map(({ id, name }) => ({ id, name }));
@@ -79,13 +87,14 @@ export default async function WorkforceCostDrePage({
       salaryBasis: "ROLE",
       roleSalaryLevel,
       administrativeAllocationAmount,
-      referenceDate: new Date().toISOString().slice(0, 10),
+      referenceDate,
     });
+    expenseDre = buildWorkforceAllocationExpenseDre({ ...expenseInput, referenceDate });
   } catch (error) {
     loadError = error;
   }
 
-  if (loadError || !result) {
+  if (loadError || !result || !expenseDre) {
     return (
       <>
         <Header title="DRE Projeção Custo Func Cargo" />
@@ -352,6 +361,12 @@ export default async function WorkforceCostDrePage({
             ) : null}
           </table>
         </div>
+
+        <WorkforceAllocationExpensesDreSection
+          result={expenseDre}
+          workId={selectedWorkId || undefined}
+          unallocatedOnly={selectedUnallocated}
+        />
 
         <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
           <p>

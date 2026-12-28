@@ -316,6 +316,35 @@ export type WorkforceAllocationRoleBillingPriceRow = {
   updated_by: string | null;
 };
 
+export type WorkforceAllocationExpenseValueType = "FIXO" | "PERCENTUAL";
+
+/** Despesa geral de rateio, sem duplicar o rótulo derivado da conta contábil. */
+export type WorkforceAllocationExpenseRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  value_type: WorkforceAllocationExpenseValueType;
+  value: number | string;
+  all_roles: boolean;
+  valid_from: string;
+  valid_to: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceAllocationExpenseWorkRow = {
+  expense_id: string;
+  work_id: string;
+};
+
+export type WorkforceAllocationExpenseRoleRow = {
+  expense_id: string;
+  role_id: string;
+};
+
 export type WorkforceAllocationRoleSubworkSalaryRow = {
   role_id: string;
   work_id: string;
@@ -1495,6 +1524,36 @@ export type Database = {
         }>;
         Relationships: [];
       };
+      workforce_allocation_expenses: {
+        Row: WorkforceAllocationExpenseRow;
+        Insert: {
+          id?: string;
+          name: string;
+          description?: string | null;
+          value_type: WorkforceAllocationExpenseValueType;
+          value: number | string;
+          all_roles?: boolean;
+          valid_from: string;
+          valid_to?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["workforce_allocation_expenses"]["Insert"]>;
+        Relationships: [];
+      };
+      workforce_allocation_expense_works: {
+        Row: WorkforceAllocationExpenseWorkRow;
+        Insert: WorkforceAllocationExpenseWorkRow;
+        Update: Partial<WorkforceAllocationExpenseWorkRow>;
+        Relationships: [];
+      };
+      workforce_allocation_expense_roles: {
+        Row: WorkforceAllocationExpenseRoleRow;
+        Insert: WorkforceAllocationExpenseRoleRow;
+        Update: Partial<WorkforceAllocationExpenseRoleRow>;
+        Relationships: [];
+      };
       workforce_allocation_cost_items: {
         Row: WorkforceAllocationCostItemRow;
         Insert: {
@@ -2574,6 +2633,30 @@ export type Database = {
         Returns: undefined;
       };
       delete_workforce_allocation_role_billing_price: {
+        Args: { p_id: string };
+        Returns: undefined;
+      };
+      save_workforce_allocation_expense: {
+        Args: {
+          p_id: string | null;
+          p_name: string;
+          p_description: string | null;
+          p_value_type: string;
+          p_value: number;
+          p_all_roles: boolean;
+          p_work_ids: string[];
+          p_role_ids: string[];
+          p_valid_from: string;
+          p_valid_to: string | null;
+          p_active?: boolean;
+        };
+        Returns: string;
+      };
+      set_workforce_allocation_expense_active: {
+        Args: { p_id: string; p_active: boolean };
+        Returns: undefined;
+      };
+      delete_workforce_allocation_expense: {
         Args: { p_id: string };
         Returns: undefined;
       };

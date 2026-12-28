@@ -5,9 +5,12 @@ import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { hasPermission } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
+import { WorkforceAllocationExpensesDreSection } from "@/components/gerencial/WorkforceAllocationExpensesDreSection";
+import { getWorkforceAllocationExpenseDreInput } from "@/lib/repositories/workforce-allocation-expense.repository";
 import { getWorkforceDreData } from "@/lib/repositories/workforce-cost.repository";
 import { createClient } from "@/lib/supabase/server";
 import type { WorkforceDreData } from "@/lib/types/workforce-cost";
+import { buildWorkforceAllocationExpenseDre } from "@/lib/workforce-allocation-expenses";
 import {
   buildDre,
   buildRoleCostMap,
@@ -31,15 +34,22 @@ export default async function WorkforceDrePage() {
   }
 
   let data: WorkforceDreData | null = null;
+  let expenseDre: ReturnType<typeof buildWorkforceAllocationExpenseDre> | null = null;
   let loadError: unknown = null;
   try {
     const client = await createClient();
-    data = await getWorkforceDreData(client);
+    const referenceDate = new Date().toISOString().slice(0, 10);
+    const [dreData, expenseInput] = await Promise.all([
+      getWorkforceDreData(client),
+      getWorkforceAllocationExpenseDreInput(client),
+    ]);
+    data = dreData;
+    expenseDre = buildWorkforceAllocationExpenseDre({ ...expenseInput, referenceDate });
   } catch (error) {
     loadError = error;
   }
 
-  if (loadError || !data) {
+  if (loadError || !data || !expenseDre) {
     return (
       <>
         <Header title="DRE de mão de obra" />
@@ -231,6 +241,8 @@ export default async function WorkforceDrePage() {
             </table>
           </div>
         </div>
+
+        <WorkforceAllocationExpensesDreSection result={expenseDre} />
       </section>
     </>
   );
