@@ -65,13 +65,13 @@ async function createGroup(label: string): Promise<GroupFixture> {
 }
 
 async function saveGroupEpis(
-  roleIds: string[],
+  roleName: string,
   items: { epiId: string; frequency: string }[],
 ): Promise<void> {
   await db.query(
-    `select public.save_workforce_allocation_role_group_epis($1::uuid[], $2::jsonb)`,
+    `select public.save_workforce_global_role_epis($1, $2::jsonb)`,
     [
-      roleIds,
+      roleName,
       JSON.stringify(
         items.map((item) => ({
           epi_id: item.epiId,
@@ -100,13 +100,13 @@ async function assignments(roleIds: string[]): Promise<
   return rows;
 }
 
-describe("143: EPIs por cargo replicados para todos os níveis", () => {
+describe("171: EPIs globais por cargo", () => {
   it("grava a mesma lista em todos os níveis e substitui a anterior por inteiro", async () => {
     const group = await createGroup("Cargo EPI 143 principal");
     const adminId = await createUser(db, "epi-group-143-admin@test.local", "ADMIN");
     await asUser(db, "authenticated", adminId);
 
-    await saveGroupEpis(group.roleIds, [
+    await saveGroupEpis("Cargo EPI 143 principal", [
       { epiId: group.epiA, frequency: "MENSAL" },
       { epiId: group.epiB, frequency: "SEMESTRAL" },
     ]);
@@ -129,7 +129,7 @@ describe("143: EPIs por cargo replicados para todos os níveis", () => {
     }
 
     await asUser(db, "authenticated", adminId);
-    await saveGroupEpis(group.roleIds, [{ epiId: group.epiA, frequency: "DIARIA" }]);
+    await saveGroupEpis("Cargo EPI 143 principal", [{ epiId: group.epiA, frequency: "DIARIA" }]);
 
     const replaced = await assignments(group.roleIds);
     expect(replaced).toHaveLength(9);
@@ -137,7 +137,7 @@ describe("143: EPIs por cargo replicados para todos os níveis", () => {
     expect(replaced.every((row) => row.replacement_frequency === "DIARIA")).toBe(true);
 
     await asUser(db, "authenticated", adminId);
-    await saveGroupEpis(group.roleIds, []);
+    await saveGroupEpis("Cargo EPI 143 principal", []);
     expect(await assignments(group.roleIds)).toHaveLength(0);
   });
 
@@ -152,7 +152,7 @@ describe("143: EPIs por cargo replicados para todos os níveis", () => {
     );
 
     await asUser(db, "authenticated", adminId);
-    await saveGroupEpis(group.roleIds, [
+    await saveGroupEpis("Cargo EPI 143 inativo", [
       { epiId: group.epiA, frequency: "TRIMESTRAL" },
     ]);
 
@@ -161,21 +161,16 @@ describe("143: EPIs por cargo replicados para todos os níveis", () => {
     expect(rows.filter((row) => row.role_id === group.roleByLevel["II-A"])).toHaveLength(1);
   });
 
-  it("recusa níveis de cargos ou obras diferentes", async () => {
+  it("recusa cargo inexistente", async () => {
     const first = await createGroup("Cargo EPI 143 misto A");
-    const second = await createGroup("Cargo EPI 143 misto B");
     const adminId = await createUser(db, "epi-group-143-mixed@test.local", "ADMIN");
     await asUser(db, "authenticated", adminId);
 
     await expect(
-      saveGroupEpis([...first.roleIds, ...second.roleIds], [
+      saveGroupEpis("Cargo que não existe", [
         { epiId: first.epiA, frequency: "MENSAL" },
       ]),
-    ).rejects.toThrow(/mesmo cargo/i);
-
-    await expect(
-      saveGroupEpis([MISSING_ROLE_ID], [{ epiId: first.epiA, frequency: "MENSAL" }]),
-    ).rejects.toThrow(/não foram encontrados/i);
+    ).rejects.toThrow(/cargo não encontrado/i);
   });
 
   it("exige permissão de EPIs para salvar o cargo", async () => {
@@ -185,7 +180,9 @@ describe("143: EPIs por cargo replicados para todos os níveis", () => {
     await asUser(db, "authenticated", viewerId);
 
     await expect(
-      saveGroupEpis(group.roleIds, [{ epiId: group.epiA, frequency: "MENSAL" }]),
+      saveGroupEpis("Cargo EPI 143 sem permissão", [
+        { epiId: group.epiA, frequency: "MENSAL" },
+      ]),
     ).rejects.toThrow();
     expect(await assignments(group.roleIds)).toHaveLength(0);
   });

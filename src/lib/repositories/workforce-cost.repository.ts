@@ -11,8 +11,6 @@ import type {
   WorkforceBenefitTableRow,
   WorkforceEpiRow,
   WorkforceRoleEpiRow,
-  WorkforceRoleSubworkEpiOverrideRow,
-  WorkforceRoleSubworkEpiRow,
   WorkforceTaxTableItemRow,
   WorkforceTaxTableRow,
 } from "@/lib/types/database";
@@ -31,6 +29,7 @@ import {
   getWorkforceAllocationCostItems,
   getWorkforceAllocationCostSettings,
   getWorkforceAllocationRoles,
+  getWorkforceRoleSubworkSalaries,
   getWorkforceAllocationSubworks,
   getWorkforceAllocationWorks,
 } from "@/lib/repositories/workforce-allocation.repository";
@@ -58,6 +57,29 @@ const TAX_TABLE_ITEM_COLUMNS =
   "id, tax_table_id, code, name, description, value_type, value, base_groups, calc_group, valid_from, valid_to, active, created_at, updated_at, created_by, updated_by";
 const BENEFIT_TABLE_COLUMNS =
   "id, code, name, description, vale_alimentacao, vale_refeicao, vale_transporte, plano_saude, seguro_vida, bonificacao, outros_beneficios, active, created_at, updated_at, created_by, updated_by";
+const WORKFORCE_COST_PAGE_SIZE = 1000;
+
+async function collectAllWorkforceCostPages<T>(
+  fetchPage: (
+    from: number,
+    to: number,
+  ) => Promise<{ data: T[] | null; error: { message: string } | null }>,
+  context: string,
+): Promise<T[]> {
+  const rows: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await fetchPage(from, from + WORKFORCE_COST_PAGE_SIZE - 1);
+    assertOk(error, context);
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < WORKFORCE_COST_PAGE_SIZE) break;
+    from += page.length;
+  }
+
+  return rows;
+}
 
 export const OPEN_VACANCY_STATUSES = [
   "VAGAS_ABERTAS",
@@ -287,10 +309,9 @@ export async function getWorkforceCostDreData(
     remunerations,
     current,
     workforceAssignments,
-    epiResult,
-    roleEpiResult,
-    subworkEpiResult,
-    subworkEpiOverrideResult,
+    epis,
+    roleEpis,
+    roleSubworkSalaries,
   ] = await Promise.all([
     client
       .from("employees")
@@ -300,37 +321,37 @@ export async function getWorkforceCostDreData(
     getEmployeeRemunerations(client),
     loadCurrentCostData(client),
     getActiveWorkforceAllocationAssignments(client),
-    client
-      .from("workforce_epis")
-      .select("id, name, ca, estimated_value, active, created_at, updated_at, created_by, updated_by"),
-    client
-      .from("workforce_role_epis")
-      .select("id, role_id, epi_id, replacement_frequency, created_at, updated_at, created_by, updated_by"),
-    client
-      .from("workforce_role_subwork_epis")
-      .select(
-        "id, role_id, subwork_id, epi_id, replacement_frequency, created_at, updated_at, created_by, updated_by",
-      ),
-    client
-      .from("workforce_role_subwork_epi_overrides")
-      .select("id, role_id, subwork_id, created_at, updated_at, created_by, updated_by"),
+    collectAllWorkforceCostPages<WorkforceEpiRow>(
+      async (from, to) => {
+        const { data, error } = await client
+          .from("workforce_epis")
+          .select("id, name, ca, estimated_value, active, created_at, updated_at, created_by, updated_by")
+          .order("id", { ascending: true })
+          .range(from, to);
+        return { data: data as unknown as WorkforceEpiRow[] | null, error };
+      },
+      "Não foi possível carregar o catálogo de EPIs",
+    ),
+    collectAllWorkforceCostPages<WorkforceRoleEpiRow>(
+      async (from, to) => {
+        const { data, error } = await client
+          .from("workforce_role_epis")
+          .select("id, role_id, epi_id, replacement_frequency, created_at, updated_at, created_by, updated_by")
+          .order("id", { ascending: true })
+          .range(from, to);
+        return { data: data as unknown as WorkforceRoleEpiRow[] | null, error };
+      },
+      "Não foi possível carregar os vínculos de EPIs dos cargos",
+    ),
+    getWorkforceRoleSubworkSalaries(client),
   ]);
   assertOk(employeeResult.error, "Não foi possível carregar os funcionários alocados");
-  assertOk(epiResult.error, "Não foi possível carregar o catálogo de EPIs");
-  assertOk(roleEpiResult.error, "Não foi possível carregar os vínculos de EPIs dos cargos");
-  assertOk(
-    subworkEpiResult.error,
-    "Não foi possível carregar os EPIs específicos das sub-obras",
-  );
-  assertOk(
-    subworkEpiOverrideResult.error,
-    "Não foi possível carregar as listas específicas de EPIs",
-  );
   const assignmentByEmployee = assignmentsByEmployee(workforceAssignments);
   return {
     works: current.works,
     subworks: current.subworks,
     workforceRoles: current.roles,
+    roleSubworkSalaries,
     employees: (employeeResult.data ?? []).map((employee) => ({
       id: employee.id,
       name: employee.name,
@@ -343,11 +364,8 @@ export async function getWorkforceCostDreData(
     taxAssignments: current.taxAssignments,
     benefitTables: current.benefitTables,
     benefitAssignments: current.benefitAssignments,
-    epis: (epiResult.data ?? []) as unknown as WorkforceEpiRow[],
-    roleEpis: (roleEpiResult.data ?? []) as unknown as WorkforceRoleEpiRow[],
-    subworkEpis: (subworkEpiResult.data ?? []) as unknown as WorkforceRoleSubworkEpiRow[],
-    subworkOverrides: (subworkEpiOverrideResult.data ??
-      []) as unknown as WorkforceRoleSubworkEpiOverrideRow[],
+    epis,
+    roleEpis,
   };
 }
 

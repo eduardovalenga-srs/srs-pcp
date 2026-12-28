@@ -2,6 +2,7 @@ import type { SupabaseServer } from "@/lib/supabase/types";
 import type {
   WorkforceAllocationRoleRow,
   WorkforceAllocationRoleBillingPriceRow,
+  WorkforceAllocationRoleSubworkSalaryRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
   WorkforceAllocationTaxAssignmentRow,
@@ -432,7 +433,7 @@ export async function saveWorkforceAllocationRoleBillingPrice(
   client: SupabaseServer,
   input: {
     id: string | null;
-    roleIds: string[];
+    roleId: string;
     subworkId: string;
     hourlyRate: number;
     validFrom: string;
@@ -440,9 +441,9 @@ export async function saveWorkforceAllocationRoleBillingPrice(
     active: boolean;
   },
 ): Promise<string> {
-  const { data, error } = await client.rpc("save_workforce_allocation_role_billing_price", {
+  const { data, error } = await client.rpc("save_workforce_allocation_role_level_billing_price", {
     p_id: input.id,
-    p_role_ids: input.roleIds,
+    p_role_id: input.roleId,
     p_subwork_id: input.subworkId,
     p_hourly_rate: input.hourlyRate,
     p_valid_from: input.validFrom,
@@ -456,6 +457,32 @@ export async function saveWorkforceAllocationRoleBillingPrice(
   assertOk(error, "Não foi possível salvar o preço de faturamento");
   if (!data) throw new Error("O preço de faturamento não foi retornado após o salvamento.");
   return data as string;
+}
+
+export async function getWorkforceRoleSubworkSalaries(
+  client: SupabaseServer,
+): Promise<WorkforceAllocationRoleSubworkSalaryRow[]> {
+  const { data, error } = await client
+    .from("workforce_allocation_role_subwork_salaries")
+    .select("role_id, work_id, subwork_id, base_salary, created_at, updated_at, created_by, updated_by")
+    .order("work_id", { ascending: true })
+    .order("subwork_id", { ascending: true })
+    .order("role_id", { ascending: true });
+  assertOk(error, "Não foi possível carregar os salários por sub-obra");
+  return (data ?? []) as WorkforceAllocationRoleSubworkSalaryRow[];
+}
+
+export async function saveWorkforceRoleSubworkSalary(
+  client: SupabaseServer,
+  input: { roleId: string; subworkId: string; baseSalary: number | null },
+): Promise<void> {
+  const { error } = await client.rpc("save_workforce_role_subwork_salary", {
+    p_role_id: input.roleId,
+    p_subwork_id: input.subworkId,
+    p_base_salary: input.baseSalary,
+  });
+  if (error?.code === "P0001") throw new Error(error.message);
+  assertOk(error, "Não foi possível salvar o salário por sub-obra");
 }
 
 export async function setWorkforceAllocationRoleBillingPriceActive(

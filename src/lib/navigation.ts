@@ -181,7 +181,7 @@ export const NAV_ENTRIES: NavEntry[] = [
       {
         type: "item",
         href: "/rh/alocacoes",
-        label: "Estrutura Atual",
+        label: "Alocações",
         icon: Network,
         permission: "rh.allocations.view",
       },

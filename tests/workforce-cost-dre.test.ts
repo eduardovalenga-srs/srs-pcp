@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type {
   WorkforceAllocationRoleRow,
+  WorkforceAllocationRoleSubworkSalaryRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
   WorkforceEpiRow,
@@ -661,6 +662,50 @@ describe("Projeção DRE", () => {
     expect(DEFAULT_ROLE_SALARY_LEVEL).toBe("II-A");
   });
 
+  it("usa o salário do nível configurado para a sub-obra na projeção por cargo", () => {
+    const localSalary: WorkforceAllocationRoleSubworkSalaryRow = {
+      role_id: "welder-2a",
+      work_id: "client",
+      subwork_id: "location",
+      base_salary: 4200,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      created_by: null,
+      updated_by: null,
+    };
+    const result = buildWorkforceCostDre({
+      works: [work("client", "Obra A")],
+      subworks: [subwork("location", "client", "Sub-obra 1")],
+      workforceRoles: [role("welder-2a", "client", "Soldador", "II-A", 3500)],
+      roleSubworkSalaries: [localSalary],
+      employees: [
+        {
+          id: "employee-local-salary",
+          name: "Funcionário",
+          registered_function: "Soldador",
+          workforce_assignment: {
+            workId: "client",
+            subworkId: "location",
+            roleId: "welder-2a",
+          },
+        },
+      ],
+      remunerations: [],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      salaryBasis: "ROLE",
+      roleSalaryLevel: "II-A",
+      administrativeAllocationAmount: 0,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows[0]?.employees[0]?.salary).toBe(4200);
+    expect(result.rows[0]?.payroll).toBe(4200);
+  });
+
   it("inclui todos os alocados da função no nível selecionado, mesmo vinculados a níveis diferentes", () => {
     const result = buildWorkforceCostDre({
       works: [work("client", "Obra A")],
@@ -1176,5 +1221,114 @@ describe("Projeção DRE", () => {
       totalIncomplete: true,
     });
     expect(result.totals).toMatchObject({ epi: 30, epiIncomplete: true });
+  });
+
+  it("aplica a lista global de EPIs a todas as obras e níveis sem duplicar vínculos", () => {
+    const roles = [
+      role("safety-role-a", "work-a", "Técnico em Segurança", "I-A", 0),
+      role("safety-role-b", "work-b", "tecnico em seguranca", "III-C", 0),
+    ];
+    const epis: WorkforceEpiRow[] = [
+      {
+        id: "epi-abafador",
+        name: "Abafador concha",
+        ca: "111",
+        estimated_value: 120,
+        active: true,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        created_by: null,
+        updated_by: null,
+      },
+      {
+        id: "epi-apito",
+        name: "Apito",
+        ca: "222",
+        estimated_value: 45,
+        active: true,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        created_by: null,
+        updated_by: null,
+      },
+    ];
+    const roleEpis: WorkforceRoleEpiRow[] = [
+      {
+        id: "role-a-abafador",
+        role_id: "safety-role-a",
+        epi_id: "epi-abafador",
+        replacement_frequency: "MENSAL",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        created_by: null,
+        updated_by: null,
+      },
+      {
+        id: "role-a-apito",
+        role_id: "safety-role-a",
+        epi_id: "epi-apito",
+        replacement_frequency: "MENSAL",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        created_by: null,
+        updated_by: null,
+      },
+      // Simula uma replicação parcial: o EPI repetido não pode ser contado
+      // duas vezes e o outro continua vindo da lista global do cargo.
+      {
+        id: "role-b-abafador",
+        role_id: "safety-role-b",
+        epi_id: "epi-abafador",
+        replacement_frequency: "MENSAL",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        created_by: null,
+        updated_by: null,
+      },
+    ];
+    const result = buildWorkforceCostDre({
+      works: [work("work-a", "Obra A"), work("work-b", "Obra B")],
+      subworks: [
+        subwork("subwork-a", "work-a", "Sub-obra A"),
+        subwork("subwork-b", "work-b", "Sub-obra B"),
+      ],
+      workforceRoles: roles,
+      employees: [
+        {
+          id: "worker-a",
+          name: "Funcionário A",
+          workforce_assignment: {
+            workId: "work-a",
+            subworkId: "subwork-a",
+            roleId: "safety-role-a",
+          },
+        },
+        {
+          id: "worker-b",
+          name: "Funcionário B",
+          workforce_assignment: {
+            workId: "work-b",
+            subworkId: "subwork-b",
+            roleId: "safety-role-b",
+          },
+        },
+      ],
+      remunerations: [],
+      taxTables: [],
+      taxTableItems: [],
+      taxAssignments: [],
+      benefitTables: [],
+      benefitAssignments: [],
+      epis,
+      roleEpis,
+      administrativeAllocationAmount: 0,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows).toMatchObject([
+      { workId: "work-a", epi: 165, employees: [{ epi: 165 }] },
+      { workId: "work-b", epi: 165, employees: [{ epi: 165 }] },
+    ]);
+    expect(result.totals.epi).toBe(330);
   });
 });

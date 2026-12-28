@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { WorkforceAllocationRoleBillingPriceRow } from "@/lib/types/database";
 import {
+  calculateSuggestedWorkforceBillingRate,
   calculateProjectedMonthlyBilling,
   countAllocatedEmployeesForWorkforceRoleGroup,
   getWorkforceBillingPriceStatus,
@@ -35,6 +36,13 @@ function price(
 }
 
 describe("preço de faturamento por hora", () => {
+  it("sugere o preço-hora com acréscimo de 11,11% sobre o custo", () => {
+    expect(calculateSuggestedWorkforceBillingRate(10)).toBe(11.11);
+    expect(calculateSuggestedWorkforceBillingRate(0)).toBe(0);
+    expect(calculateSuggestedWorkforceBillingRate(-1)).toBeNull();
+    expect(calculateSuggestedWorkforceBillingRate(Number.NaN)).toBeNull();
+  });
+
   it("classifica o status pela vigência e pelo ativo", () => {
     expect(
       getWorkforceBillingPriceStatus(
@@ -134,7 +142,7 @@ describe("preço de faturamento por hora", () => {
   it("valida o formulário de preço de faturamento", () => {
     const valid = saveWorkforceRoleBillingPriceSchema.safeParse({
       id: null,
-      roleIds: [ROLE_A, ROLE_B],
+      roleId: ROLE_A,
       subworkId: SUBWORK_A,
       hourlyRate: "123,45",
       validFrom: "2026-01-01",
@@ -148,7 +156,7 @@ describe("preço de faturamento por hora", () => {
 
     expect(
       saveWorkforceRoleBillingPriceSchema.safeParse({
-        roleIds: [ROLE_A, ROLE_B],
+        roleId: ROLE_A,
         subworkId: SUBWORK_A,
         hourlyRate: "10",
         validFrom: "2026-02-01",
@@ -158,7 +166,7 @@ describe("preço de faturamento por hora", () => {
 
     expect(
       saveWorkforceRoleBillingPriceSchema.safeParse({
-        roleIds: [ROLE_A, ROLE_B],
+        roleId: ROLE_A,
         subworkId: SUBWORK_A,
         hourlyRate: "-1",
         validFrom: "2026-01-01",
@@ -167,7 +175,7 @@ describe("preço de faturamento por hora", () => {
 
     expect(
       saveWorkforceRoleBillingPriceSchema.safeParse({
-        roleIds: [ROLE_A, ROLE_A],
+        roleId: "invalid-id",
         subworkId: SUBWORK_A,
         hourlyRate: "10",
         validFrom: "2026-01-01",

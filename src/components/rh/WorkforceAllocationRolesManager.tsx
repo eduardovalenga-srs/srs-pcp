@@ -2,11 +2,11 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Loader2, PackageCheck, PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { WorkforceRoleBillingPricesManager } from "@/components/rh/WorkforceRoleBillingPricesManager";
+import { WorkforceRoleLevelBillingPricesManager } from "@/components/rh/WorkforceRoleLevelBillingPricesManager";
 import {
   Dialog,
   DialogContent,
@@ -21,6 +21,7 @@ import {
   createWorkforceRoleAction,
   deleteWorkforceRoleGroupAction,
   saveWorkforceAllocationCostSettingsAction,
+  saveWorkforceRoleSubworkSalaryAction,
   updateWorkforceRoleGroupAction,
 } from "@/lib/actions/workforce-allocation.actions";
 import {
@@ -34,11 +35,30 @@ import {
   type WorkforceAllocationWork,
   type WorkforceRoleLevel,
 } from "@/lib/types/workforce-allocation";
-import type { WorkforceAllocationRoleBillingPriceRow } from "@/lib/types/database";
+import type {
+  WorkforceAllocationRoleBillingPriceRow,
+  WorkforceAllocationRoleSubworkSalaryRow,
+  WorkforceEpiFrequencyValue,
+  WorkforceEpiRow,
+  WorkforceRoleEpiRow,
+} from "@/lib/types/database";
 import { formatCurrency } from "@/lib/workforce-costs";
 import { calculateWorkforceRoleSalaries } from "@/lib/workforce-role-salaries";
+import { WORKFORCE_EPI_FREQUENCY_LABEL } from "@/lib/workforce-epis";
+import { saveWorkforceGlobalRoleEpisAction } from "@/lib/actions/workforce-epi.actions";
+import type { WorkforceRoleSubworkCostSuggestion } from "@/lib/workforce-billing-prices";
 
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
+const EPI_FREQUENCY_INTERVAL: Record<WorkforceEpiFrequencyValue, number> = {
+  DIARIA: 1,
+  SEMANAL: 2,
+  MENSAL: 3,
+  TRIMESTRAL: 4,
+  SEMESTRAL: 5,
+};
+const EPI_FREQUENCIES = Object.keys(
+  WORKFORCE_EPI_FREQUENCY_LABEL,
+) as WorkforceEpiFrequencyValue[];
 
 type EditDraft = {
   groupKey: string;
@@ -71,18 +91,30 @@ export function WorkforceAllocationRolesManager({
   subworks,
   roles,
   billingPrices,
+  costSuggestions,
+  subworkSalaries,
   assignments,
+  epis,
+  roleEpis,
   hoursByWork,
   canManage,
+  canViewEpis,
+  canManageEpis,
   canManageCosts,
 }: {
   works: WorkforceAllocationWork[];
   subworks: WorkforceAllocationSubwork[];
   roles: WorkforceAllocationRole[];
   billingPrices: WorkforceAllocationRoleBillingPriceRow[];
+  costSuggestions: Record<string, WorkforceRoleSubworkCostSuggestion>;
+  subworkSalaries: WorkforceAllocationRoleSubworkSalaryRow[];
   assignments: WorkforceAllocationAssignment[];
+  epis: WorkforceEpiRow[];
+  roleEpis: WorkforceRoleEpiRow[];
   hoursByWork: Record<string, number>;
   canManage: boolean;
+  canViewEpis: boolean;
+  canManageEpis: boolean;
   canManageCosts: boolean;
 }) {
   const router = useRouter();
@@ -96,7 +128,18 @@ export function WorkforceAllocationRolesManager({
   const [error, setError] = useState("");
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
   const [editError, setEditError] = useState("");
-  const hours = hoursDrafts[workId] ?? String(hoursByWork[workId] ?? 160);
+  const [epiGroup, setEpiGroup] = useState<{
+    name: string;
+  } | null>(null);
+  const [epiDraft, setEpiDraft] = useState<Record<string, WorkforceEpiFrequencyValue>>({});
+  const [epiSearch, setEpiSearch] = useState("");
+  const [salaryDraft, setSalaryDraft] = useState<{
+    roleId: string;
+    subworkId: string;
+    baseSalary: string;
+  } | null>(null);
+  const savedHours = hoursByWork[workId] ?? 160;
+  const hours = hoursDrafts[workId] ?? String(savedHours >= 170 ? 180 : 160);
 
   const workSubworks = useMemo(
     () => subworks.filter((subwork) => subwork.work_id === workId && subwork.active),
@@ -134,6 +177,15 @@ export function WorkforceAllocationRolesManager({
     parsedEditBaseSalary >= 0
       ? calculateWorkforceRoleSalaries(parsedEditBaseSalary)
       : null;
+  const availableRoleEpis = useMemo(() => {
+    const query = epiSearch.trim().toLocaleLowerCase("pt-BR");
+    return epis
+      .filter((epi) => epi.active || Boolean(epiDraft[epi.id]))
+      .filter((epi) =>
+        `${epi.name} ${epi.ca}`.toLocaleLowerCase("pt-BR").includes(query),
+      )
+      .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"));
+  }, [epis, epiDraft, epiSearch]);
 
   function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -258,6 +310,90 @@ export function WorkforceAllocationRolesManager({
     });
   }
 
+  function openSalaryEditor() {
+    const role = workRoleGroups
+      .flatMap((group) => group.roles)
+      .find((entry) => entry.active);
+    if (!role) return;
+    const eligibleSubworks = workSubworks.filter(
+      (subwork) => !role.subwork_id || role.subwork_id === subwork.id,
+    );
+    const selectedSubwork = eligibleSubworks[0];
+    if (!selectedSubwork) return;
+    const currentSalary = subworkSalaries.find(
+      (salary) =>
+        salary.role_id === role.id && salary.subwork_id === selectedSubwork.id,
+    );
+    setSalaryDraft({
+      roleId: role.id,
+      subworkId: selectedSubwork.id,
+      baseSalary: currentSalary ? String(currentSalary.base_salary) : "",
+    });
+  }
+
+  function saveSubworkSalary(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!salaryDraft) return;
+    startTransition(async () => {
+      const result = await saveWorkforceRoleSubworkSalaryAction({
+        roleId: salaryDraft.roleId,
+        subworkId: salaryDraft.subworkId,
+        baseSalary: salaryDraft.baseSalary.trim() ? Number(salaryDraft.baseSalary) : null,
+      });
+      if (!result.success) {
+        toast.error(result.message);
+        return;
+      }
+      setSalaryDraft(null);
+      toast.success(result.message);
+      router.refresh();
+    });
+  }
+
+  function openEpiManager(group: {
+    key: string;
+    name: string;
+    roles: WorkforceAllocationRole[];
+  }) {
+    const roleIds = group.roles.map((role) => role.id);
+    const nextDraft: Record<string, WorkforceEpiFrequencyValue> = {};
+    for (const assignment of roleEpis) {
+      if (!roleIds.includes(assignment.role_id)) continue;
+      const current = nextDraft[assignment.epi_id];
+      if (
+        !current ||
+        EPI_FREQUENCY_INTERVAL[assignment.replacement_frequency] >
+          EPI_FREQUENCY_INTERVAL[current]
+      ) {
+        nextDraft[assignment.epi_id] = assignment.replacement_frequency;
+      }
+    }
+    setEpiGroup({ name: group.name });
+    setEpiDraft(nextDraft);
+    setEpiSearch("");
+  }
+
+  function saveGlobalRoleEpis(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!epiGroup) return;
+    startTransition(async () => {
+      const result = await saveWorkforceGlobalRoleEpisAction({
+        roleName: epiGroup.name,
+        items: Object.entries(epiDraft).map(([epiId, replacementFrequency]) => ({
+          epiId,
+          replacementFrequency,
+        })),
+      });
+      if (!result.success) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.message);
+      setEpiGroup(null);
+      router.refresh();
+    });
+  }
+
   function groupSubworkLabel(group: { roles: WorkforceAllocationRole[] }): string {
     const names = new Set(
       group.roles.map(
@@ -275,6 +411,21 @@ export function WorkforceAllocationRolesManager({
     const normalized = level.trim().toUpperCase();
     return group.roles.find((role) => role.level.trim().toUpperCase() === normalized);
   }
+
+  const roleById = new Map(
+    workRoleGroups.flatMap((group) => group.roles.map((role) => [role.id, role] as const)),
+  );
+  const workSalaryRows = subworkSalaries.filter((salary) => salary.work_id === workId);
+  const salaryEditorRole = salaryDraft ? roleById.get(salaryDraft.roleId) : undefined;
+  const salaryEditorGroup = salaryEditorRole
+    ? workRoleGroups.find((group) => group.roles.some((role) => role.id === salaryEditorRole.id))
+    : undefined;
+  const salaryEditorSubworks = salaryEditorRole
+    ? workSubworks.filter(
+        (subwork) =>
+          !salaryEditorRole.subwork_id || salaryEditorRole.subwork_id === subwork.id,
+      )
+    : [];
 
   function renderLevelCell(role: WorkforceAllocationRole | undefined) {
     if (!role) {
@@ -326,19 +477,19 @@ export function WorkforceAllocationRolesManager({
           {canManageCosts ? (
             <form onSubmit={saveHours} className="flex items-end gap-2 sm:col-span-2">
               <div className="flex-1 space-y-1.5">
-                <Label htmlFor="workforce-allocation-hours">Horas mensais para custos</Label>
-                <Input
+                <Label htmlFor="workforce-allocation-hours">Jornada mensal para custos e venda</Label>
+                <select
                   id="workforce-allocation-hours"
-                  type="number"
-                  min="1"
-                  max="744"
-                  step="0.01"
                   value={hours}
+                  className={selectClass}
                   onChange={(event) =>
                     setHoursDrafts((current) => ({ ...current, [workId]: event.target.value }))
                   }
                   disabled={pending || !workId}
-                />
+                >
+                  <option value="160">160 horas</option>
+                  <option value="180">180 horas</option>
+                </select>
               </div>
               <Button type="submit" variant="outline" disabled={pending || !workId || !hours}>
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
@@ -445,11 +596,14 @@ export function WorkforceAllocationRolesManager({
               </p>
             ) : (
               <div className="overflow-x-auto rounded-lg border bg-card">
-                <table className="w-full min-w-[1450px] text-sm">
+                <table className="w-full min-w-[1580px] text-sm">
                   <thead className="border-b bg-muted/40 text-left">
                     <tr>
                       <th className="px-3 py-2 font-medium">Cargo</th>
                       <th className="px-3 py-2 font-medium">Sub-obra</th>
+                      {canViewEpis ? (
+                        <th className="px-3 py-2 text-center font-medium">EPIs</th>
+                      ) : null}
                       {WORKFORCE_ROLE_LEVELS.map((level) => (
                         <th key={level} className="px-3 py-2 text-right font-medium">
                           Nível {level}
@@ -466,12 +620,47 @@ export function WorkforceAllocationRolesManager({
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {workRoleGroups.map((group) => (
+                    {workRoleGroups.map((group) => {
+                      const groupRoleIds = new Set(group.roles.map((role) => role.id));
+                      const assignedEpiCount = new Set(
+                        roleEpis
+                          .filter((assignment) => groupRoleIds.has(assignment.role_id))
+                          .map((assignment) => assignment.epi_id),
+                      ).size;
+                      return (
                       <tr key={group.key}>
                         <td className="px-3 py-2 font-medium">{group.name}</td>
                         <td className="px-3 py-2 text-muted-foreground">
                           {groupSubworkLabel(group)}
                         </td>
+                        {canViewEpis ? (
+                          <td className="px-3 py-2 text-center">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={assignedEpiCount > 0 ? "outline" : "ghost"}
+                              onClick={() => openEpiManager(group)}
+                              disabled={pending}
+                              aria-label={`${canManageEpis ? "Gerenciar" : "Ver"} EPIs de ${group.name}`}
+                              title={
+                                assignedEpiCount > 0
+                                  ? `${assignedEpiCount} EPI(s) global(is) cadastrado(s)`
+                                  : "Nenhum EPI cadastrado para este cargo"
+                              }
+                            >
+                              {assignedEpiCount > 0 ? (
+                                <PackageCheck className="h-4 w-4 text-emerald-600" aria-hidden />
+                              ) : (
+                                <PackagePlus className="h-4 w-4 text-muted-foreground" aria-hidden />
+                              )}
+                              {assignedEpiCount > 0
+                                ? `${assignedEpiCount} EPI(s)`
+                                : canManageEpis
+                                  ? "Adicionar"
+                                  : "Ver"}
+                            </Button>
+                          </td>
+                        ) : null}
                         {WORKFORCE_ROLE_LEVELS.map((level) => (
                           <td key={level} className="px-3 py-2 text-right align-top">
                             {renderLevelCell(roleAtLevel(group, level))}
@@ -509,22 +698,223 @@ export function WorkforceAllocationRolesManager({
                           </td>
                         ) : null}
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
           </section>
 
-          <WorkforceRoleBillingPricesManager
+          {canManage ? (
+            <section className="space-y-3 rounded-lg border bg-card p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 className="font-semibold">Salários-base por sub-obra</h2>
+                  <p className="text-sm text-muted-foreground">
+                    Opcional. Quando configurado, substitui o salário-base da obra para aquele
+                    nível e sub-obra; os EPIs continuam globais por cargo.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={openSalaryEditor}
+                  disabled={pending || !workRoleGroups.some((group) => group.roles.some((role) => role.active)) || workSubworks.length === 0}
+                >
+                  <Plus className="h-4 w-4" aria-hidden />
+                  Configurar salário
+                </Button>
+              </div>
+              {workSalaryRows.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Nenhum salário local cadastrado. Será usado o salário-base do cargo.
+                </p>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full min-w-[600px] text-sm">
+                    <thead className="border-b bg-muted/40 text-left">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Cargo / nível</th>
+                        <th className="px-3 py-2 font-medium">Sub-obra</th>
+                        <th className="px-3 py-2 text-right font-medium">Salário mensal</th>
+                        <th className="px-3 py-2 text-right font-medium">Ação</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {workSalaryRows.map((salary) => {
+                        const role = roleById.get(salary.role_id);
+                        return (
+                          <tr key={`${salary.role_id}:${salary.subwork_id}`}>
+                            <td className="px-3 py-2 font-medium">
+                              {role ? `${role.name} — ${role.level}` : "Nível indisponível"}
+                            </td>
+                            <td className="px-3 py-2">
+                              {subworks.find((subwork) => subwork.id === salary.subwork_id)?.name ?? "Sub-obra"}
+                            </td>
+                            <td className="px-3 py-2 text-right">{formatCurrency(Number(salary.base_salary))}</td>
+                            <td className="px-3 py-2 text-right">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  role &&
+                                  setSalaryDraft({
+                                    roleId: role.id,
+                                    subworkId: salary.subwork_id,
+                                    baseSalary: String(salary.base_salary),
+                                  })
+                                }
+                                disabled={pending || !role}
+                              >
+                                Editar
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          <WorkforceRoleLevelBillingPricesManager
             workId={workId}
             subworks={subworks}
             roles={roles}
             prices={billingPrices}
+            costSuggestions={costSuggestions}
             hoursPerMonth={Number(hours) || 160}
             assignments={assignments}
             canManage={canManage}
           />
+
+          <Dialog
+            open={salaryDraft !== null}
+            onOpenChange={(open) => !open && !pending && setSalaryDraft(null)}
+          >
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Salário-base por sub-obra</DialogTitle>
+                <DialogDescription>
+                  Informe o salário mensal para este nível e sub-obra. Deixe em branco para remover
+                  o ajuste e usar o salário-base cadastrado no cargo.
+                </DialogDescription>
+              </DialogHeader>
+              {salaryDraft ? (
+                <form onSubmit={saveSubworkSalary} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="workforce-local-salary-role">Cargo e nível</Label>
+                    <select
+                      id="workforce-local-salary-role"
+                      className={selectClass}
+                      value={salaryDraft.roleId}
+                      disabled={pending}
+                      onChange={(event) => {
+                        const nextRole = roleById.get(event.target.value);
+                        if (!nextRole) return;
+                        const nextSubwork = workSubworks.find(
+                          (subwork) =>
+                            !nextRole.subwork_id || nextRole.subwork_id === subwork.id,
+                        );
+                        const existing = nextSubwork
+                          ? subworkSalaries.find(
+                              (salary) =>
+                                salary.role_id === nextRole.id &&
+                                salary.subwork_id === nextSubwork.id,
+                            )
+                          : undefined;
+                        setSalaryDraft({
+                          roleId: nextRole.id,
+                          subworkId: nextSubwork?.id ?? "",
+                          baseSalary: existing ? String(existing.base_salary) : "",
+                        });
+                      }}
+                    >
+                      {workRoleGroups.flatMap((group) =>
+                        group.roles.map((role) => (
+                          <option key={role.id} value={role.id} disabled={!role.active}>
+                            {group.name} — {role.level}{role.active ? "" : " (inativo)"}
+                          </option>
+                        )),
+                      )}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="workforce-local-salary-subwork">Sub-obra</Label>
+                    <select
+                      id="workforce-local-salary-subwork"
+                      className={selectClass}
+                      value={salaryDraft.subworkId}
+                      disabled={pending}
+                      onChange={(event) => {
+                        const nextSubworkId = event.target.value;
+                        const existing = subworkSalaries.find(
+                          (salary) =>
+                            salary.role_id === salaryDraft.roleId &&
+                            salary.subwork_id === nextSubworkId,
+                        );
+                        setSalaryDraft((current) =>
+                          current
+                            ? {
+                                ...current,
+                                subworkId: nextSubworkId,
+                                baseSalary: existing ? String(existing.base_salary) : "",
+                              }
+                            : current,
+                        );
+                      }}
+                      required
+                    >
+                      {salaryEditorSubworks.map((subwork) => (
+                        <option key={subwork.id} value={subwork.id}>{subwork.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="workforce-local-salary-amount">Salário mensal (R$)</Label>
+                    <Input
+                      id="workforce-local-salary-amount"
+                      type="number"
+                      min="0"
+                      step="0.00001"
+                      value={salaryDraft.baseSalary}
+                      onChange={(event) =>
+                        setSalaryDraft((current) =>
+                          current ? { ...current, baseSalary: event.target.value } : current,
+                        )
+                      }
+                      placeholder={
+                        salaryEditorRole?.base_salary === null ||
+                        salaryEditorRole?.base_salary === undefined
+                          ? "Sem salário-base do cargo"
+                          : String(salaryEditorRole.base_salary)
+                      }
+                      disabled={pending}
+                    />
+                  </div>
+                  {salaryEditorGroup && salaryEditorRole ? (
+                    <p className="text-xs text-muted-foreground">
+                      Cargo: {salaryEditorGroup.name} · nível {salaryEditorRole.level}
+                    </p>
+                  ) : null}
+                  <DialogFooter>
+                    <Button type="button" variant="outline" onClick={() => setSalaryDraft(null)} disabled={pending}>
+                      Cancelar
+                    </Button>
+                    <Button type="submit" disabled={pending || !salaryDraft.subworkId}>
+                      {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                      Salvar salário
+                    </Button>
+                  </DialogFooter>
+                </form>
+              ) : null}
+            </DialogContent>
+          </Dialog>
 
           <Dialog
             open={editDraft !== null}
@@ -665,6 +1055,126 @@ export function WorkforceAllocationRolesManager({
                       {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
                       Salvar cargo
                     </Button>
+                  </DialogFooter>
+                </form>
+              ) : null}
+            </DialogContent>
+          </Dialog>
+
+          <Dialog
+            open={epiGroup !== null}
+            onOpenChange={(open) => {
+              if (!open) setEpiGroup(null);
+            }}
+          >
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>EPIs do cargo{epiGroup ? ` · ${epiGroup.name}` : ""}</DialogTitle>
+                <DialogDescription>
+                  Esta lista é global: vale para todos os níveis, obras e sub-obras onde este cargo
+                  existir.
+                </DialogDescription>
+              </DialogHeader>
+              {epiGroup ? (
+                <form onSubmit={saveGlobalRoleEpis} className="space-y-4">
+                  <Input
+                    aria-label="Buscar EPI para o cargo"
+                    placeholder="Buscar por EPI ou CA"
+                    value={epiSearch}
+                    onChange={(event) => setEpiSearch(event.target.value)}
+                  />
+                  <div className="max-h-[50vh] space-y-2 overflow-y-auto">
+                    {availableRoleEpis.length === 0 ? (
+                      <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                        Nenhum EPI encontrado.
+                      </p>
+                    ) : (
+                      availableRoleEpis.map((epi) => {
+                        const frequency = epiDraft[epi.id];
+                        return (
+                          <div
+                            key={epi.id}
+                            className="grid gap-3 rounded-md border p-3 sm:grid-cols-[minmax(0,1fr)_12rem]"
+                          >
+                            <label className="flex min-w-0 items-start gap-3">
+                              <input
+                                type="checkbox"
+                                aria-label={`Necessário: ${epi.name}`}
+                                checked={Boolean(frequency)}
+                                disabled={!canManageEpis || pending}
+                                onChange={(event) =>
+                                  setEpiDraft((current) => {
+                                    const next = { ...current };
+                                    if (event.target.checked) next[epi.id] = "MENSAL";
+                                    else delete next[epi.id];
+                                    return next;
+                                  })
+                                }
+                                className="mt-1 h-4 w-4 accent-primary"
+                              />
+                              <span className="min-w-0">
+                                <span className="block truncate text-sm font-medium">{epi.name}</span>
+                                <span className="block text-xs text-muted-foreground">
+                                  CA {epi.ca}{epi.active ? "" : " · inativo"}
+                                </span>
+                                {epi.estimated_value === null ? (
+                                  <span className="block text-xs text-amber-700 dark:text-amber-300">
+                                    Valor estimado pendente
+                                  </span>
+                                ) : (
+                                  <span className="block text-xs text-muted-foreground">
+                                    {formatCurrency(Number(epi.estimated_value))}
+                                  </span>
+                                )}
+                              </span>
+                            </label>
+                            <div className="space-y-1">
+                              <Label htmlFor={`role-epi-frequency-${epi.id}`}>
+                                Frequência de troca
+                              </Label>
+                              <select
+                                id={`role-epi-frequency-${epi.id}`}
+                                className={selectClass}
+                                value={frequency ?? "MENSAL"}
+                                disabled={!frequency || !canManageEpis || pending}
+                                onChange={(event) =>
+                                  setEpiDraft((current) => ({
+                                    ...current,
+                                    [epi.id]: event.target.value as WorkforceEpiFrequencyValue,
+                                  }))
+                                }
+                              >
+                                {EPI_FREQUENCIES.map((value) => (
+                                  <option key={value} value={value}>
+                                    {WORKFORCE_EPI_FREQUENCY_LABEL[value]}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setEpiGroup(null)}
+                      disabled={pending}
+                    >
+                      Fechar
+                    </Button>
+                    {canManageEpis ? (
+                      <Button type="submit" disabled={pending}>
+                        {pending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <PackageCheck className="h-4 w-4" aria-hidden />
+                        )}
+                        Salvar lista global
+                      </Button>
+                    ) : null}
                   </DialogFooter>
                 </form>
               ) : null}

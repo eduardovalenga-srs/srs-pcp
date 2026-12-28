@@ -3,6 +3,7 @@ import type {
   WorkforceAllocationBenefitAssignmentRow,
   WorkforceBenefitTableRow,
   WorkforceAllocationRoleRow,
+  WorkforceAllocationRoleSubworkSalaryRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationWorkRow,
   WorkforceAllocationTaxAssignmentRow,
@@ -10,8 +11,6 @@ import type {
   WorkforceTaxTableRow,
   WorkforceEpiRow,
   WorkforceRoleEpiRow,
-  WorkforceRoleSubworkEpiOverrideRow,
-  WorkforceRoleSubworkEpiRow,
 } from "@/lib/types/database";
 import {
   calculateRoleCost,
@@ -20,10 +19,7 @@ import {
   sumBenefitTableValues,
   toNumber,
 } from "@/lib/workforce-costs";
-import {
-  calculateRoleEpiMonthlyCosts,
-  workforceRoleSubworkKey,
-} from "@/lib/workforce-epis";
+import { calculateRoleEpiMonthlyCosts } from "@/lib/workforce-epis";
 import { resolveWorkforceSalaryFallback } from "@/lib/workforce-salary-fallback";
 import {
   normalizeWorkforceRoleName,
@@ -482,6 +478,7 @@ export function buildWorkforceCostDre(input: {
   works: readonly WorkforceAllocationWorkRow[];
   subworks: readonly WorkforceAllocationSubworkRow[];
   workforceRoles?: readonly WorkforceAllocationRoleRow[];
+  roleSubworkSalaries?: readonly WorkforceAllocationRoleSubworkSalaryRow[];
   employees: readonly DREEmployee[];
   remunerations: readonly Remuneration[];
   taxTables: readonly WorkforceTaxTableRow[];
@@ -491,8 +488,6 @@ export function buildWorkforceCostDre(input: {
   benefitAssignments: readonly WorkforceAllocationBenefitAssignmentRow[];
   epis?: readonly WorkforceEpiRow[];
   roleEpis?: readonly WorkforceRoleEpiRow[];
-  subworkEpis?: readonly WorkforceRoleSubworkEpiRow[];
-  subworkOverrides?: readonly WorkforceRoleSubworkEpiOverrideRow[];
   salaryBasis?: WorkforceCostSalaryBasis;
   roleSalaryLevel?: WorkforceRoleLevel;
   administrativeAllocationAmount?: number;
@@ -502,21 +497,13 @@ export function buildWorkforceCostDre(input: {
   const epiCosts = calculateRoleEpiMonthlyCosts({
     epis: input.epis ?? [],
     roleEpis: input.roleEpis ?? [],
-    subworkEpis: input.subworkEpis ?? [],
-    subworkOverrides: input.subworkOverrides ?? [],
+    roles: input.workforceRoles ?? [],
   });
-  function resolveEmployeeEpi(roleId: string, subworkId: string): {
+  function resolveEmployeeEpi(roleId: string): {
     epi: number;
     epiIncomplete: boolean;
   } {
     if (!roleId) return { epi: 0, epiIncomplete: false };
-    const scopeKey = workforceRoleSubworkKey(roleId, subworkId);
-    if (epiCosts.overriddenScopes.has(scopeKey)) {
-      return {
-        epi: epiCosts.costsByRoleSubwork.get(scopeKey) ?? 0,
-        epiIncomplete: Boolean(epiCosts.unpricedByRoleSubwork.get(scopeKey)),
-      };
-    }
     return {
       epi: epiCosts.costsByRole.get(roleId) ?? 0,
       epiIncomplete: Boolean(epiCosts.unpricedByRole.get(roleId)),
@@ -590,10 +577,18 @@ export function buildWorkforceCostDre(input: {
           level: input.roleSalaryLevel,
         })
       : role;
+    const localSalary = salaryRole && employee.workforce_assignment
+      ? input.roleSubworkSalaries?.find(
+          (entry) =>
+            entry.role_id === salaryRole.id &&
+            entry.subwork_id === employee.workforce_assignment?.subworkId,
+        )
+      : undefined;
+    const salaryBase = localSalary?.base_salary ?? salaryRole?.base_salary;
     const roleSalary =
-      salaryRole?.base_salary === null || salaryRole?.base_salary === undefined
+      salaryBase === null || salaryBase === undefined
         ? null
-        : roundMoney(toNumber(salaryRole.base_salary));
+        : roundMoney(toNumber(salaryBase));
 
     if (salaryBasis === "ROLE") {
       return {
@@ -759,7 +754,7 @@ export function buildWorkforceCostDre(input: {
         const salaryData = resolveSalary(employee);
         const salary = salaryData.salary;
         const roleId = employee.workforce_assignment?.roleId ?? "";
-        const { epi, epiIncomplete } = resolveEmployeeEpi(roleId, subwork.id);
+        const { epi, epiIncomplete } = resolveEmployeeEpi(roleId);
         return {
           id: employee.id,
           name: employee.name,

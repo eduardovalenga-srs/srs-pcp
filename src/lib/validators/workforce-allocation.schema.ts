@@ -51,7 +51,7 @@ export const setWorkforceRoleActiveSchema = z.object({
 export const saveWorkforceRoleBillingPriceSchema = z
   .object({
     id: z.string().uuid("Preço inválido").nullable().optional(),
-    roleIds: roleGroupIdsSchema,
+    roleId: z.string().uuid("Selecione um nível salarial."),
     subworkId: z.string().uuid("Selecione uma sub-obra válida"),
     hourlyRate: decimalInput("Valor por hora", { min: 0, decimals: 2 }),
     validFrom: z.string().date("Informe a data inicial da vigência"),
@@ -62,6 +62,14 @@ export const saveWorkforceRoleBillingPriceSchema = z
     message: "A data final deve ser igual ou posterior à inicial.",
     path: ["validTo"],
   });
+export const saveWorkforceRoleSubworkSalarySchema = z.object({
+  roleId: z.string().uuid("Selecione um nível salarial."),
+  subworkId: z.string().uuid("Selecione uma sub-obra válida."),
+  baseSalary: z.union([
+    decimalInput("Salário mensal", { min: 0, decimals: 5 }),
+    z.literal(null),
+  ]),
+});
 export const setWorkforceRoleBillingPriceActiveSchema = z.object({
   id: z.string().uuid("Preço inválido"),
   active: z.boolean(),
@@ -91,7 +99,10 @@ export const saveWorkforceAllocationTableAssignmentsSchema = z.object({
 );
 export const saveWorkforceAllocationCostSettingsSchema = z.object({
   workId: z.string().uuid("Obra inválida"),
-  hoursPerMonth: z.coerce.number().positive("Informe horas mensais positivas").max(744),
+  hoursPerMonth: z.coerce.number().refine(
+    (hours) => hours === 160 || hours === 180,
+    "Selecione uma jornada mensal de 160 ou 180 horas.",
+  ),
 });
 
 export const createWorkforceAreaSchema = z.object({
@@ -159,6 +170,7 @@ export type UpdateWorkforceRoleGroupInput = z.input<typeof updateWorkforceRoleGr
 export type DeleteWorkforceRoleGroupInput = z.input<typeof deleteWorkforceRoleGroupSchema>;
 export type SetWorkforceRoleActiveInput = z.input<typeof setWorkforceRoleActiveSchema>;
 export type SaveWorkforceRoleBillingPriceInput = z.input<typeof saveWorkforceRoleBillingPriceSchema>;
+export type SaveWorkforceRoleSubworkSalaryInput = z.input<typeof saveWorkforceRoleSubworkSalarySchema>;
 export type SetWorkforceRoleBillingPriceActiveInput = z.input<
   typeof setWorkforceRoleBillingPriceActiveSchema
 >;

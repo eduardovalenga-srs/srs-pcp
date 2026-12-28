@@ -300,7 +300,7 @@ export type WorkforceAllocationRoleRow = {
   updated_by: string | null;
 };
 
-/** Preço faturável por hora de um cargo lógico em uma sub-obra. */
+/** Preço faturável por hora de um nível salarial em uma sub-obra. */
 export type WorkforceAllocationRoleBillingPriceRow = {
   id: string;
   work_id: string;
@@ -310,6 +310,17 @@ export type WorkforceAllocationRoleBillingPriceRow = {
   valid_from: string;
   valid_to: string | null;
   active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type WorkforceAllocationRoleSubworkSalaryRow = {
+  role_id: string;
+  work_id: string;
+  subwork_id: string;
+  base_salary: number | string;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -338,29 +349,6 @@ export type WorkforceEpiRow = {
 export type WorkforceRoleEpiRow = {
   id: string;
   role_id: string;
-  epi_id: string;
-  replacement_frequency: WorkforceEpiFrequencyValue;
-  created_at: string;
-  updated_at: string;
-  created_by: string | null;
-  updated_by: string | null;
-};
-
-/** Marca que o cargo possui uma lista de EPIs própria para a sub-obra. */
-export type WorkforceRoleSubworkEpiOverrideRow = {
-  id: string;
-  role_id: string;
-  subwork_id: string;
-  created_at: string;
-  updated_at: string;
-  created_by: string | null;
-  updated_by: string | null;
-};
-
-export type WorkforceRoleSubworkEpiRow = {
-  id: string;
-  role_id: string;
-  subwork_id: string;
   epi_id: string;
   replacement_frequency: WorkforceEpiFrequencyValue;
   created_at: string;
@@ -1453,6 +1441,22 @@ export type Database = {
         }>;
         Relationships: [];
       };
+      workforce_allocation_role_subwork_salaries: {
+        Row: WorkforceAllocationRoleSubworkSalaryRow;
+        Insert: {
+          role_id: string;
+          work_id: string;
+          subwork_id: string;
+          base_salary: number | string;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: Partial<{
+          base_salary: number | string;
+          updated_by: string | null;
+        }>;
+        Relationships: [];
+      };
       workforce_epis: {
         Row: WorkforceEpiRow;
         Insert: {
@@ -1485,42 +1489,6 @@ export type Database = {
         };
         Update: Partial<{
           role_id: string;
-          epi_id: string;
-          replacement_frequency: WorkforceEpiFrequencyValue;
-          updated_by: string | null;
-        }>;
-        Relationships: [];
-      };
-      workforce_role_subwork_epi_overrides: {
-        Row: WorkforceRoleSubworkEpiOverrideRow;
-        Insert: {
-          id?: string;
-          role_id: string;
-          subwork_id: string;
-          created_by?: string | null;
-          updated_by?: string | null;
-        };
-        Update: Partial<{
-          role_id: string;
-          subwork_id: string;
-          updated_by: string | null;
-        }>;
-        Relationships: [];
-      };
-      workforce_role_subwork_epis: {
-        Row: WorkforceRoleSubworkEpiRow;
-        Insert: {
-          id?: string;
-          role_id: string;
-          subwork_id: string;
-          epi_id: string;
-          replacement_frequency: WorkforceEpiFrequencyValue;
-          created_by?: string | null;
-          updated_by?: string | null;
-        };
-        Update: Partial<{
-          role_id: string;
-          subwork_id: string;
           epi_id: string;
           replacement_frequency: WorkforceEpiFrequencyValue;
           updated_by: string | null;
@@ -2553,20 +2521,8 @@ export type Database = {
         };
         Returns: undefined;
       };
-      save_workforce_role_epis: {
-        Args: { p_role_id: string; p_items: Json; p_subwork_id?: string | null };
-        Returns: undefined;
-      };
-      save_workforce_allocation_role_group_epis: {
-        Args: {
-          p_role_ids: string[];
-          p_items: Json;
-          p_subwork_id?: string | null;
-        };
-        Returns: undefined;
-      };
-      clear_workforce_allocation_role_group_epi_override: {
-        Args: { p_role_ids: string[]; p_subwork_id: string };
+      save_workforce_global_role_epis: {
+        Args: { p_role_name: string; p_items: Json };
         Returns: undefined;
       };
       update_workforce_allocation_role_group: {
@@ -2593,10 +2549,10 @@ export type Database = {
         Args: { p_role_ids: string[] };
         Returns: undefined;
       };
-      save_workforce_allocation_role_billing_price: {
+      save_workforce_allocation_role_level_billing_price: {
         Args: {
           p_id: string | null;
-          p_role_ids: string[];
+          p_role_id: string;
           p_subwork_id: string;
           p_hourly_rate: number;
           p_valid_from: string;
@@ -2604,6 +2560,14 @@ export type Database = {
           p_active?: boolean;
         };
         Returns: string;
+      };
+      save_workforce_role_subwork_salary: {
+        Args: {
+          p_role_id: string;
+          p_subwork_id: string;
+          p_base_salary: number | null;
+        };
+        Returns: undefined;
       };
       set_workforce_allocation_role_billing_price_active: {
         Args: { p_id: string; p_active: boolean };

@@ -1,7 +1,21 @@
 import type {
+  CostItemRow,
+  WorkforceAllocationRoleRow,
   WorkforceAllocationRoleBillingPriceRow,
+  WorkforceAllocationRoleSubworkSalaryRow,
+  WorkforceAllocationSubworkRow,
+  WorkforceEpiRow,
+  WorkforceRoleEpiRow,
 } from "@/lib/types/database";
-import { roundMoney, toNumber, todayIso } from "@/lib/workforce-costs";
+import {
+  calculateRoleCost,
+  resolveRoleCostItems,
+  roundMoney,
+  toNumber,
+  todayIso,
+  type WorkforceCostItem,
+} from "@/lib/workforce-costs";
+import { calculateRoleEpiMonthlyCosts } from "@/lib/workforce-epis";
 
 export type WorkforceBillingPriceStatus = "VIGENTE" | "FUTURO" | "EXPIRADO" | "INATIVO";
 
@@ -14,6 +28,95 @@ export const WORKFORCE_BILLING_PRICE_STATUS_LABEL: Record<
   EXPIRADO: "Expirado",
   INATIVO: "Inativo",
 };
+
+/** Acrescenta 11,11% sobre o custo-hora, arredondando o preço de venda em centavos. */
+export function calculateSuggestedWorkforceBillingRate(hourlyCost: number): number | null {
+  if (!Number.isFinite(hourlyCost) || hourlyCost < 0) return null;
+  return roundMoney(hourlyCost * 1.1111);
+}
+
+export function workforceRoleSubworkCostKey(roleId: string, subworkId: string): string {
+  return `${roleId}::${subworkId}`;
+}
+
+export type WorkforceRoleSubworkCostSuggestion = {
+  roleId: string;
+  subworkId: string;
+  monthlyCost: number;
+  hourlyCost: number;
+  hoursPerMonth: number;
+  epiIncomplete: boolean;
+  epiDataAvailable: boolean;
+};
+
+/** Calcula o custo mensal/hora usando itens efetivos e EPIs globais do cargo. */
+export function buildWorkforceRoleSubworkCostSuggestions(input: {
+  roles: readonly WorkforceAllocationRoleRow[];
+  subworks: readonly WorkforceAllocationSubworkRow[];
+  items: readonly (CostItemRow | WorkforceCostItem)[];
+  hoursByWork: Readonly<Record<string, number>>;
+  epis: readonly WorkforceEpiRow[];
+  roleEpis: readonly WorkforceRoleEpiRow[];
+  subworkSalaries?: readonly WorkforceAllocationRoleSubworkSalaryRow[];
+  epiDataAvailable?: boolean;
+}): Map<string, WorkforceRoleSubworkCostSuggestion> {
+  const epiCosts = calculateRoleEpiMonthlyCosts({
+    epis: input.epis,
+    roleEpis: input.roleEpis,
+    roles: input.roles,
+  });
+  const result = new Map<string, WorkforceRoleSubworkCostSuggestion>();
+  const salaryByRoleSubwork = new Map(
+    (input.subworkSalaries ?? []).map((salary) => [
+      workforceRoleSubworkCostKey(salary.role_id, salary.subwork_id),
+      salary.base_salary,
+    ]),
+  );
+
+  for (const role of input.roles) {
+    if (role.base_salary === null || role.base_salary === undefined) continue;
+    for (const subwork of input.subworks) {
+      if (
+        !subwork.active ||
+        subwork.work_id !== role.work_id ||
+        (role.subwork_id !== null && role.subwork_id !== subwork.id)
+      ) {
+        continue;
+      }
+
+      const hoursPerMonth = input.hoursByWork[role.work_id] ?? 160;
+      const scopedRole = {
+        id: role.id,
+        work_id: role.work_id,
+        subwork_id: subwork.id,
+      };
+      const cost = calculateRoleCost({
+        role: {
+          ...role,
+          base_salary:
+            salaryByRoleSubwork.get(workforceRoleSubworkCostKey(role.id, subwork.id)) ??
+            role.base_salary,
+        },
+        items: resolveRoleCostItems(scopedRole, input.items as readonly WorkforceCostItem[]),
+        hoursPerMonth,
+      });
+      const epi = epiCosts.costsByRole.get(role.id) ?? 0;
+      const monthlyCost = roundMoney(cost.monthlyTotal + epi);
+      const totalHours = hoursPerMonth > 0 ? hoursPerMonth : 160;
+      result.set(workforceRoleSubworkCostKey(role.id, subwork.id), {
+        roleId: role.id,
+        subworkId: subwork.id,
+        monthlyCost,
+        hourlyCost: roundMoney(monthlyCost / totalHours),
+        hoursPerMonth: totalHours,
+        epiIncomplete:
+          Boolean(epiCosts.unpricedByRole.get(role.id)) || !(input.epiDataAvailable ?? true),
+        epiDataAvailable: input.epiDataAvailable ?? true,
+      });
+    }
+  }
+  return result;
+}
 
 export function getWorkforceBillingPriceStatus(
   price: Pick<WorkforceAllocationRoleBillingPriceRow, "active" | "valid_from" | "valid_to">,

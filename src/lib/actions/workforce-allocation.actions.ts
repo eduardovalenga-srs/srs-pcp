@@ -25,6 +25,7 @@ import {
   setWorkforceAllocationRoleActive,
   setWorkforceAllocationRoleBillingPriceActive,
   saveWorkforceAllocationRoleBillingPrice,
+  saveWorkforceRoleSubworkSalary,
   saveWorkforceAllocationSubworkCostTables,
   saveWorkforceAllocationTableAssignments,
   saveWorkforceAllocationCostSettings,
@@ -56,6 +57,7 @@ import {
   deleteWorkforceRoleGroupSchema,
   setWorkforceRoleActiveSchema,
   saveWorkforceRoleBillingPriceSchema,
+  saveWorkforceRoleSubworkSalarySchema,
   setWorkforceRoleBillingPriceActiveSchema,
   deleteWorkforceRoleBillingPriceSchema,
   saveWorkforceSubworkCostTablesSchema,
@@ -83,6 +85,7 @@ import {
   type DeleteWorkforceRoleGroupInput,
   type SetWorkforceRoleActiveInput,
   type SaveWorkforceRoleBillingPriceInput,
+  type SaveWorkforceRoleSubworkSalaryInput,
   type SetWorkforceRoleBillingPriceActiveInput,
   type DeleteWorkforceRoleBillingPriceInput,
   type SaveWorkforceSubworkCostTablesInput,
@@ -507,13 +510,13 @@ export async function saveWorkforceRoleBillingPriceAction(
   try {
     const user = await requirePermission("rh.cargos.manage");
     const client = await createClient();
-    const workId = await getRoleGroupWorkId(client, parsed.data.roleIds);
+    const workId = await getRoleGroupWorkId(client, [parsed.data.roleId]);
     if (!(await isWorkInScope(client, user.access, workId))) {
       return { success: false, message: "A obra está fora do seu escopo de acesso." };
     }
     await saveWorkforceAllocationRoleBillingPrice(client, {
       id: parsed.data.id ?? null,
-      roleIds: parsed.data.roleIds,
+      roleId: parsed.data.roleId,
       subworkId: parsed.data.subworkId,
       hourlyRate: parsed.data.hourlyRate,
       validFrom: parsed.data.validFrom,
@@ -527,6 +530,36 @@ export async function saveWorkforceRoleBillingPriceAction(
       message: parsed.data.id
         ? "Preço de faturamento atualizado."
         : "Preço de faturamento cadastrado.",
+    };
+  } catch (error) {
+    return { success: false, message: errorMessage(error) };
+  }
+}
+
+export async function saveWorkforceRoleSubworkSalaryAction(
+  input: SaveWorkforceRoleSubworkSalaryInput,
+): Promise<WorkforceAllocationActionResult> {
+  const parsed = saveWorkforceRoleSubworkSalarySchema.safeParse(input);
+  if (!parsed.success) return { success: false, message: firstZodMessage(parsed.error) };
+  try {
+    const user = await requirePermission("rh.cargos.manage");
+    const client = await createClient();
+    const workId = await getRoleGroupWorkId(client, [parsed.data.roleId]);
+    if (!(await isWorkInScope(client, user.access, workId))) {
+      return { success: false, message: "A obra está fora do seu escopo de acesso." };
+    }
+    await saveWorkforceRoleSubworkSalary(client, {
+      roleId: parsed.data.roleId,
+      subworkId: parsed.data.subworkId,
+      baseSalary: parsed.data.baseSalary,
+    });
+    revalidatePath("/rh/cargos");
+    revalidatePath("/gerencial/dre-projecao-custo-func-cargo");
+    return {
+      success: true,
+      message: parsed.data.baseSalary === null
+        ? "Salário local removido; será usado o salário-base do cargo."
+        : "Salário por sub-obra atualizado.",
     };
   } catch (error) {
     return { success: false, message: errorMessage(error) };

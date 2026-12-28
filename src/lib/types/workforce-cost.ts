@@ -6,6 +6,7 @@ import type {
   WorkforceAllocationCostItemRow,
   WorkforceAllocationCostSettingsRow,
   WorkforceAllocationRoleRow,
+  WorkforceAllocationRoleSubworkSalaryRow,
   WorkforceAllocationSubworkRow,
   WorkforceAllocationTaxAssignmentRow,
   WorkforceAllocationWorkRow,
@@ -13,8 +14,6 @@ import type {
   WorkforceTaxTableRow,
   WorkforceEpiRow,
   WorkforceRoleEpiRow,
-  WorkforceRoleSubworkEpiOverrideRow,
-  WorkforceRoleSubworkEpiRow,
 } from "@/lib/types/database";
 
 /** Cargo atual junto dos nomes da obra e da sub-obra. */
@@ -84,6 +83,7 @@ export type WorkforceCostDreData = {
   works: WorkforceAllocationWorkRow[];
   subworks: WorkforceAllocationSubworkRow[];
   workforceRoles: WorkforceAllocationRoleRow[];
+  roleSubworkSalaries: WorkforceAllocationRoleSubworkSalaryRow[];
   employees: {
     id: string;
     name: string;
@@ -98,6 +98,4 @@ export type WorkforceCostDreData = {
   benefitAssignments: WorkforceAllocationBenefitAssignmentRow[];
   epis: WorkforceEpiRow[];
   roleEpis: WorkforceRoleEpiRow[];
-  subworkEpis: WorkforceRoleSubworkEpiRow[];
-  subworkOverrides: WorkforceRoleSubworkEpiOverrideRow[];
 };

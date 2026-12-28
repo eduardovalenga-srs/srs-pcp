@@ -40,40 +40,14 @@ const roleEpiItemsSchema = z
     "O mesmo EPI não pode ser vinculado mais de uma vez ao cargo.",
   );
 
-export const saveWorkforceRoleEpisSchema = z.object({
-  roleId: z.string().uuid(),
-  subworkId: z.string().uuid().nullable().optional(),
+export const saveWorkforceGlobalRoleEpisSchema = z.object({
+  roleName: z.string().trim().min(1, "Selecione um cargo.").max(120),
   items: roleEpiItemsSchema,
-});
-
-export const saveWorkforceRoleGroupEpisSchema = z.object({
-  roleIds: z
-    .array(z.string().uuid())
-    .min(1, "Selecione um cargo com níveis cadastrados.")
-    .refine(
-      (roleIds) => new Set(roleIds).size === roleIds.length,
-      "Os níveis do cargo não podem ser repetidos.",
-    ),
-  subworkId: z.string().uuid().nullable().optional(),
-  items: roleEpiItemsSchema,
-});
-
-export const clearWorkforceRoleGroupEpiOverrideSchema = z.object({
-  roleIds: z
-    .array(z.string().uuid())
-    .min(1, "Selecione um cargo com níveis cadastrados.")
-    .refine(
-      (roleIds) => new Set(roleIds).size === roleIds.length,
-      "Os níveis do cargo não podem ser repetidos.",
-    ),
-  subworkId: z.string().uuid("Selecione uma sub-obra válida"),
 });
 
 export type SaveWorkforceEpiInput = z.infer<typeof saveWorkforceEpiSchema>;
 export type SetWorkforceEpiActiveInput = z.infer<typeof setWorkforceEpiActiveSchema>;
 export type DeleteWorkforceEpiInput = z.infer<typeof deleteWorkforceEpiSchema>;
-export type SaveWorkforceRoleEpisInput = z.infer<typeof saveWorkforceRoleEpisSchema>;
-export type SaveWorkforceRoleGroupEpisInput = z.infer<typeof saveWorkforceRoleGroupEpisSchema>;
-export type ClearWorkforceRoleGroupEpiOverrideInput = z.infer<
-  typeof clearWorkforceRoleGroupEpiOverrideSchema
+export type SaveWorkforceGlobalRoleEpisInput = z.infer<
+  typeof saveWorkforceGlobalRoleEpisSchema
 >;

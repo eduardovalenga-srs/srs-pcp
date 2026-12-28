@@ -68,7 +68,7 @@ async function createFixture(label: string): Promise<Fixture> {
 
 async function savePrice(input: {
   id?: string | null;
-  roleIds: string[];
+  roleId: string;
   subworkId: string;
   hourlyRate: number;
   validFrom: string;
@@ -76,12 +76,12 @@ async function savePrice(input: {
   active?: boolean;
 }): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `select public.save_workforce_allocation_role_billing_price(
-       $1::uuid, $2::uuid[], $3::uuid, $4::numeric, $5::date, $6::date, $7::boolean
+    `select public.save_workforce_allocation_role_level_billing_price(
+       $1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::date, $6::date, $7::boolean
      ) as id`,
     [
       input.id ?? null,
-      input.roleIds,
+      input.roleId,
       input.subworkId,
       input.hourlyRate,
       input.validFrom,
@@ -92,14 +92,50 @@ async function savePrice(input: {
   return rows[0]?.id as string;
 }
 
-describe("169: preço de faturamento por hora do cargo", () => {
-  it("grava um preço único no cargo lógico e respeita permissões de leitura", async () => {
+describe("172: preço de faturamento por hora e nível", () => {
+  it("salva e remove salário local por nível/sub-obra com a permissão de cargos", async () => {
+    const fixture = await createFixture("salário por sub-obra");
+    const adminId = await createUser(db, "role-subwork-salary-admin@test.local", "ADMIN");
+    const roleId = fixture.roleByLevel["II-A"] as string;
+
+    await asUser(db, "authenticated", adminId);
+    await db.query(
+      `select public.save_workforce_role_subwork_salary($1::uuid, $2::uuid, $3::numeric)`,
+      [roleId, fixture.subworkA, 4321.25],
+    );
+
+    await asSuperUser(db);
+    const { rows } = await db.query<{ base_salary: string; work_id: string }>(
+      `select base_salary, work_id
+         from public.workforce_allocation_role_subwork_salaries
+        where role_id = $1 and subwork_id = $2`,
+      [roleId, fixture.subworkA],
+    );
+    expect(Number(rows[0]?.base_salary)).toBe(4321.25);
+    expect(rows[0]?.work_id).toBe(fixture.workId);
+
+    await asUser(db, "authenticated", adminId);
+    await db.query(
+      `select public.save_workforce_role_subwork_salary($1::uuid, $2::uuid, null)`,
+      [roleId, fixture.subworkA],
+    );
+    await asSuperUser(db);
+    const { rows: remaining } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_role_subwork_salaries
+        where role_id = $1 and subwork_id = $2`,
+      [roleId, fixture.subworkA],
+    );
+    expect(remaining[0]?.count).toBe(0);
+  });
+
+  it("grava o preço no nível selecionado e respeita permissões de leitura", async () => {
     const fixture = await createFixture("principal");
     const adminId = await createUser(db, "billing-price-admin@test.local", "ADMIN");
 
     await asUser(db, "authenticated", adminId);
     const priceId = await savePrice({
-      roleIds: fixture.roleIds,
+      roleId: fixture.roleByLevel["II-A"] as string,
       subworkId: fixture.subworkA,
       hourlyRate: 123.45,
       validFrom: "2026-01-01",
@@ -124,7 +160,7 @@ describe("169: preço de faturamento por hora do cargo", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       work_id: fixture.workId,
-      role_id: fixture.roleByLevel["I-A"],
+      role_id: fixture.roleByLevel["II-A"],
       subwork_id: fixture.subworkA,
       active: true,
     });
@@ -162,7 +198,7 @@ describe("169: preço de faturamento por hora do cargo", () => {
     await asUser(db, "authenticated", adminId);
 
     const firstId = await savePrice({
-      roleIds: fixture.roleIds,
+      roleId: fixture.roleByLevel["I-A"] as string,
       subworkId: fixture.subworkA,
       hourlyRate: 100,
       validFrom: "2026-01-01",
@@ -171,7 +207,7 @@ describe("169: preço de faturamento por hora do cargo", () => {
 
     await expect(
       savePrice({
-        roleIds: fixture.roleIds,
+        roleId: fixture.roleByLevel["I-A"] as string,
         subworkId: fixture.subworkA,
         hourlyRate: 110,
         validFrom: "2026-06-01",
@@ -180,7 +216,7 @@ describe("169: preço de faturamento por hora do cargo", () => {
     ).rejects.toThrow(/já existe um preço ativo/i);
 
     const futureId = await savePrice({
-      roleIds: fixture.roleIds,
+      roleId: fixture.roleByLevel["I-A"] as string,
       subworkId: fixture.subworkA,
       hourlyRate: 120,
       validFrom: "2027-01-01",
@@ -190,7 +226,7 @@ describe("169: preço de faturamento por hora do cargo", () => {
     await expect(
       savePrice({
         id: firstId,
-        roleIds: fixture.roleIds,
+        roleId: fixture.roleByLevel["I-A"] as string,
         subworkId: fixture.subworkA,
         hourlyRate: 105,
         validFrom: "2026-01-01",
@@ -199,7 +235,7 @@ describe("169: preço de faturamento por hora do cargo", () => {
     ).rejects.toThrow(/já existe um preço ativo/i);
 
     const inactiveId = await savePrice({
-      roleIds: fixture.roleIds,
+      roleId: fixture.roleByLevel["I-A"] as string,
       subworkId: fixture.subworkA,
       hourlyRate: 90,
       validFrom: "2026-06-01",
@@ -234,16 +270,16 @@ describe("169: preço de faturamento por hora do cargo", () => {
 
     await expect(
       savePrice({
-        roleIds: [...fixture.roleIds, ...fixture.otherCargoRoleIds],
+        roleId: otherFixture.roleByLevel["I-A"] as string,
         subworkId: fixture.subworkA,
         hourlyRate: 100,
         validFrom: "2026-01-01",
       }),
-    ).rejects.toThrow(/mesmo cargo/i);
+    ).rejects.toThrow(/mesma obra/i);
 
     await expect(
       savePrice({
-        roleIds: fixture.roleIds,
+        roleId: fixture.roleByLevel["I-A"] as string,
         subworkId: otherFixture.subworkA,
         hourlyRate: 100,
         validFrom: "2026-01-01",
@@ -260,7 +296,7 @@ describe("169: preço de faturamento por hora do cargo", () => {
     await asUser(db, "authenticated", adminId);
     await expect(
       savePrice({
-        roleIds: fixture.roleIds,
+        roleId: fixture.roleByLevel["I-A"] as string,
         subworkId: fixture.subworkB,
         hourlyRate: 100,
         validFrom: "2026-01-01",
@@ -268,7 +304,7 @@ describe("169: preço de faturamento por hora do cargo", () => {
     ).rejects.toThrow(/vinculado a outra sub-obra/i);
     await expect(
       savePrice({
-        roleIds: fixture.roleIds,
+        roleId: fixture.roleByLevel["I-A"] as string,
         subworkId: fixture.subworkA,
         hourlyRate: 100,
         validFrom: "2026-01-01",
@@ -285,7 +321,7 @@ describe("169: preço de faturamento por hora do cargo", () => {
     await asUser(db, "authenticated", viewerId);
     await expect(
       savePrice({
-        roleIds: fixture.roleIds,
+        roleId: fixture.roleByLevel["I-A"] as string,
         subworkId: fixture.subworkA,
         hourlyRate: 100,
         validFrom: "2027-01-01",
@@ -293,12 +329,12 @@ describe("169: preço de faturamento por hora do cargo", () => {
     ).rejects.toThrow(/sem permissão/i);
   });
 
-  it("transfere o preço ao remover um nível e apaga quando o cargo deixa de existir", async () => {
+  it("remove somente o preço associado ao nível excluído", async () => {
     const fixture = await createFixture("exclusão");
     const adminId = await createUser(db, "billing-price-delete@test.local", "ADMIN");
     await asUser(db, "authenticated", adminId);
     const priceId = await savePrice({
-      roleIds: fixture.roleIds,
+      roleId: fixture.roleByLevel["I-A"] as string,
       subworkId: fixture.subworkA,
       hourlyRate: 150,
       validFrom: "2026-01-01",
@@ -307,15 +343,6 @@ describe("169: preço de faturamento por hora do cargo", () => {
     await asSuperUser(db);
     await db.query(`delete from public.workforce_allocation_roles where id = $1`, [
       fixture.roleByLevel["I-A"],
-    ]);
-    const { rows: moved } = await db.query<{ role_id: string }>(
-      `select role_id from public.workforce_allocation_role_billing_prices where id = $1`,
-      [priceId],
-    );
-    expect(moved[0]?.role_id).toBe(fixture.roleByLevel["I-B"]);
-
-    await db.query(`delete from public.workforce_allocation_roles where id = any($1::uuid[])`, [
-      fixture.roleIds.filter((id) => id !== fixture.roleByLevel["I-A"]),
     ]);
     const { rows: remaining } = await db.query<{ count: number }>(
       `select count(*)::int as count from public.workforce_allocation_role_billing_prices where id = $1`,
