@@ -636,4 +636,244 @@ describe("cascata da linha do tempo (regra 62 revisada)", () => {
       "NAO_APLICAVEL",
     );
   });
+
+  it("escopo explícito da Fábrica 1 conclui só o item selecionado e seus predecessores", async () => {
+    mocks.getOrderProcessTargets.mockResolvedValue([
+      target("pp-kit-1", "child-1", "NAO_INICIADO"),
+    ]);
+    mocks.getItemProcessChains.mockResolvedValue(
+      new Map([
+        [
+          "child-1",
+          [
+            chainProcess("pp-mp-1", "MP", 5, "NAO_INICIADO", { orderItemId: "child-1" }),
+            chainProcess("pp-laser-1", "LASER", 10, "NAO_INICIADO", { orderItemId: "child-1" }),
+            chainProcess("pp-dbch-1", "DB_CH", 20, "NAO_INICIADO", { orderItemId: "child-1" }),
+            chainProcess("pp-kit-1", "KIT", 70, "NAO_INICIADO", { orderItemId: "child-1" }),
+          ],
+        ],
+      ]),
+    );
+    mocks.getItemAggregates.mockResolvedValue(
+      new Map([
+        [
+          "child-1",
+          { status: "EM_PRODUCAO", op: null, processStatuses: ["CONCLUIDO"] },
+        ],
+      ]),
+    );
+
+    const result = await updateProcessBatchAction({
+      orderId: "of-1",
+      processCode: "KIT",
+      status: "CONCLUIDO",
+      orderItemIds: ["child-1"],
+    });
+
+    expect(result).toMatchObject({ success: true, changed: true, updated: 1, total: 1 });
+    expect(result.message).toBe("KIT → concluído em 1 de 1 item · +2 concluídos automaticamente.");
+
+    // O escopo explícito nunca sobe para as raízes da OF, e a cadeia é lida
+    // só do item selecionado — sem trazer irmãos ou descendentes adicionais.
+    expect(mocks.getOrderProcessTargets).toHaveBeenCalledWith(
+      expect.anything(),
+      "of-1",
+      "KIT",
+      ["child-1"],
+    );
+    expect(mocks.getOrderRootItemIdsByOrder).not.toHaveBeenCalled();
+    expect(mocks.getItemProcessChains).toHaveBeenCalledTimes(1);
+    expect(mocks.getItemProcessChains).toHaveBeenCalledWith(
+      expect.anything(),
+      ["child-1"],
+      { includeChildren: false },
+    );
+
+    // Alvo + predecessores do próprio item; MP fica fora da cascata.
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenCalledTimes(1);
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      ["pp-kit-1", "pp-laser-1", "pp-dbch-1"],
+      "CONCLUIDO",
+    );
+    expect(mocks.updateProductionProcessesStatus).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining(["pp-mp-1"]),
+      expect.anything(),
+    );
+
+    expect(mocks.insertProductionEvents).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining([
+        expect.objectContaining({
+          productionProcessId: "pp-dbch-1",
+          oldStatus: "NAO_INICIADO",
+          newStatus: "CONCLUIDO",
+          notes: "Concluído automaticamente ao concluir KIT",
+        }),
+      ]),
+    );
+    expect(mocks.getItemAggregates).toHaveBeenCalledWith(expect.anything(), ["child-1"]);
+    expect(mocks.refreshOrderStatusesBulk).toHaveBeenCalledWith(expect.anything(), [
+      { itemId: "child-1", status: "CONCLUIDO" },
+    ]);
+  });
+
+  it("escopo explícito de grupo conclui só os membros selecionados e não os demais itens da OF", async () => {
+    mocks.getOrderProcessTargets.mockResolvedValue([
+      target("pp-kit-1", "child-1", "NAO_INICIADO"),
+      target("pp-kit-2", "child-2", "NAO_INICIADO"),
+    ]);
+    mocks.getItemProcessChains.mockResolvedValue(
+      new Map([
+        [
+          "child-1",
+          [
+            chainProcess("pp-laser-1", "LASER", 10, "NAO_INICIADO", { orderItemId: "child-1" }),
+            chainProcess("pp-kit-1", "KIT", 70, "NAO_INICIADO", { orderItemId: "child-1" }),
+          ],
+        ],
+        [
+          "child-2",
+          [
+            chainProcess("pp-laser-2", "LASER", 10, "NAO_INICIADO", { orderItemId: "child-2" }),
+            chainProcess("pp-kit-2", "KIT", 70, "NAO_INICIADO", { orderItemId: "child-2" }),
+          ],
+        ],
+      ]),
+    );
+    mocks.getItemAggregates.mockResolvedValue(
+      new Map([
+        ["child-1", { status: "EM_PRODUCAO", op: null, processStatuses: ["CONCLUIDO"] }],
+        ["child-2", { status: "EM_PRODUCAO", op: null, processStatuses: ["CONCLUIDO"] }],
+      ]),
+    );
+
+    const result = await updateProcessBatchAction({
+      orderId: "of-1",
+      processCode: "KIT",
+      status: "CONCLUIDO",
+      orderItemIds: ["child-1", "child-2"],
+    });
+
+    expect(result).toMatchObject({ success: true, changed: true, updated: 2, total: 2 });
+    expect(result.message).toBe("KIT → concluído em 2 de 2 itens · +2 concluídos automaticamente.");
+    expect(mocks.getOrderRootItemIdsByOrder).not.toHaveBeenCalled();
+    expect(mocks.getItemProcessChains).toHaveBeenCalledWith(
+      expect.anything(),
+      ["child-1", "child-2"],
+      { includeChildren: false },
+    );
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      ["pp-kit-1", "pp-kit-2", "pp-laser-1", "pp-laser-2"],
+      "CONCLUIDO",
+    );
+    // Nenhum registro de um terceiro item da OF entra no lote ou na cascata.
+    expect(mocks.updateProductionProcessesStatus).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining(["pp-laser-3", "pp-kit-3"]),
+      expect.anything(),
+    );
+    expect(mocks.getItemAggregates).toHaveBeenCalledWith(expect.anything(), ["child-1", "child-2"]);
+  });
+
+  it("membro selecionado com processo-alvo NAO_APLICAVEL não recebe cascata", async () => {
+    mocks.getOrderProcessTargets.mockResolvedValue([
+      target("pp-kit-1", "child-1", "NAO_INICIADO"),
+      target("pp-kit-2", "child-2", "NAO_APLICAVEL"),
+    ]);
+    mocks.getItemProcessChains.mockResolvedValue(
+      new Map([
+        [
+          "child-1",
+          [
+            chainProcess("pp-laser-1", "LASER", 10, "NAO_INICIADO", { orderItemId: "child-1" }),
+            chainProcess("pp-kit-1", "KIT", 70, "NAO_INICIADO", { orderItemId: "child-1" }),
+          ],
+        ],
+      ]),
+    );
+    mocks.getItemAggregates.mockResolvedValue(
+      new Map([
+        ["child-1", { status: "EM_PRODUCAO", op: null, processStatuses: ["CONCLUIDO"] }],
+      ]),
+    );
+
+    const result = await updateProcessBatchAction({
+      orderId: "of-1",
+      processCode: "KIT",
+      status: "CONCLUIDO",
+      orderItemIds: ["child-1", "child-2"],
+    });
+
+    expect(result).toMatchObject({ success: true, changed: true, updated: 1, total: 1 });
+    // O membro NAO_APLICAVEL fica fora da leitura da cadeia e da re-derivação.
+    expect(mocks.getOrderRootItemIdsByOrder).not.toHaveBeenCalled();
+    expect(mocks.getItemProcessChains).toHaveBeenCalledWith(
+      expect.anything(),
+      ["child-1"],
+      { includeChildren: false },
+    );
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      ["pp-kit-1", "pp-laser-1"],
+      "CONCLUIDO",
+    );
+    expect(mocks.updateProductionProcessesStatus).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining(["pp-kit-2", "pp-laser-2"]),
+      expect.anything(),
+    );
+    expect(mocks.getItemAggregates).toHaveBeenCalledWith(expect.anything(), ["child-1"]);
+  });
+
+  it("escopo explícito com alvo já concluído reconcilia predecessores do item selecionado", async () => {
+    mocks.getOrderProcessTargets.mockResolvedValue([
+      target("pp-kit-1", "child-1", "CONCLUIDO"),
+    ]);
+    mocks.getItemProcessChains.mockResolvedValue(
+      new Map([
+        [
+          "child-1",
+          [
+            chainProcess("pp-laser-1", "LASER", 10, "NAO_INICIADO", { orderItemId: "child-1" }),
+            chainProcess("pp-kit-1", "KIT", 70, "CONCLUIDO", { orderItemId: "child-1" }),
+          ],
+        ],
+      ]),
+    );
+    mocks.getItemAggregates.mockResolvedValue(
+      new Map([
+        ["child-1", { status: "EM_PRODUCAO", op: null, processStatuses: ["CONCLUIDO"] }],
+      ]),
+    );
+
+    const result = await updateProcessBatchAction({
+      orderId: "of-1",
+      processCode: "KIT",
+      status: "CONCLUIDO",
+      orderItemIds: ["child-1"],
+    });
+
+    expect(result).toMatchObject({ success: true, changed: true, updated: 0, total: 1 });
+    expect(result.message).toBe("KIT já estava concluído · +1 concluído automaticamente.");
+    expect(mocks.getOrderRootItemIdsByOrder).not.toHaveBeenCalled();
+    expect(mocks.getItemProcessChains).toHaveBeenCalledWith(
+      expect.anything(),
+      ["child-1"],
+      { includeChildren: false },
+    );
+    // Só o predecessor pendente muda; o alvo já concluído não é reescrito.
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      ["pp-laser-1"],
+      "CONCLUIDO",
+    );
+    expect(mocks.updateProductionProcessesStatus).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining(["pp-kit-1"]),
+      expect.anything(),
+    );
+  });
 });

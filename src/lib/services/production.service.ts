@@ -733,9 +733,10 @@ export interface UpdateProcessBatchResult {
 }
 
 /**
- * Edição EM LOTE de um processo na OF (025 — célula da gestão de entregas
+ * Edição EM LOTE de um processo (025 — célula da gestão de entregas
  * consolidada): aplica a mesma situação a TODOS os itens aplicáveis daquele
- * processo na OF inteira.
+ * processo na OF inteira — ou somente aos itens de `orderItemIds` (033,
+ * linha da Fábrica 1).
  *
  * Regras:
  *  - o escopo espelha a coluna exibida: cadeia F1 (LASER…FICEP) e KIT (039)
@@ -748,9 +749,10 @@ export interface UpdateProcessBatchResult {
  *  - quantidades e observações por item NÃO mudam (seguem na Fábrica 2 e
  *    no detalhe do pedido) — só a situação;
  *  - a conclusão/desconclusão dispara a cascata da linha do tempo em cada
- *    item atingido (regra 62 revisada), antes da re-derivação; concluir
- *    atravessa as fábricas (090) — o item raiz leva junto a cadeia F1 e o
- *    KIT dos seus filhos;
+ *    item atingido (regra 62 revisada), antes da re-derivação; sem escopo
+ *    explícito, concluir atravessa as fábricas (090) — o item raiz leva
+ *    junto a cadeia F1 e o KIT dos seus filhos; com `orderItemIds`, a
+ *    cascata fica restrita aos itens selecionados e às cadeias deles;
  *  - cada item alterado gera seu production_event e re-deriva o status
  *    agregado do item/OF, igual à edição unitária.
  */
@@ -796,11 +798,13 @@ export async function updateProcessBatch(
   const updated = changedTargets.length;
 
   // Cascata da linha do tempo decidida em memória — antes de re-derivar,
-  // porque a derivação lê o estado final dos processos. Forward atravessa
-  // as fábricas (item raiz + filhos, 090); backward reinicia só o item.
-  // Concluir em lote sempre reconcilia os predecessores de toda a OF,
-  // inclusive quando o alvo já estava concluído ou é NAO_APLICAVEL em
-  // alguns itens. Reabrir continua limitado aos alvos realmente alterados.
+  // porque a derivação lê o estado final dos processos. Forward sem escopo
+  // explícito atravessa as fábricas (item raiz + filhos, 090); com escopo
+  // explícito (linha da Fábrica 1), fica restrito aos itens selecionados e
+  // às cadeias deles — nunca aos demais itens da OF. Concluir em lote sempre
+  // reconcilia os predecessores do escopo, inclusive quando o alvo já estava
+  // concluído. Reabrir continua limitado aos alvos realmente alterados.
+  const explicitItemScope = input.orderItemIds !== undefined;
   let cascadeDirection: CascadeDirection | null = null;
   if (input.status === "CONCLUIDO") {
     cascadeDirection = "forward";
@@ -813,14 +817,17 @@ export async function updateProcessBatch(
   let cascadeNote = "";
 
   if (cascadeDirection === "forward") {
-    // Cadeia completa da OF: processos anteriores são concluídos também nos
-    // itens em que o processo-alvo não se aplica.
-    const rootItemIds = await getOrderRootItemIdsByOrder(client, input.orderId);
-    const chains = await getItemProcessChains(
-      client,
-      rootItemIds,
-      { includeChildren: true },
-    );
+    // Na Fábrica 1 (escopo explícito), só entram os itens selecionados em que
+    // o processo-alvo existe e é aplicável. Cada um é lido na própria
+    // cadeia, sem filhos adicionais, então os predecessores sempre pertencem
+    // ao mesmo item do alvo. Sem escopo (Gestão de OF), preserva a cadeia
+    // conjunta da OF inteira — inclusive itens em que o alvo não se aplica.
+    const chainItemIds = explicitItemScope
+      ? [...new Set(applicable.map((target) => target.orderItemId))]
+      : await getOrderRootItemIdsByOrder(client, input.orderId);
+    const chains = await getItemProcessChains(client, chainItemIds, {
+      includeChildren: !explicitItemScope,
+    });
 
     cascadeNote = `Concluído automaticamente ao concluir ${input.processCode}`;
     for (const chain of chains.values()) {
@@ -892,7 +899,8 @@ export async function updateProcessBatch(
   const changed = changesById.size > 0;
 
   // Status agregado re-derivado dos itens que mudaram — incluindo os FILHOS
-  // alcançados pela cascata forward (090), para o item/OF fecharem certo.
+  // alcançados pela cascata forward sem escopo explícito (090), para o
+  // item/OF fecharem certo.
   await refreshItemStatuses(client, [
     ...new Set([
       ...changedTargets.map((target) => target.orderItemId),
