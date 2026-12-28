@@ -59,6 +59,18 @@ const BENEFIT_TABLE_COLUMNS =
   "id, code, name, description, vale_alimentacao, vale_refeicao, vale_transporte, plano_saude, seguro_vida, bonificacao, outros_beneficios, active, created_at, updated_at, created_by, updated_by";
 const WORKFORCE_COST_PAGE_SIZE = 1000;
 
+function costItemCode(name: string): string {
+  const code = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleUpperCase("pt-BR")
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60)
+    .replace(/_+$/g, "");
+  return code || "DESPESA";
+}
+
 async function collectAllWorkforceCostPages<T>(
   fetchPage: (
     from: number,
@@ -418,7 +430,7 @@ export async function saveWorkforceAllocationCostItem(
     subwork_id: input.subworkId,
     role_id: input.roleId ?? null,
     category: input.category,
-    code: input.code.trim(),
+    code: input.code.trim() || costItemCode(input.name),
     name: input.name,
     description: input.description || null,
     value_type: input.valueType,
