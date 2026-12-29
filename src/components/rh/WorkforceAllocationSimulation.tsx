@@ -1,10 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   assignEmployeeToWorkforceAllocationSimulationAction,
   createWorkforceAllocationSimulationAction,
@@ -19,13 +28,19 @@ import {
 import { Button } from "@/components/ui/button";
 import type {
   WorkforceAllocationNodeType,
+  WorkforceAllocationRoleOptionRow,
   WorkforceAllocationSimulationAssignmentRow,
   WorkforceAllocationSimulationNodeRow,
   WorkforceAllocationSimulationRow,
   WorkforceAllocationSimulationSubworkRow,
+  WorkforceAllocationNodeRow,
   WorkforceAllocationWorkRow,
 } from "@/lib/types/database";
-import type { WorkforceBoardEmployee } from "@/lib/types/workforce-allocation";
+import {
+  buildWorkforcePositionRoleOptions,
+  type WorkforceBoardEmployee,
+} from "@/lib/types/workforce-allocation";
+import { listAllocationShiftNames } from "@/lib/utils/allocation-shifts";
 
 const NODE_LABEL: Record<WorkforceAllocationNodeType, string> = {
   AREA: "Área",
@@ -53,6 +68,8 @@ type Props = {
   simulations: WorkforceAllocationSimulationRow[];
   subworks: WorkforceAllocationSimulationSubworkRow[];
   nodes: WorkforceAllocationSimulationNodeRow[];
+  sourceNodes: WorkforceAllocationNodeRow[];
+  roleOptions: WorkforceAllocationRoleOptionRow[];
   assignments: WorkforceAllocationSimulationAssignmentRow[];
   employees: WorkforceBoardEmployee[];
   canAssign: boolean;
@@ -67,6 +84,20 @@ type Props = {
 type AllocationSummary = { positions: number; allocated: number };
 
 const EMPTY_SUMMARY: AllocationSummary = { positions: 0, allocated: 0 };
+
+export function buildSimulationPositionRoleOptions(
+  roles: readonly WorkforceAllocationRoleOptionRow[],
+  workId: string,
+  sourceSubworkId: string | null,
+) {
+  return buildWorkforcePositionRoleOptions(
+    roles.filter(
+      (role) =>
+        role.work_id === workId &&
+        (role.subwork_id === null || role.subwork_id === sourceSubworkId),
+    ),
+  );
+}
 
 export function summarizeWorkforceAllocationSimulation(
   subworks: WorkforceAllocationSimulationSubworkRow[],
@@ -156,6 +187,8 @@ export function WorkforceAllocationSimulation({
   simulations,
   subworks,
   nodes,
+  sourceNodes,
+  roleOptions,
   assignments,
   employees,
   canAssign,
@@ -176,6 +209,18 @@ export function WorkforceAllocationSimulation({
   const [expandedSubworks, setExpandedSubworks] = useState<Set<string>>(() => new Set());
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(() => new Set());
   const [pending, setPending] = useState(false);
+  const [shiftCreation, setShiftCreation] = useState<{
+    subworkId: string;
+    parentId: string;
+  } | null>(null);
+  const [selectedShiftName, setSelectedShiftName] = useState("");
+  const [creatingNewShift, setCreatingNewShift] = useState(false);
+  const [newShiftName, setNewShiftName] = useState("");
+  const [positionCreation, setPositionCreation] = useState<{
+    subworkId: string;
+    parentId: string;
+  } | null>(null);
+  const [selectedRoleId, setSelectedRoleId] = useState("");
 
   const simulationByWork = useMemo(
     () => new Map(simulations.map((simulation) => [simulation.source_work_id, simulation])),
@@ -190,6 +235,25 @@ export function WorkforceAllocationSimulation({
     () => nodes.filter((node) => node.simulation_id === simulation?.id),
     [nodes, simulation?.id],
   );
+  const availableShiftNames = useMemo(
+    () =>
+      listAllocationShiftNames(
+        [...sourceNodes, ...simulationNodes],
+        shiftCreation?.parentId ?? null,
+      ),
+    [shiftCreation?.parentId, simulationNodes, sourceNodes],
+  );
+  const positionRoleOptions = useMemo(() => {
+    if (!simulation || !positionCreation) return [];
+    const sourceSubworkId =
+      simulationSubworks.find((item) => item.id === positionCreation.subworkId)?.source_subwork_id ??
+      null;
+    return buildSimulationPositionRoleOptions(
+      roleOptions,
+      simulation.source_work_id,
+      sourceSubworkId,
+    );
+  }, [positionCreation, roleOptions, simulation, simulationSubworks]);
   const simulationAssignments = useMemo(
     () => assignments.filter((assignment) => assignment.simulation_id === simulation?.id),
     [assignments, simulation?.id],
@@ -235,19 +299,21 @@ export function WorkforceAllocationSimulation({
   async function perform(
     action: () => Promise<{ success: boolean; message: string }>,
     successMessage?: string,
-  ) {
-    if (pending) return;
+  ): Promise<boolean> {
+    if (pending) return false;
     setPending(true);
     try {
       const result = await action();
       if (!result.success) {
         toast.error(result.message);
-        return;
+        return false;
       }
       toast.success(successMessage ?? result.message);
       router.refresh();
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível salvar a simulação.");
+      return false;
     } finally {
       setPending(false);
     }
@@ -338,19 +404,29 @@ export function WorkforceAllocationSimulation({
     nodeType: WorkforceAllocationNodeType,
   ) {
     if (!simulation) return;
+    if (nodeType === "SHIFT" && parent) {
+      const shiftNames = listAllocationShiftNames(
+        [...sourceNodes, ...simulationNodes],
+        parent.id,
+      );
+      setShiftCreation({ subworkId, parentId: parent.id });
+      setSelectedShiftName("");
+      setCreatingNewShift(shiftNames.length === 0);
+      setNewShiftName("");
+      return;
+    }
+    if (nodeType === "POSITION" && parent) {
+      setPositionCreation({ subworkId, parentId: parent.id });
+      setSelectedRoleId("");
+      return;
+    }
     const name = askText(`Nome da nova ${NODE_LABEL[nodeType].toLocaleLowerCase("pt-BR")}:`);
     if (!name) return;
     let leader: string | undefined;
     let supervisor: string | undefined;
-    let roleName: string | undefined;
-    let roleLevel: string | undefined;
     if (nodeType === "AREA") {
       leader = window.prompt("Líder (opcional):") ?? "";
       supervisor = window.prompt("Encarregado (opcional):") ?? "";
-    }
-    if (nodeType === "POSITION") {
-      roleName = window.prompt("Cargo (opcional):") ?? "";
-      roleLevel = window.prompt("Nível do cargo (opcional):") ?? "";
     }
     void perform(() =>
       createWorkforceAllocationSimulationNodeAction({
@@ -361,10 +437,55 @@ export function WorkforceAllocationSimulation({
         name,
         leader,
         supervisor,
-        roleName,
-        roleLevel,
       }),
     );
+  }
+
+  async function submitShiftCreation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!simulation || !shiftCreation) return;
+    const name = creatingNewShift ? newShiftName.trim() : selectedShiftName;
+    if (!name) {
+      toast.error("Selecione um turno cadastrado ou informe o nome do novo turno.");
+      return;
+    }
+    const created = await perform(
+      () =>
+        createWorkforceAllocationSimulationNodeAction({
+          simulationId: simulation.id,
+          subworkId: shiftCreation.subworkId,
+          parentId: shiftCreation.parentId,
+          nodeType: "SHIFT",
+          name,
+        }),
+      "Turno adicionado à simulação.",
+    );
+    if (created) setShiftCreation(null);
+  }
+
+  async function submitPositionCreation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!simulation || !positionCreation) return;
+    const selectedRole = positionRoleOptions.find((option) => option.roleId === selectedRoleId);
+    const role = roleOptions.find((option) => option.id === selectedRoleId);
+    if (!selectedRole || !role || selectedRole.disabled) {
+      toast.error("Selecione um cargo ativo para a posição.");
+      return;
+    }
+    const created = await perform(
+      () =>
+        createWorkforceAllocationSimulationNodeAction({
+          simulationId: simulation.id,
+          subworkId: positionCreation.subworkId,
+          parentId: positionCreation.parentId,
+          nodeType: "POSITION",
+          name: selectedRole.name,
+          roleName: role.name,
+          roleLevel: role.level,
+        }),
+      "Posição adicionada à simulação.",
+    );
+    if (created) setPositionCreation(null);
   }
 
   function editNode(node: WorkforceAllocationSimulationNodeRow) {
@@ -728,6 +849,155 @@ export function WorkforceAllocationSimulation({
           ) : null}
         </div>
       )}
+      <Dialog
+        open={shiftCreation !== null}
+        onOpenChange={(open) => {
+          if (!open && !pending) setShiftCreation(null);
+        }}
+      >
+        <DialogContent>
+          <form onSubmit={(event) => void submitShiftCreation(event)} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>Adicionar turno à simulação</DialogTitle>
+              <DialogDescription>
+                Reaproveite um turno já cadastrado ou informe um novo nome. A alteração ficará somente
+                neste cenário.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1.5">
+              <label htmlFor="simulation-shift-choice" className="text-sm font-medium">
+                Turno
+              </label>
+              <select
+                id="simulation-shift-choice"
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={creatingNewShift ? "__new_shift__" : selectedShiftName}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "__new_shift__") {
+                    setCreatingNewShift(true);
+                    setSelectedShiftName("");
+                  } else {
+                    setCreatingNewShift(false);
+                    setSelectedShiftName(value);
+                  }
+                }}
+                disabled={pending}
+                required
+              >
+                <option value="">Selecione um turno cadastrado</option>
+                {availableShiftNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+                <option value="__new_shift__">Cadastrar novo turno…</option>
+              </select>
+            </div>
+            {creatingNewShift ? (
+              <div className="space-y-1.5">
+                <label htmlFor="simulation-new-shift-name" className="text-sm font-medium">
+                  Nome do novo turno
+                </label>
+                <Input
+                  id="simulation-new-shift-name"
+                  value={newShiftName}
+                  onChange={(event) => setNewShiftName(event.target.value)}
+                  maxLength={120}
+                  placeholder="Ex.: 1º turno"
+                  autoComplete="off"
+                  autoFocus
+                  required
+                  disabled={pending}
+                />
+              </div>
+            ) : null}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShiftCreation(null)}
+                disabled={pending}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={pending || (!creatingNewShift && !selectedShiftName)}>
+                {pending ? "Salvando…" : "Adicionar turno"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={positionCreation !== null}
+        onOpenChange={(open) => {
+          if (!open && !pending) setPositionCreation(null);
+        }}
+      >
+        <DialogContent>
+          <form onSubmit={(event) => void submitPositionCreation(event)} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>Adicionar posição à simulação</DialogTitle>
+              <DialogDescription>
+                O nome da posição será definido pelo cargo selecionado. Essa alteração ficará somente
+                neste cenário.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1.5">
+              <label htmlFor="simulation-position-role" className="text-sm font-medium">
+                Cargo
+              </label>
+              <select
+                id="simulation-position-role"
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={selectedRoleId}
+                onChange={(event) => setSelectedRoleId(event.target.value)}
+                required
+                disabled={pending || positionRoleOptions.length === 0}
+              >
+                <option value="">Selecione o cargo</option>
+                {positionRoleOptions.map((option) => (
+                  <option key={option.key} value={option.roleId} disabled={option.disabled}>
+                    {option.name}
+                    {option.inactive ? " (inativo)" : ""}
+                  </option>
+                ))}
+              </select>
+              {positionRoleOptions.length === 0 ? (
+                <p className="text-xs text-destructive">
+                  Nenhum cargo cadastrado para esta obra/sub-obra. Cadastre o cargo em Cargos e
+                  salários antes de criar a posição.
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Somente cargos pré-cadastrados para esta obra ou sub-obra são aceitos.
+                </p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPositionCreation(null)}
+                disabled={pending}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  pending ||
+                  !selectedRoleId ||
+                  positionRoleOptions.length === 0 ||
+                  positionRoleOptions.every((option) => option.disabled)
+                }
+              >
+                {pending ? "Salvando…" : "Adicionar posição"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

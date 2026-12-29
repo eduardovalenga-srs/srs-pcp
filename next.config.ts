@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Mantém o cliente alinhado à versão das Server Actions durante deploys.
+  deploymentId: process.env.VERCEL_DEPLOYMENT_ID ?? process.env.NEXT_DEPLOYMENT_ID,
+
   // Host local de desenvolvimento para acessar o Next de outro dispositivo.
   allowedDevOrigins: ["192.168.45.116"],
 

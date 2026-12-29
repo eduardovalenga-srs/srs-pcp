@@ -23,6 +23,7 @@ vi.mock("@/lib/actions/workforce-allocation-simulation.actions", () => ({
 }));
 
 import {
+  buildSimulationPositionRoleOptions,
   summarizeWorkforceAllocationSimulation,
   WorkforceAllocationSimulation,
 } from "@/components/rh/WorkforceAllocationSimulation";
@@ -31,6 +32,7 @@ import type {
   WorkforceAllocationSimulationNodeRow,
   WorkforceAllocationSimulationRow,
   WorkforceAllocationSimulationSubworkRow,
+  WorkforceAllocationRoleOptionRow,
   WorkforceAllocationWorkRow,
 } from "@/lib/types/database";
 import type { WorkforceBoardEmployee } from "@/lib/types/workforce-allocation";
@@ -121,6 +123,8 @@ function render(overrides: Partial<Parameters<typeof WorkforceAllocationSimulati
       simulations: [simulation],
       subworks: [subwork],
       nodes: [area, { ...position, parent_id: area.id }],
+      sourceNodes: [],
+      roleOptions: [],
       assignments: [assignment],
       employees: [employee],
       canAssign: true,
@@ -136,6 +140,19 @@ function render(overrides: Partial<Parameters<typeof WorkforceAllocationSimulati
 }
 
 describe("simulação da estrutura de alocação", () => {
+  it("lista somente cargos gerais da obra e cargos da sub-obra de origem", () => {
+    const roles: WorkforceAllocationRoleOptionRow[] = [
+      { id: "role-global", work_id: work.id, subwork_id: null, name: "Cargo geral", level: "I", active: true },
+      { id: "role-current", work_id: work.id, subwork_id: "official-subwork-1", name: "Cargo local", level: "I", active: true },
+      { id: "role-other-subwork", work_id: work.id, subwork_id: "official-subwork-2", name: "Outro local", level: "I", active: true },
+      { id: "role-other-work", work_id: "other-work", subwork_id: null, name: "Outra obra", level: "I", active: true },
+    ];
+
+    const options = buildSimulationPositionRoleOptions(roles, work.id, "official-subwork-1");
+
+    expect(options.map((option) => option.name)).toEqual(["Cargo geral", "Cargo local"]);
+  });
+
   it("mostra as contagens gerais e da sub-obra mesmo com a árvore recolhida", () => {
     const markup = render();
 

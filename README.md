@@ -1110,8 +1110,10 @@ select public.mp_receipt_recover_legacy(false, 'todas', '<uuid da OF>');
 
 1. Push do repositório para o GitHub.
 2. Import do projeto em [vercel.com](https://vercel.com) (framework: Next.js).
-3. Variáveis de ambiente no Vercel:
+3. Habilite o acesso às **System Environment Variables** do Vercel; o app usa
+   `VERCEL_DEPLOYMENT_ID` para detectar incompatibilidade de versão durante deploys.
+4. Variáveis de ambiente no Vercel:
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
-4. Redirecionamentos de auth: em **Supabase > Authentication > URL Configuration**, informe
+5. Redirecionamentos de auth: em **Supabase > Authentication > URL Configuration**, informe
    a URL do site (ex.: `https://seu-app.vercel.app`).
-5. Deploy — migrations são aplicadas no Supabase, não na Vercel.
+6. Deploy — migrations são aplicadas no Supabase, não na Vercel.

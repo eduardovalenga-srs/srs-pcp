@@ -5738,6 +5738,105 @@ describe("156_workforce_allocation_simulation_scope_copy", () => {
   });
 });
 
+describe("180_workforce_allocation_simulation_nodes_id_default", () => {
+  it("cria nós da simulação com um ID gerado automaticamente", async () => {
+    await asSuperUser(db);
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Obra para teste do ID de simulação 180')
+       returning id`,
+    );
+    const workId = workRows[0]?.id as string;
+    const { rows: simulationRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_simulations (source_work_id, work_name)
+       values ($1, 'Obra para teste do ID de simulação 180')
+       returning id`,
+      [workId],
+    );
+    const simulationId = simulationRows[0]?.id as string;
+    const { rows: subworkRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_simulation_subworks
+         (id, simulation_id, name)
+       values (gen_random_uuid(), $1, 'Sub-obra para teste do ID 180')
+       returning id`,
+      [simulationId],
+    );
+    const subworkId = subworkRows[0]?.id as string;
+    const adminId = await createUser(db, "allocation-simulation-node-id-180@test.local", "ADMIN");
+
+    await asUser(db, "authenticated", adminId);
+    const { rows: createdRows } = await db.query<{ id: string }>(
+      `select public.create_workforce_allocation_simulation_node(
+         $1::uuid, $2::uuid, null, 'AREA', 'Área criada na simulação 180'
+       ) as id`,
+      [simulationId, subworkId],
+    );
+    const createdId = createdRows[0]?.id;
+    expect(createdId).toBeTruthy();
+
+    const { rows: nodeRows } = await db.query<{ id: string; name: string }>(
+      `select id, name
+         from public.workforce_allocation_simulation_nodes
+        where simulation_id = $1 and subwork_id = $2`,
+      [simulationId, subworkId],
+    );
+    expect(nodeRows).toEqual([
+      { id: createdId, name: "Área criada na simulação 180" },
+    ]);
+  });
+});
+
+describe("exclusão de turno na Estrutura Atual", () => {
+  it("exclui um turno recém-criado sem dependentes", async () => {
+    await asSuperUser(db);
+    const { rows: workRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Obra teste exclusão de turno')
+       returning id`,
+    );
+    const workId = workRows[0]?.id as string;
+    const { rows: subworkRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_subworks (work_id, name)
+       values ($1, 'Sub-obra teste exclusão de turno')
+       returning id`,
+      [workId],
+    );
+    const subworkId = subworkRows[0]?.id as string;
+    const { rows: areaRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, work_id, subwork_id, name)
+       values ('AREA', $1, $2, 'Área teste exclusão de turno')
+       returning id`,
+      [workId, subworkId],
+    );
+    const areaId = areaRows[0]?.id as string;
+    const { rows: shiftRows } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values ('SHIFT', $1, $2, $3, 'Turno Z teste')
+       returning id`,
+      [areaId, workId, subworkId],
+    );
+    const shiftId = shiftRows[0]?.id as string;
+    const adminId = await createUser(db, "allocation-delete-shift@test.local", "ADMIN");
+
+    await asUser(db, "authenticated", adminId);
+    await db.query(
+      `select public.delete_workforce_allocation_subtree($1::uuid)`,
+      [shiftId],
+    );
+
+    await asSuperUser(db);
+    const { rows: remainingRows } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_nodes
+        where id = $1`,
+      [shiftId],
+    );
+    expect(remainingRows[0]?.count).toBe(0);
+  });
+});
+
 describe("161_remove_legacy_employee_allocation", () => {
   it("arquiva o legado, migra escopos externos e conserva integralmente a estrutura atual", async () => {
     const legacy = await createTestDatabase({

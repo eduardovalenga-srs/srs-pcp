@@ -77,6 +77,34 @@ describe("WorkforceAllocationExpensesManager", () => {
               subwork_ids: ["sub-a"],
               role_ids: [],
             },
+            {
+              id: "expense-b",
+              name: "Manutenção",
+              description: null,
+              value_type: "FIXO",
+              value: 500,
+              all_roles: true,
+              valid_from: "2026-01-01",
+              valid_to: null,
+              active: true,
+              ...BASE_ROW,
+              subwork_ids: ["sub-a"],
+              role_ids: [],
+            },
+            {
+              id: "expense-c",
+              name: "Taxa",
+              description: null,
+              value_type: "PERCENTUAL",
+              value: 15,
+              all_roles: true,
+              valid_from: "2026-01-01",
+              valid_to: null,
+              active: true,
+              ...BASE_ROW,
+              subwork_ids: ["sub-a"],
+              role_ids: [],
+            },
           ],
         },
       }),
@@ -88,5 +116,8 @@ describe("WorkforceAllocationExpensesManager", () => {
     expect(markup).toContain("Rateio");
     expect(markup).toContain("Obra A / Sub A");
     expect(markup).not.toContain("Obra A / Sub B");
+    expect(markup).toContain("Total fixo mensal cadastrado");
+    expect(markup).toContain("Despesas percentuais não somadas.");
+    expect(markup).toContain("800,00");
   });
 });

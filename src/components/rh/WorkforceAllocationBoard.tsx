@@ -688,7 +688,28 @@ export function WorkforceAllocationBoard({
       );
       router.refresh();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível excluir o item.");
+      const message = error instanceof Error ? error.message : "";
+      const errorCode =
+        typeof error === "object" && error !== null
+          ? (error as { __NEXT_ERROR_CODE?: string }).__NEXT_ERROR_CODE
+          : undefined;
+      const serverActionVersionMismatch =
+        errorCode === "E394" ||
+        /unexpected response was received from the server|failed to find server action/i.test(message);
+      if (serverActionVersionMismatch) {
+        toast.error(
+          "Não foi possível confirmar o resultado da exclusão. Atualize a página e confira a estrutura antes de tentar novamente.",
+          {
+            action: {
+              label: "Atualizar página",
+              onClick: () => window.location.reload(),
+            },
+            duration: 12000,
+          },
+        );
+      } else {
+        toast.error(message || "Não foi possível excluir o item.");
+      }
     } finally {
       setPending(false);
     }

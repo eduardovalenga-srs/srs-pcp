@@ -225,6 +225,8 @@ export default async function EmployeeAllocationsPage() {
               simulations={simulations}
               subworks={simulationSubworks}
               nodes={simulationNodes}
+              sourceNodes={workforceNodes}
+              roleOptions={workforceRoles}
               assignments={simulationAssignments}
               employees={boardEmployees}
               canAssign={hasPermission(access, "rh.allocations.assign")}

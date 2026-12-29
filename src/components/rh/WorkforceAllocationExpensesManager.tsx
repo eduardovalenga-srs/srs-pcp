@@ -193,6 +193,15 @@ export function WorkforceAllocationExpensesManager({
       ),
     [data.expenses],
   );
+  const fixedMonthlyTotal = useMemo(
+    () =>
+      sortedExpenses.reduce(
+        (total, expense) =>
+          expense.value_type === "FIXO" ? total + Number(expense.value) : total,
+        0,
+      ),
+    [sortedExpenses],
+  );
 
   function openCreate() {
     setError("");
@@ -457,6 +466,20 @@ export function WorkforceAllocationExpensesManager({
                 );
               })}
             </tbody>
+            <tfoot className="border-t bg-muted/40">
+              <tr>
+                <th scope="row" colSpan={5} className="px-3 py-2 text-left font-semibold">
+                  Total fixo mensal cadastrado
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    Despesas percentuais não somadas.
+                  </span>
+                </th>
+                <td className="px-3 py-2 text-right font-semibold">
+                  {formatCurrency(fixedMonthlyTotal)}
+                </td>
+                {canManage ? <td /> : null}
+              </tr>
+            </tfoot>
           </table>
         </div>
       )}
