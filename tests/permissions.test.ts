@@ -108,20 +108,13 @@ describe("matriz de permissões (item 40)", () => {
     for (const capability of denied) expect(can("GESTOR", capability), capability).toBe(false);
   });
 
-  it("OPERADOR_F1 atualiza status pela Fábrica 1, sem gestão de entregas nem edições", () => {
+  it("OPERADOR_F1 tem por padrão somente acesso à tela Fábrica 1", () => {
     const allowed: Capability[] = [
-      "production.update_status",
-      "orders.view",
-      // 043: Dashboard (menu + página) e RH (grupo + item) são de ADMIN e operadores.
-      "menu.dashboard",
-      "dashboard.view",
-      "menu.rh",
-      "rh.view",
       "menu.fabrica1",
-      // Romaneio: consulta pela URL (sem menu) — a criação é de ADMIN/GESTOR.
-      "romaneio.view",
     ];
     const denied: Capability[] = [
+      "production.update_status",
+      "orders.view",
       "production.view",
       "production.edit",
       "production.view_history",
@@ -133,14 +126,22 @@ describe("matriz de permissões (item 40)", () => {
       "users.manage",
       "processes.manage",
       "processes.view",
+      "product_groups.manage",
       "menu.gestao",
+      "menu.dashboard",
+      "dashboard.view",
+      "menu.rh",
+      "rh.view",
       "fabrica2.view",
       "menu.fabrica2",
+      "romaneio.view",
       "romaneio.edit",
       "menu.romaneio",
+      "menu.recebimento_mp",
+      "mp_receipt.edit",
       // 070: o operador não tem o menu de sequenciamento.
       "menu.sequenciamento",
-      // 043: RH agora é de ADMIN e operadores (grupo + item).
+      // RH não faz parte do perfil-base da Fábrica 1.
       "rh.manage",
       "rh.allocation.view",
       "rh.allocation.manage",
@@ -230,7 +231,7 @@ describe("matriz de permissões (item 40)", () => {
     for (const capability of denied) expect(can("VISUALIZADOR", capability), capability).toBe(false);
   });
 
-  it("menus por perfil: OPERADOR_F1 vê Fábrica 1, Dashboard e RH; OPERADOR_F2 só a Fábrica 2", () => {
+  it("menus por perfil: OPERADOR_F1 vê somente Fábrica 1; OPERADOR_F2 só a Fábrica 2", () => {
     // Gestão de Entregas: ADMIN, GESTOR e VISUALIZADOR — nenhum operador.
     expect(can("ADMIN", "menu.gestao")).toBe(true);
     expect(can("GESTOR", "menu.gestao")).toBe(true);
@@ -245,15 +246,14 @@ describe("matriz de permissões (item 40)", () => {
     expect(can("OPERADOR_F2", "menu.settings")).toBe(false);
     expect(can("VISUALIZADOR", "menu.settings")).toBe(false);
 
-    // Dashboard: ADMIN e OPERADOR_F1 — fora do menu de Gestão de OF; menu e
-    // página (dashboard.view) são exclusivos deles (OPERADOR_F2 não tem).
+    // Dashboard: ADMIN apenas por padrão.
     expect(can("ADMIN", "menu.dashboard")).toBe(true);
-    expect(can("OPERADOR_F1", "menu.dashboard")).toBe(true);
+    expect(can("OPERADOR_F1", "menu.dashboard")).toBe(false);
     expect(can("OPERADOR_F2", "menu.dashboard")).toBe(false);
     expect(can("GESTOR", "menu.dashboard")).toBe(false);
     expect(can("VISUALIZADOR", "menu.dashboard")).toBe(false);
     expect(can("ADMIN", "dashboard.view")).toBe(true);
-    expect(can("OPERADOR_F1", "dashboard.view")).toBe(true);
+    expect(can("OPERADOR_F1", "dashboard.view")).toBe(false);
     expect(can("OPERADOR_F2", "dashboard.view")).toBe(false);
     expect(can("GESTOR", "dashboard.view")).toBe(false);
 
@@ -286,8 +286,7 @@ describe("matriz de permissões (item 40)", () => {
     expect(can("VISUALIZADOR", "fabrica2.view")).toBe(false);
 
     // Romaneio (expedição): ADMIN/GESTOR criam e confirmam; VISUALIZADOR
-    // consulta pelo menu; OPERADOR_F1 só pela URL (view sem menu);
-    // OPERADOR_F2 não acessa.
+    // consulta pelo menu; operadores não acessam por padrão.
     expect(can("ADMIN", "menu.romaneio")).toBe(true);
     expect(can("GESTOR", "menu.romaneio")).toBe(true);
     expect(can("VISUALIZADOR", "menu.romaneio")).toBe(true);
@@ -298,17 +297,17 @@ describe("matriz de permissões (item 40)", () => {
     expect(can("VISUALIZADOR", "romaneio.edit")).toBe(false);
     expect(can("OPERADOR_F1", "romaneio.edit")).toBe(false);
     expect(can("OPERADOR_F2", "romaneio.edit")).toBe(false);
-    expect(can("OPERADOR_F1", "romaneio.view")).toBe(true);
+    expect(can("OPERADOR_F1", "romaneio.view")).toBe(false);
     expect(can("OPERADOR_F2", "romaneio.view")).toBe(false);
 
-    // RH de funcionários é de ADMIN/OPERADOR_F1; alocações também são de GESTOR.
+    // RH não faz parte do perfil-base do operador F1.
     expect(can("ADMIN", "menu.rh")).toBe(true);
-    expect(can("OPERADOR_F1", "menu.rh")).toBe(true);
+    expect(can("OPERADOR_F1", "menu.rh")).toBe(false);
     expect(can("OPERADOR_F2", "menu.rh")).toBe(false);
     expect(can("GESTOR", "menu.rh")).toBe(true);
     expect(can("VISUALIZADOR", "menu.rh")).toBe(false);
     expect(can("ADMIN", "rh.view")).toBe(true);
-    expect(can("OPERADOR_F1", "rh.view")).toBe(true);
+    expect(can("OPERADOR_F1", "rh.view")).toBe(false);
     expect(can("OPERADOR_F2", "rh.view")).toBe(false);
     expect(can("GESTOR", "rh.view")).toBe(false);
     expect(can("VISUALIZADOR", "rh.view")).toBe(false);

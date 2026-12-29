@@ -95,7 +95,45 @@ describe("per-screen access", () => {
     expect(gestor).toContain("rh.allocations.view");
     expect(gestor).toContain("rh.allocations.create_position");
     expect(gestor).not.toContain("rh.employees.view");
+    expect(roleDefaultPermissions("OPERADOR_F1")).toEqual(["menu.fabrica1"]);
     expect(defaultAccessConfig("OPERADOR_F2").permissions).toContain("fabrica2.view");
+  });
+
+  it("separa leitura e edição/criação de famílias de produtos", () => {
+    const groups = ACCESS_SCREENS.find((screen) => screen.id === "grupos");
+    expect(groups?.view).toEqual(["menu.product_groups"]);
+    expect(groups?.operations).toContainEqual({
+      key: "product_groups.manage",
+      label: "Editar/criar famílias",
+    });
+
+    if (!groups) return;
+    const viewOnly = applyScreenSelection(
+      roleDefaultPermissions("GESTOR"),
+      groups,
+      { view: true, operations: [] },
+      "INTERNAL",
+    );
+    expect(viewOnly).toContain("menu.product_groups");
+    expect(viewOnly).not.toContain("product_groups.manage");
+
+    const editor = applyScreenSelection(
+      viewOnly,
+      groups,
+      { view: true, operations: ["product_groups.manage"] },
+      "INTERNAL",
+    );
+    expect(editor).toContain("product_groups.manage");
+  });
+
+  it("deixa conceder a atualização de status de Fábrica 1 separadamente", () => {
+    const fabrica1 = ACCESS_SCREENS.find((screen) => screen.id === "fabrica1");
+    expect(fabrica1?.view).toEqual(["menu.fabrica1"]);
+    expect(fabrica1?.operations).toContainEqual({
+      key: "production.update_status",
+      label: "Atualizar status",
+    });
+    expect(roleDefaultPermissions("OPERADOR_F1")).not.toContain("production.update_status");
   });
 
   it("keeps remuneration permissions restricted to ADMIN by default", () => {

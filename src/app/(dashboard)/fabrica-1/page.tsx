@@ -72,6 +72,9 @@ export default async function Fabrica1Page({ searchParams }: PageProps<"/fabrica
     canViewHistory: hasPermission(sessionUser.access, "production.view_history"),
     canEditDelivery: hasPermission(sessionUser.access, "orders.edit"),
   };
+  const canViewOrderDetails =
+    hasPermission(sessionUser.access, "orders.view") ||
+    hasPermission(sessionUser.access, "production.view");
 
   return (
     <ListPage>
@@ -106,6 +109,7 @@ export default async function Fabrica1Page({ searchParams }: PageProps<"/fabrica
           processes={data.processes}
           filters={filters}
           capabilities={capabilities}
+          canViewOrderDetails={canViewOrderDetails}
           today={data.today}
           schedule={data.schedule}
         />

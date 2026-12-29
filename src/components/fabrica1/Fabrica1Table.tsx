@@ -45,6 +45,7 @@ interface Fabrica1TableProps {
   processes: ProcessDefinition[];
   filters: ChildItemFilters;
   capabilities: ProductionCapabilities;
+  canViewOrderDetails?: boolean;
   /** Data de referência (AAAA-MM-DD) — início anterior a ela fica em vermelho. */
   today: string;
   /** Datas previstas por OF, vindas do sequenciamento (093). */
@@ -373,6 +374,7 @@ export function Fabrica1Table({
   processes,
   filters,
   capabilities,
+  canViewOrderDetails = false,
   today,
   schedule = EMPTY_SCHEDULE_INDEX,
 }: Fabrica1TableProps) {
@@ -465,17 +467,22 @@ export function Fabrica1Table({
             }
           />
         ),
-        // O código é o atalho para a tela de detalhes da OF (pai + filhos + materiais).
-        cell: (info) => (
-          <Link
-            href={`/pedidos/${info.row.original.orderId}`}
-            className="block whitespace-nowrap font-medium tabular-nums underline decoration-dotted underline-offset-2 hover:text-primary"
-            title={info.row.original.customerName ?? info.row.original.orderCode}
-            aria-label={`Ver detalhes do pedido ${info.row.original.orderCode}`}
-          >
-            {info.row.original.orderCode}
-          </Link>
-        ),
+        // O código só é link quando a sessão também tem acesso aos detalhes.
+        cell: (info) =>
+          canViewOrderDetails ? (
+            <Link
+              href={`/pedidos/${info.row.original.orderId}`}
+              className="block whitespace-nowrap font-medium tabular-nums underline decoration-dotted underline-offset-2 hover:text-primary"
+              title={info.row.original.customerName ?? info.row.original.orderCode}
+              aria-label={`Ver detalhes do pedido ${info.row.original.orderCode}`}
+            >
+              {info.row.original.orderCode}
+            </Link>
+          ) : (
+            <span className="block whitespace-nowrap font-medium tabular-nums">
+              {info.row.original.orderCode}
+            </span>
+          ),
       }),
       helper.accessor("orderFamilyAbbreviation", {
         id: "product_family",
@@ -723,6 +730,7 @@ export function Fabrica1Table({
   }, [
     filters,
     processColumns,
+    canViewOrderDetails,
     capabilities.canUpdateStatus,
     schedule,
     today,
@@ -823,13 +831,17 @@ export function Fabrica1Table({
           <article key={item.id} className="rounded border bg-card p-3">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-                <Link
-                  href={`/pedidos/${item.orderId}`}
-                  className="font-medium tabular-nums underline decoration-dotted underline-offset-2 hover:text-primary"
-                  aria-label={`Ver detalhes do pedido ${item.orderCode}`}
-                >
-                  {item.orderCode}
-                </Link>
+                {canViewOrderDetails ? (
+                  <Link
+                    href={`/pedidos/${item.orderId}`}
+                    className="font-medium tabular-nums underline decoration-dotted underline-offset-2 hover:text-primary"
+                    aria-label={`Ver detalhes do pedido ${item.orderCode}`}
+                  >
+                    {item.orderCode}
+                  </Link>
+                ) : (
+                  <span className="font-medium tabular-nums">{item.orderCode}</span>
+                )}
                 <Badge variant="secondary" className="px-1 py-0">
                   {item.orderFamilyAbbreviation || "—"}
                 </Badge>

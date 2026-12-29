@@ -651,6 +651,11 @@ describe("access control (migrations 101+)", () => {
 
     const internalId = await createUser(db, "internal-scope@test.local", "OPERADOR_F1");
     await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'rh.employees.view', true)`,
+      [internalId],
+    );
+    await db.query(
       `insert into public.profile_company_access (profile_id, company_code)
        values ($1, '750')`,
       [internalId],

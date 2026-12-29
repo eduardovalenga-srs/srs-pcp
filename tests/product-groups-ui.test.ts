@@ -121,6 +121,7 @@ describe("ProductGroupsCatalog — lista matricial inline", () => {
         ],
         processes: [process],
         canManage: true,
+        canDelete: true,
       }),
     );
 

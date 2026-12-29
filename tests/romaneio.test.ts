@@ -1006,6 +1006,12 @@ describe("RPC save_romaneio_conference (048) — ficha como formulário", () => 
       items: [{ orderItemId: rootH, quantity: 5 }],
     });
 
+    await asSuperUser(db);
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'romaneio.view', true)`,
+      [operadorId],
+    );
     await asUser(db, "authenticated", operadorId);
     await expect(
       saveRomaneioConference({ romaneioId: created.id, checkedItemIds: [rootH], sign: true }),

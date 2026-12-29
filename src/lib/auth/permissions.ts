@@ -14,6 +14,7 @@ export type Capability =
   | "import.access"
   | "processes.view"
   | "processes.manage"
+  | "product_groups.manage"
   | "settings.manage"
   | "users.manage"
   | "romaneio.view"
@@ -55,6 +56,7 @@ const CAPABILITIES: Record<Role, readonly Capability[]> = {
     "import.access",
     "processes.view",
     "processes.manage",
+    "product_groups.manage",
     "settings.manage",
     "users.manage",
     "romaneio.view",
@@ -114,24 +116,10 @@ const CAPABILITIES: Record<Role, readonly Capability[]> = {
     "rh.recruitment.view",
     "rh.recruitment.manage",
   ],
-  // OPERADOR_F1 (era OPERADOR): não vê a gestão de entregas (menu nem
-  // página) — o trabalho dele entra pela Fábrica 1 → link da OF → folha do
-  // processo em /pedidos/[id]. Romaneio: view sem menu (acesso pela URL,
-  // ex.: consulta na expedição).
+  // OPERADOR_F1: perfil-base restrito à tela Fábrica 1. O acesso a status
+  // deve ser concedido individualmente no editor.
   OPERADOR_F1: [
-    "production.update_status",
-    "orders.view",
-    // 043: Dashboard (menu + página) e RH (grupo + item) são de ADMIN e
-    // OPERADOR_F1.
-    "menu.dashboard",
-    "dashboard.view",
-    "menu.rh",
-    "rh.view",
     "menu.fabrica1",
-    "romaneio.view",
-    // 056: o operador da Fábrica 1 registra o recebimento de MP.
-    "menu.recebimento_mp",
-    "mp_receipt.edit",
   ],
   // 055: OPERADOR_F2 — acesso restrito à Fábrica 2 (menu + página +
   // atualização de status na própria tela). Sem dashboard, RH, romaneio,

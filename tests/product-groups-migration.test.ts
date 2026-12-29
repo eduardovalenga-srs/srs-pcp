@@ -144,6 +144,31 @@ describe("migration 068 — grupos de produto", () => {
     ).rejects.toThrow(/permissão|row-level security/i);
   });
 
+  it("permite editar famílias com product_groups.manage sem processes.manage", async () => {
+    await asSuperUser(db);
+    const userId = await createUser(db, "product-groups-editor@example.com", "GESTOR");
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'product_groups.manage', true), ($1, 'processes.manage', false)`,
+      [userId],
+    );
+    await asUser(db, "authenticated", userId);
+
+    // O conflito da abreviação demonstra que autorização e RLS passaram;
+    // nenhuma família adicional é persistida.
+    await expect(
+      db.query(
+        `select * from public.save_product_group($1, $2, $3, $4::jsonb)`,
+        [null, "Família duplicada", "EST", JSON.stringify(await capacitiesForAllProcesses())],
+      ),
+    ).rejects.toThrow(/product_groups_family_abbreviation_unique|duplicate key/i);
+
+    // A exclusão continua separada e ainda exige a permissão legada.
+    await expect(db.query("select public.delete_product_group($1)", [1])).rejects.toThrow(
+      /permissão|row-level security/i,
+    );
+  });
+
   it("073: ADMIN exclui o grupo, capacidades e itens, desvinculando as OFs", async () => {
     await asSuperUser(db);
     const { rows: order } = await db.query<{ id: string }>(

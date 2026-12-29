@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 
 import { requireCapability } from "@/lib/auth/guards";
+import { requireSessionUser } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/auth/access";
 import { getAllProcesses } from "@/lib/repositories/production.repository";
 import { deleteProductGroup, saveProductGroup } from "@/lib/repositories/product-groups.repository";
 import { createClient } from "@/lib/supabase/server";
@@ -20,11 +22,22 @@ export interface ProductGroupActionResult {
   groupType?: string;
 }
 
+async function requireProductGroupManage() {
+  const sessionUser = await requireSessionUser();
+  if (
+    !hasPermission(sessionUser.access, "product_groups.manage") &&
+    !hasPermission(sessionUser.access, "processes.manage")
+  ) {
+    throw new Error("Você não tem permissão para executar esta ação.");
+  }
+  return sessionUser;
+}
+
 export async function saveProductGroupAction(
   input: SaveProductGroupInput,
 ): Promise<ProductGroupActionResult> {
   try {
-    await requireCapability("processes.manage");
+    await requireProductGroupManage();
     const parsed = saveProductGroupSchema.safeParse(input);
     if (!parsed.success) {
       return { success: false, message: firstZodMessage(parsed.error) };

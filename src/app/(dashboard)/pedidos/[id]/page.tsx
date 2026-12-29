@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { AccessDenied } from "@/components/shared/AccessDenied";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { OrderStatusBadge } from "@/components/shared/StatusBadges";
 import { DeleteOrderButton } from "@/components/pedidos/DeleteOrderButton";
@@ -84,6 +85,18 @@ export default async function PedidoDetalhePage({ params }: PageProps<"/pedidos/
 
   const sessionUser = await getSessionUser();
   if (!sessionUser) redirect("/login");
+
+  if (
+    !hasPermission(sessionUser.access, "orders.view") &&
+    !hasPermission(sessionUser.access, "production.view")
+  ) {
+    return (
+      <>
+        <Header title="Detalhes do pedido" description="Dados da OF e de seus itens." />
+        <AccessDenied />
+      </>
+    );
+  }
 
   const canEdit = hasPermission(sessionUser.access, "orders.edit");
   const canDelete = hasPermission(sessionUser.access, "orders.delete");

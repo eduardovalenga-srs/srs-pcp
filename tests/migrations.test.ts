@@ -3096,6 +3096,11 @@ describe("RLS", () => {
 
     const f1 = await createUser(db, "op-f1@serralheria.com", "OPERADOR_F1");
     const f2 = await createUser(db, "op-f2@serralheria.com", "OPERADOR_F2");
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'production.update_status', true)`,
+      [f1],
+    );
 
     // O valor antigo 'OPERADOR' deixou de existir na constraint (055).
     await expect(

@@ -1001,6 +1001,11 @@ describe("refresh_order_statuses (013)", () => {
   it("OPERADOR_F1 grava o status derivado e a OF acompanha os itens", async () => {
     await asSuperUser(db);
     const operadorId = await createUser(db, "op.refresh@serralheria.com", "OPERADOR_F1");
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'production.update_status', true)`,
+      [operadorId],
+    );
 
     const first = await itemRow("OF-001", "ITEM-001");
     const second = await itemRow("OF-001", "ITEM-002");
@@ -1055,6 +1060,12 @@ describe("refresh_order_statuses (013)", () => {
     const operadorId = (await db.query<{ id: string }>(
       `select id from public.profiles where email = 'op.refresh@serralheria.com'`,
     )).rows[0]?.id as string;
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'production.update_status', true)
+       on conflict (profile_id, permission_key) do update set allowed = excluded.allowed`,
+      [operadorId],
+    );
 
     const target = await itemRow("OF-002", "ITEM-101");
     await db.query(`update public.orders set status = 'CANCELADO' where id = $1`, [target.order_id]);
@@ -1139,6 +1150,11 @@ describe("refresh_order_statuses_bulk (092 — lote de processos)", () => {
     const first = await createOrderWithItems("OF-092-A", 2);
     const second = await createOrderWithItems("OF-092-B", 1);
     const operadorId = await createUser(db, "op.bulk@serralheria.com", "OPERADOR_F1");
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values ($1, 'production.update_status', true)`,
+      [operadorId],
+    );
 
     await asUser(db, "authenticated", operadorId);
     await db.query("select public.refresh_order_statuses_bulk($1::jsonb)", [

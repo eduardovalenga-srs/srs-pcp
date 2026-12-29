@@ -136,7 +136,7 @@ describe("AppSidebar (menu lateral, 043)", () => {
 });
 
 describe("filtragem por papel (capabilities da sidebar)", () => {
-  it("OPERADOR_F1 vê Fábrica 1, Dashboard e RH — sem gestão de entregas nem edições", () => {
+  it("OPERADOR_F1 vê somente Fábrica 1 por padrão", () => {
     const markup = renderSidebar("OPERADOR_F1");
 
     expect(markup).toContain('href="/fabrica-1"');
@@ -147,11 +147,9 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
     expect(markup).not.toContain('href="/grupos-produtos"');
     // 070: o operador não vê o sequenciamento.
     expect(markup).not.toContain('href="/sequenciamento"');
-    // 043: Dashboard virou entrada de primeiro nível e o OPERADOR_F1 a vê.
-    expect(markup).toContain('href="/dashboard"');
-    // 043: RH passa a ser de ADMIN e operadores (F1).
-    expect(markup).toContain('href="/rh/funcionarios"');
-    expect(markup).not.toContain('href="/rh/vagas"');
+    expect(markup).not.toContain('href="/dashboard"');
+    expect(markup).not.toContain('href="/rh/funcionarios"');
+    expect(markup).not.toContain('href="/recebimento-mp"');
     expect(markup).not.toContain('href="/rh/vagas"');
   });
 
@@ -186,10 +184,8 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
   });
 
   it("ADMIN vê cadastro e vagas; GESTOR vê recrutamento e alocações", () => {
-    for (const role of ["ADMIN", "OPERADOR_F1"] as const) {
-      const markup = renderSidebar(role);
-      expect(markup, `grupo RH para ${role}`).toContain('href="/rh/funcionarios"');
-    }
+    expect(renderSidebar("ADMIN")).toContain('href="/rh/funcionarios"');
+    expect(renderSidebar("OPERADOR_F1")).not.toContain('href="/rh/funcionarios"');
     const managerMarkup = renderSidebar("GESTOR");
     expect(managerMarkup).toContain('href="/rh/alocacoes"');
     expect(managerMarkup).toContain('href="/rh/vagas"');

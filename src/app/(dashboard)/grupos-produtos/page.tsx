@@ -61,7 +61,11 @@ export default async function ProductGroupsPage() {
       <ProductGroupsCatalog
         groups={groups}
         processes={processes}
-        canManage={hasPermission(sessionUser.access, "processes.manage")}
+        canManage={
+          hasPermission(sessionUser.access, "product_groups.manage") ||
+          hasPermission(sessionUser.access, "processes.manage")
+        }
+        canDelete={hasPermission(sessionUser.access, "processes.manage")}
       />
     </ListPage>
   );

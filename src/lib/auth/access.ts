@@ -104,6 +104,7 @@ const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
   { key: "import.access", label: "Importação de OF", accountTypes: INTERNAL_ONLY },
   { key: "processes.view", label: "Processos — visualizar", accountTypes: INTERNAL_ONLY },
   { key: "processes.manage", label: "Processos — gerenciar", accountTypes: INTERNAL_ONLY },
+  { key: "product_groups.manage", label: "Grupos de produtos — editar/criar famílias", accountTypes: INTERNAL_ONLY },
   { key: "settings.manage", label: "Configurações — acessar", accountTypes: INTERNAL_ONLY },
   { key: "users.manage", label: "Usuários — gerenciar", accountTypes: INTERNAL_ONLY },
   { key: "romaneio.view", label: "Romaneio — visualizar", accountTypes: INTERNAL_ONLY },
@@ -307,7 +308,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
     label: "Grupos de produtos",
     description: "Grupos, itens e capacidades.",
     view: ["menu.product_groups"],
-    operations: [],
+    operations: [{ key: "product_groups.manage", label: "Editar/criar famílias" }],
   },
   {
     id: "importacao",

@@ -56,6 +56,7 @@ interface ProductGroupsCatalogProps {
   groups: ProductGroupDefinition[];
   processes: ProcessDefinition[];
   canManage: boolean;
+  canDelete?: boolean;
 }
 
 function capacitiesForGroup(
@@ -135,6 +136,7 @@ export function ProductGroupsCatalog({
   groups,
   processes,
   canManage,
+  canDelete = false,
 }: ProductGroupsCatalogProps) {
   const orderedProcesses = [...processes].sort(
     (a, b) => a.displayOrder - b.displayOrder || a.name.localeCompare(b.name),
@@ -660,22 +662,24 @@ export function ProductGroupsCatalog({
                                 <Pencil className="h-3.5 w-3.5" aria-hidden />
                                 Editar
                               </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="text-destructive"
-                                disabled={savingKey !== null}
-                                onClick={() => void deleteGroup(draft)}
-                                aria-label={`Excluir o grupo ${draft.groupType ?? draft.familyAbbreviation}`}
-                              >
-                                {savingKey === draft.key ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                                ) : (
-                                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                                )}
-                                Excluir
-                              </Button>
+                              {canDelete ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-destructive"
+                                  disabled={savingKey !== null}
+                                  onClick={() => void deleteGroup(draft)}
+                                  aria-label={`Excluir o grupo ${draft.groupType ?? draft.familyAbbreviation}`}
+                                >
+                                  {savingKey === draft.key ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                                  )}
+                                  Excluir
+                                </Button>
+                              ) : null}
                             </>
                           )}
                         </div>
