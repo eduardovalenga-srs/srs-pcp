@@ -144,10 +144,15 @@ export type WorkforceAllocationExpenseSummary = {
 export type WorkforceAllocationExpenseDreResult = {
   rows: WorkforceAllocationExpenseTargetRow[];
   expenses: WorkforceAllocationExpenseSummary[];
+  /** Valor de despesas distribuído igualmente entre funcionários elegíveis. */
+  employeeAllocationById: Record<string, number>;
+  /** Parcelas atribuídas à sub-obra, mas sem funcionário elegível. */
+  employeeUnallocatedBySubwork: Record<string, number>;
   totals: {
     validExpenseCount: number;
     calculatedAmount: number;
     unallocatedAmount: number;
+    employeeUnallocatedAmount: number;
     incompleteExpenseCount: number;
     targetCount: number;
   };
@@ -175,10 +180,13 @@ export function emptyWorkforceAllocationExpenseDreResult(
   return {
     rows: [],
     expenses: [],
+    employeeAllocationById: {},
+    employeeUnallocatedBySubwork: {},
     totals: {
       validExpenseCount: 0,
       calculatedAmount: 0,
       unallocatedAmount: 0,
+      employeeUnallocatedAmount: 0,
       incompleteExpenseCount: 0,
       targetCount: 0,
     },
@@ -386,6 +394,62 @@ export function buildWorkforceAllocationExpenseDre(input: {
 
   const rows: WorkforceAllocationExpenseTargetRow[] = [];
   const expenses: WorkforceAllocationExpenseSummary[] = [];
+  const employeeAllocationById: Record<string, number> = {};
+  const employeeUnallocatedBySubwork: Record<string, number> = {};
+
+  const addEmployeeAllocation = (employeeIds: readonly string[], amount: number) => {
+    if (employeeIds.length === 0 || amount <= 0) return 0;
+    const shares = allocateProportionalCents(
+      amount,
+      employeeIds.map(() => 1),
+    );
+    employeeIds.forEach((employeeId, index) => {
+      employeeAllocationById[employeeId] =
+        roundCents((employeeAllocationById[employeeId] ?? 0) + (shares[index] ?? 0));
+    });
+    return roundCents(shares.reduce((sum, share) => sum + share, 0));
+  };
+
+  const eligibleEmployeeIds = (
+    expense: WorkforceAllocationExpense,
+    subwork: WorkforceAllocationSubworkRow,
+  ): string[] => {
+    const selectedRoleGroups = new Set(
+      expense.role_ids
+        .map((roleId) => roleById.get(roleId))
+        .filter(
+          (role): role is WorkforceAllocationRoleRow =>
+            Boolean(
+              role?.active &&
+                role.work_id === subwork.work_id &&
+                (!role.subwork_id || role.subwork_id === subwork.id),
+            ),
+        )
+        .map((role) => workforceRoleGroupKey(role)),
+    );
+    return [...new Set(
+      input.employees
+        .filter((employee) => {
+          const assignment = employee.workforce_assignment;
+          if (
+            !assignment ||
+            assignment.workId !== subwork.work_id ||
+            assignment.subworkId !== subwork.id
+          ) {
+            return false;
+          }
+          if (expense.all_roles) return true;
+          const role = roleById.get(assignment.roleId ?? "");
+          return Boolean(
+            role?.active &&
+              role.work_id === subwork.work_id &&
+              (!role.subwork_id || role.subwork_id === subwork.id) &&
+              selectedRoleGroups.has(workforceRoleGroupKey(role)),
+          );
+        })
+        .map((employee) => employee.id),
+    )].sort((left, right) => left.localeCompare(right));
+  };
 
   const sortedExpenses = [...input.expenses]
     .filter((expense) => isWorkforceAllocationExpenseEffective(expense, input.referenceDate))
@@ -462,6 +526,7 @@ export function buildWorkforceAllocationExpenseDre(input: {
     let status: WorkforceAllocationExpenseSummaryStatus = "CALCULADO";
     let calculatedTargetCount = 0;
     let skippedTargetCount = 0;
+    let targetCount = candidateRows.length;
 
     const pushRow = (candidate: (typeof candidateRows)[number], amount: number | null) => {
       rows.push({
@@ -492,22 +557,93 @@ export function buildWorkforceAllocationExpenseDre(input: {
     };
 
     if (expense.value_type === "FIXO") {
-      const weights = candidateRows.map((candidate) =>
-        candidate.status === "CALCULADO" && candidate.projectedRevenue > 0
-          ? candidate.projectedRevenue
-          : 0,
+      targetCount = selectedSubworks.length;
+      const shares = allocateProportionalCents(
+        registeredValue,
+        selectedSubworks.map(() => 1),
       );
-      const shares = allocateProportionalCents(registeredValue, weights);
-      candidateRows.forEach((candidate, index) => {
-        const amount =
-          candidate.status === "CALCULADO" && candidate.projectedRevenue > 0
-            ? (shares[index] ?? 0)
-            : null;
-        pushRow(candidate, amount);
+      selectedSubworks.forEach((subwork, index) => {
+        const amount = shares[index] ?? 0;
+        const employeeIds = eligibleEmployeeIds(expense, subwork);
+        const assignedToEmployees = addEmployeeAllocation(employeeIds, amount);
+        const unassignedToEmployees = roundCents(amount - assignedToEmployees);
+        if (unassignedToEmployees > 0) {
+          employeeUnallocatedBySubwork[subwork.id] = roundCents(
+            (employeeUnallocatedBySubwork[subwork.id] ?? 0) + unassignedToEmployees,
+          );
+        }
+
+        const targetProjection = candidateRows.filter(
+          (candidate) => candidate.subwork.id === subwork.id,
+        );
+        const representative = targetProjection[0];
+        const syntheticCandidate = {
+          key: `${expense.id}::${subwork.id}`,
+          groupKey: "",
+          work: workById.get(subwork.work_id)!,
+          subwork,
+          name: expense.all_roles
+            ? "Todos os funcionários elegíveis"
+            : expense.role_ids
+                .map((roleId) => roleById.get(roleId))
+                .filter(
+                  (role): role is WorkforceAllocationRoleRow =>
+                    Boolean(
+                      role?.active &&
+                        role.work_id === subwork.work_id &&
+                        (!role.subwork_id || role.subwork_id === subwork.id),
+                    ),
+                )
+                .map((role) => role.name)
+                .filter((name): name is string => Boolean(name))
+                .sort((left, right) => left.localeCompare(right, "pt-BR"))
+                .filter((name, position, names) => names.indexOf(name) === position)
+                .join(", ") || "Funções selecionadas",
+          levels: "",
+          representativeRoleId: "",
+          projection: {
+            projectedRevenue: targetProjection.reduce(
+              (sum, candidate) => sum + candidate.projectedRevenue,
+              0,
+            ),
+            hasEffectivePrice: Boolean(representative?.projection.hasEffectivePrice),
+            allocatedEmployeeCount: employeeIds.length,
+          },
+        };
+        const status: WorkforceAllocationExpenseTargetStatus =
+          employeeIds.length > 0 ? "CALCULADO" : "SEM_FUNCIONARIOS";
+        const row = {
+          ...syntheticCandidate,
+          status,
+          projectedRevenue: syntheticCandidate.projection.projectedRevenue,
+        };
+        rows.push({
+          expenseId: expense.id,
+          accountLabel,
+          expenseName: expense.name,
+          description: expense.description,
+          valueType: expense.value_type,
+          registeredValue,
+          allRoles: expense.all_roles,
+          workId: row.work.id,
+          workName: row.work.name,
+          subworkId: row.subwork.id,
+          subworkName: row.subwork.name,
+          roleId: row.representativeRoleId,
+          roleName: row.name,
+          roleLevel: row.levels,
+          projectedRevenue: row.projectedRevenue,
+          amount,
+          status: row.status,
+          statusLabel: WORKFORCE_ALLOCATION_EXPENSE_TARGET_STATUS_LABEL[row.status],
+        });
+        calculatedTargetCount += 1;
+        calculatedAmount += amount;
       });
       calculatedAmount = roundCents(calculatedAmount);
       unallocatedAmount = roundCents(Math.max(0, registeredValue - calculatedAmount));
     } else {
+      const calculatedBySubwork = new Map<string, number>();
       for (const candidate of candidateRows) {
         const eligible =
           candidate.status === "CALCULADO" && candidate.projectedRevenue > 0;
@@ -515,11 +651,29 @@ export function buildWorkforceAllocationExpenseDre(input: {
           ? roundCents((candidate.projectedRevenue * registeredValue) / 100)
           : null;
         pushRow(candidate, amount);
+        if (amount !== null) {
+          calculatedBySubwork.set(
+            candidate.subwork.id,
+            roundCents((calculatedBySubwork.get(candidate.subwork.id) ?? 0) + amount),
+          );
+        }
+      }
+      for (const subwork of selectedSubworks) {
+        const amount = calculatedBySubwork.get(subwork.id) ?? 0;
+        if (amount <= 0) continue;
+        const employeeIds = eligibleEmployeeIds(expense, subwork);
+        const assignedToEmployees = addEmployeeAllocation(employeeIds, amount);
+        const unassignedToEmployees = roundCents(amount - assignedToEmployees);
+        if (unassignedToEmployees > 0) {
+          employeeUnallocatedBySubwork[subwork.id] = roundCents(
+            (employeeUnallocatedBySubwork[subwork.id] ?? 0) + unassignedToEmployees,
+          );
+        }
       }
       calculatedAmount = roundCents(calculatedAmount);
     }
 
-    if (candidateRows.length === 0) status = "SEM_DESTINOS";
+    if (targetCount === 0) status = "SEM_DESTINOS";
     else if (calculatedTargetCount === 0) status = "SEM_BASE";
     else if (skippedTargetCount > 0) status = "PARCIAL";
 
@@ -571,7 +725,7 @@ export function buildWorkforceAllocationExpenseDre(input: {
       status,
       statusLabel: WORKFORCE_ALLOCATION_EXPENSE_SUMMARY_STATUS_LABEL[status],
       incomplete,
-      targetCount: candidateRows.length,
+      targetCount,
       calculatedTargetCount,
       skippedTargetCount,
       calculatedAmount: roundCents(calculatedAmount),
@@ -582,6 +736,8 @@ export function buildWorkforceAllocationExpenseDre(input: {
   return {
     rows,
     expenses,
+    employeeAllocationById,
+    employeeUnallocatedBySubwork,
     totals: {
       validExpenseCount: expenses.length,
       calculatedAmount: roundCents(
@@ -590,11 +746,29 @@ export function buildWorkforceAllocationExpenseDre(input: {
       unallocatedAmount: roundCents(
         expenses.reduce((sum, expense) => sum + expense.unallocatedAmount, 0),
       ),
+      employeeUnallocatedAmount: roundCents(
+        Object.values(employeeUnallocatedBySubwork).reduce((sum, amount) => sum + amount, 0),
+      ),
       incompleteExpenseCount: expenses.filter((expense) => expense.incomplete).length,
       targetCount: rows.length,
     },
     referenceDate: input.referenceDate,
   };
+}
+
+/** Soma despesas calculadas por sub-obra, sem reaplicar os filtros da tela. */
+export function getWorkforceAllocationExpenseAmountsBySubwork(
+  result: WorkforceAllocationExpenseDreResult,
+): Map<string, number> {
+  const amounts = new Map<string, number>();
+  for (const row of result.rows) {
+    if (row.amount === null) continue;
+    amounts.set(
+      row.subworkId,
+      roundCents((amounts.get(row.subworkId) ?? 0) + row.amount),
+    );
+  }
+  return amounts;
 }
 
 /** Nomes dos cargos lógicos selecionados, usados na tabela de cadastro. */

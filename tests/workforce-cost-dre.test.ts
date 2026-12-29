@@ -13,13 +13,10 @@ import type {
 import {
   buildWorkforceCostDre,
   calculateCostPerHour,
-  DEFAULT_ADMINISTRATIVE_ALLOCATION,
   DEFAULT_ROLE_SALARY_LEVEL,
   filterWorkforceCostDreRows,
-  formatAdministrativeAllocationAmount,
   includeUnallocatedWorkforceCostDreTotals,
   monthlyRemuneration,
-  parseAdministrativeAllocationAmount,
 } from "@/lib/workforce-cost-dre";
 
 const REFERENCE_DATE = "2026-12-03";
@@ -226,15 +223,6 @@ function fixture() {
 }
 
 describe("Projeção DRE", () => {
-  it("usa R$ 140.000,00 como padrão e aceita valores de rateio em formato brasileiro", () => {
-    expect(DEFAULT_ADMINISTRATIVE_ALLOCATION).toBe(140_000);
-    expect(parseAdministrativeAllocationAmount(undefined)).toBe(140_000);
-    expect(parseAdministrativeAllocationAmount("R$ 140.000,00")).toBe(140_000);
-    expect(parseAdministrativeAllocationAmount("1.250,50")).toBe(1250.5);
-    expect(parseAdministrativeAllocationAmount("invalid")).toBe(140_000);
-    expect(formatAdministrativeAllocationAmount(140_000)).toBe("140.000,00");
-  });
-
   it("calcula o custo por hora com o divisor padrão ou informado", () => {
     expect(calculateCostPerHour(3200, 160)).toBe(20);
     expect(calculateCostPerHour(3200, 200)).toBe(16);
@@ -319,7 +307,7 @@ describe("Projeção DRE", () => {
     });
   });
 
-  it("distribui o valor informado entre ativos, incluindo não alocados e excluindo SRS-ADM RATEIO", () => {
+  it("não distribui mais um valor manual de rateio por funcionário", () => {
     const result = buildWorkforceCostDre({
       works: [work("srs", "SRS"), work("other", "Outra obra")],
       subworks: [
@@ -345,7 +333,6 @@ describe("Projeção DRE", () => {
       taxAssignments: [],
       benefitTables: [],
       benefitAssignments: [],
-      administrativeAllocationAmount: 100,
       referenceDate: REFERENCE_DATE,
     });
 
@@ -357,20 +344,20 @@ describe("Projeção DRE", () => {
     );
 
     expect(adminEmployee?.administrativeAllocation).toBe(0);
-    expect(allocatedEmployee?.administrativeAllocation).toBe(50);
-    expect(unallocatedEmployee?.administrativeAllocation).toBe(50);
+    expect(allocatedEmployee?.administrativeAllocation).toBe(0);
+    expect(unallocatedEmployee?.administrativeAllocation).toBe(0);
     expect(result.rows.find((row) => row.subworkId === "srs-admin")?.administrativeAllocation).toBe(0);
     expect(
       result.rows.find((row) => row.subworkId === "other-subwork")?.administrativeAllocation,
-    ).toBe(50);
-    expect(result.unallocatedTotals.administrativeAllocation).toBe(50);
+    ).toBe(0);
+    expect(result.unallocatedTotals.administrativeAllocation).toBe(0);
     expect(
       includeUnallocatedWorkforceCostDreTotals(result.totals, result.unallocatedTotals)
         .administrativeAllocation,
-    ).toBe(100);
+    ).toBe(0);
   });
 
-  it("reconcilia o rateio em centavos quando a divisão não é exata", () => {
+  it("não atribui despesas a funcionários sem sub-obra", () => {
     const result = buildWorkforceCostDre({
       works: [],
       subworks: [],
@@ -385,14 +372,13 @@ describe("Projeção DRE", () => {
       taxAssignments: [],
       benefitTables: [],
       benefitAssignments: [],
-      administrativeAllocationAmount: 10,
       referenceDate: REFERENCE_DATE,
     });
 
     expect(
       result.unallocatedEmployees.map((employee) => employee.administrativeAllocation),
-    ).toEqual([3.33, 3.34, 3.33]);
-    expect(result.unallocatedTotals.administrativeAllocation).toBe(10);
+    ).toEqual([0, 0, 0]);
+    expect(result.unallocatedTotals.administrativeAllocation).toBe(0);
   });
 
   it("não associa funcionário a sub-obra de outra obra ou a obra inativa", () => {
@@ -559,7 +545,6 @@ describe("Projeção DRE", () => {
       benefitTables: [],
       benefitAssignments: [],
       salaryBasis: "ROLE",
-      administrativeAllocationAmount: 0,
       referenceDate: REFERENCE_DATE,
     });
 
@@ -644,7 +629,6 @@ describe("Projeção DRE", () => {
       benefitAssignments: [],
       salaryBasis: "ROLE",
       roleSalaryLevel: "I-A",
-      administrativeAllocationAmount: 0,
       referenceDate: REFERENCE_DATE,
     });
 
@@ -698,7 +682,6 @@ describe("Projeção DRE", () => {
       benefitAssignments: [],
       salaryBasis: "ROLE",
       roleSalaryLevel: "II-A",
-      administrativeAllocationAmount: 0,
       referenceDate: REFERENCE_DATE,
     });
 
@@ -756,7 +739,6 @@ describe("Projeção DRE", () => {
       benefitAssignments: [],
       salaryBasis: "ROLE",
       roleSalaryLevel: "II-A",
-      administrativeAllocationAmount: 0,
       referenceDate: REFERENCE_DATE,
     });
 
@@ -804,7 +786,6 @@ describe("Projeção DRE", () => {
       benefitAssignments: [],
       salaryBasis: "ROLE",
       roleSalaryLevel: "II-A",
-      administrativeAllocationAmount: 0,
       referenceDate: REFERENCE_DATE,
     });
 
@@ -867,7 +848,6 @@ describe("Projeção DRE", () => {
       benefitAssignments: [],
       salaryBasis: "ROLE",
       roleSalaryLevel: "I-A",
-      administrativeAllocationAmount: 0,
       referenceDate: REFERENCE_DATE,
     });
 
@@ -941,7 +921,6 @@ describe("Projeção DRE", () => {
       benefitTables: [],
       benefitAssignments: [],
       salaryBasis: "PAYROLL",
-      administrativeAllocationAmount: 0,
       referenceDate: REFERENCE_DATE,
     });
 
@@ -998,7 +977,7 @@ describe("Projeção DRE", () => {
       epiIncomplete: false,
       rent: null,
       services: null,
-      administrativeAllocation: 70_000,
+      administrativeAllocation: 0,
     });
     expect(result.totals.chargesIncomplete).toBe(true);
     expect(result.totals.provisionsIncomplete).toBe(true);
@@ -1021,7 +1000,7 @@ describe("Projeção DRE", () => {
         benefits: null,
         epi: 0,
         epiIncomplete: false,
-        administrativeAllocation: 70_000,
+        administrativeAllocation: 0,
         total: 750,
         totalIncomplete: true,
       },
@@ -1038,7 +1017,7 @@ describe("Projeção DRE", () => {
       benefitsIncomplete: true,
       total: 750,
       totalIncomplete: true,
-      administrativeAllocation: 70_000,
+      administrativeAllocation: 0,
     });
   });
 
@@ -1321,7 +1300,6 @@ describe("Projeção DRE", () => {
       benefitAssignments: [],
       epis,
       roleEpis,
-      administrativeAllocationAmount: 0,
       referenceDate: REFERENCE_DATE,
     });
 

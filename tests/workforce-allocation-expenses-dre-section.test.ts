@@ -79,9 +79,12 @@ const result: WorkforceAllocationExpenseDreResult = {
     validExpenseCount: 1,
     calculatedAmount: 150,
     unallocatedAmount: 150,
+    employeeUnallocatedAmount: 0,
     incompleteExpenseCount: 1,
     targetCount: 2,
   },
+  employeeAllocationById: {},
+  employeeUnallocatedBySubwork: {},
 };
 
 describe("seção de despesas rateadas nas DREs", () => {

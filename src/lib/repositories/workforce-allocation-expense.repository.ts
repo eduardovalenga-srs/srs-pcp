@@ -115,7 +115,7 @@ export async function getWorkforceAllocationExpenseDreInput(
   const employees: WorkforceAllocationExpenseDreEmployee[] = assignments
     .filter(
       (assignment) =>
-        activeEmployeeIds.has(assignment.employeeId) && Boolean(assignment.roleId),
+        activeEmployeeIds.has(assignment.employeeId),
     )
     .map((assignment) => ({
       id: assignment.employeeId,

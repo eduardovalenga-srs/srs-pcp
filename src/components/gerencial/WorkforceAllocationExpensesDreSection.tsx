@@ -61,9 +61,10 @@ export function WorkforceAllocationExpensesDreSection({
         <div>
           <h2 className="font-semibold">{title}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Categoria própria calculada pelo faturamento projetado (preço/hora × horas mensais ×
-            funcionários alocados). Não inclui salários, encargos, provisões, benefícios ou EPIs
-            exibidos nas colunas de mão de obra.
+            Despesas fixas são divididas igualmente entre as sub-obras selecionadas; despesas
+            percentuais usam o faturamento projetado (preço/hora × horas mensais × funcionários
+            alocados). Não inclui salários, encargos, provisões, benefícios ou EPIs exibidos nas
+            colunas de mão de obra.
           </p>
         </div>
         <div className="flex flex-wrap gap-4 text-right">
@@ -101,9 +102,9 @@ export function WorkforceAllocationExpensesDreSection({
           ) : null}
           {unallocatedAmount > 0 ? (
             <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
-              {formatCurrency(unallocatedAmount)} em despesas fixas não foram rateados porque não há
-              preço de faturamento vigente, funcionários alocados ou faturamento projetado em parte
-              dos destinos.
+              {formatCurrency(unallocatedAmount)} não foram atribuídos a sub-obras ativas. Despesas
+              percentuais também podem ficar sem cálculo quando falta preço de faturamento, equipe
+              alocada ou faturamento projetado.
             </p>
           ) : null}
 
@@ -149,9 +150,11 @@ export function WorkforceAllocationExpensesDreSection({
                         </span>
                       </td>
                       <td className="px-3 py-2 text-right align-top">
-                        {row.status === "CALCULADO"
-                          ? formatCurrency(row.projectedRevenue)
-                          : "—"}
+                        {row.valueType === "FIXO"
+                          ? "Não se aplica"
+                          : row.status === "CALCULADO"
+                            ? formatCurrency(row.projectedRevenue)
+                            : "—"}
                       </td>
                       <td className="px-3 py-2 text-right align-top font-medium">
                         {row.amount === null ? "Não rateado" : formatCurrency(row.amount)}

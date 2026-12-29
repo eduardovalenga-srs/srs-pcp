@@ -26,8 +26,6 @@ import {
   type WorkforceRoleLevel,
 } from "@/lib/types/workforce-allocation";
 
-export const DEFAULT_ADMINISTRATIVE_ALLOCATION = 140_000;
-
 /** Nível usado como referência salarial quando a tela não informa outro. */
 export const DEFAULT_ROLE_SALARY_LEVEL: WorkforceRoleLevel = "II-A";
 
@@ -391,32 +389,6 @@ function resolveFunctionSalaryRole(input: {
   return null;
 }
 
-export function parseAdministrativeAllocationAmount(
-  value: string | string[] | undefined,
-): number {
-  const raw = Array.isArray(value) ? value[0] : value;
-  if (!raw?.trim()) return DEFAULT_ADMINISTRATIVE_ALLOCATION;
-
-  let normalized = raw.trim().replace(/^R\$\s*/i, "").replace(/\s/g, "");
-  if (normalized.includes(",")) {
-    normalized = normalized.replace(/\./g, "").replace(",", ".");
-  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(normalized)) {
-    normalized = normalized.replace(/\./g, "");
-  }
-
-  const amount = Number(normalized);
-  return Number.isFinite(amount) && amount >= 0
-    ? roundMoney(amount)
-    : DEFAULT_ADMINISTRATIVE_ALLOCATION;
-}
-
-export function formatAdministrativeAllocationAmount(value: number): string {
-  return value.toLocaleString("pt-BR", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
-
 function balanceEmployeeCostComponent(
   employees: WorkforceCostDreEmployee[],
   component: "charges" | "provisions" | "benefits" | "epi",
@@ -431,47 +403,6 @@ function balanceEmployeeCostComponent(
   );
   const last = eligible[eligible.length - 1]!;
   last[component] = roundMoney((last[component] ?? 0) + roundMoney(target - current));
-}
-
-function administrativeAllocationByEmployee(input: {
-  employees: readonly DREEmployee[];
-  worksById: ReadonlyMap<string, WorkforceAllocationWorkRow>;
-  subworksById: ReadonlyMap<string, WorkforceAllocationSubworkRow>;
-  amount: number;
-}): Map<string, number> {
-  const allocations = new Map(input.employees.map((employee) => [employee.id, 0]));
-  const eligible = input.employees
-    .filter((employee) => {
-      const assignment = employee.workforce_assignment
-        ? resolveWorkforceAssignment(
-            employee.workforce_assignment,
-            input.worksById,
-            input.subworksById,
-          )
-        : null;
-      if (!assignment) return true;
-
-      const work = input.worksById.get(assignment.workId);
-      const subwork = input.subworksById.get(assignment.subworkId);
-      return !(
-        normalizeWorkforceName(work?.name ?? "") === "srs" &&
-        normalizeWorkforceName(subwork?.name ?? "") === "srs-adm rateio"
-      );
-    })
-    .sort((left, right) => left.id.localeCompare(right.id));
-
-  if (eligible.length === 0) return allocations;
-
-  const totalCents = Math.max(0, Math.round(roundMoney(input.amount) * 100));
-  const baseCents = Math.floor(totalCents / eligible.length);
-  const remainingCents = totalCents % eligible.length;
-  eligible.forEach((employee, index) => {
-    allocations.set(
-      employee.id,
-      (baseCents + (index < remainingCents ? 1 : 0)) / 100,
-    );
-  });
-  return allocations;
 }
 
 export function buildWorkforceCostDre(input: {
@@ -490,7 +421,6 @@ export function buildWorkforceCostDre(input: {
   roleEpis?: readonly WorkforceRoleEpiRow[];
   salaryBasis?: WorkforceCostSalaryBasis;
   roleSalaryLevel?: WorkforceRoleLevel;
-  administrativeAllocationAmount?: number;
   referenceDate: string;
 }): WorkforceCostDreResult {
   const salaryBasis = input.salaryBasis ?? "PAYROLL";
@@ -511,18 +441,6 @@ export function buildWorkforceCostDre(input: {
   }
   const worksById = new Map(input.works.map((work) => [work.id, work]));
   const subworksById = new Map(input.subworks.map((subwork) => [subwork.id, subwork]));
-  const allocationAmount =
-    input.administrativeAllocationAmount === undefined ||
-    !Number.isFinite(input.administrativeAllocationAmount) ||
-    input.administrativeAllocationAmount < 0
-      ? DEFAULT_ADMINISTRATIVE_ALLOCATION
-      : roundMoney(input.administrativeAllocationAmount);
-  const administrativeAllocationByEmployeeId = administrativeAllocationByEmployee({
-    employees: input.employees,
-    worksById,
-    subworksById,
-    amount: allocationAmount,
-  });
   const subworks = input.subworks
     .filter((subwork) => subwork.active)
     .flatMap((subwork) => {
@@ -683,8 +601,7 @@ export function buildWorkforceCostDre(input: {
         benefits,
         epi: 0,
         epiIncomplete: false,
-        administrativeAllocation:
-          administrativeAllocationByEmployeeId.get(employee.id) ?? 0,
+        administrativeAllocation: 0,
         total: roundMoney(
           (salary ?? 0) + (charges ?? 0) + (provisions ?? 0) + (benefits ?? 0),
         ),
@@ -783,8 +700,7 @@ export function buildWorkforceCostDre(input: {
               : roundMoney(benefitsConfig.perEmployee),
           epi,
           epiIncomplete,
-          administrativeAllocation:
-            administrativeAllocationByEmployeeId.get(employee.id) ?? 0,
+          administrativeAllocation: 0,
           total: 0,
           totalIncomplete: false,
         };

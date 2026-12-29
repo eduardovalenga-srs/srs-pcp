@@ -27,9 +27,11 @@ const CURRENCY = new Intl.NumberFormat("pt-BR", {
 export function EmployeeCostTable({
   employees,
   salaryBasis,
+  employeeUnallocatedAmount = 0,
 }: {
   employees: EmployeeCostTableRow[];
   salaryBasis: WorkforceCostSalaryBasis;
+  employeeUnallocatedAmount?: number;
 }) {
   const { hours: hoursInput } = useEmployeeCostHours();
   const [hourlyCostSort, setHourlyCostSort] = useState<"asc" | "desc" | null>(null);
@@ -69,6 +71,12 @@ export function EmployeeCostTable({
 
   return (
     <ListScroll className="min-w-0">
+      {employeeUnallocatedAmount > 0 ? (
+        <p className="m-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          {CURRENCY.format(employeeUnallocatedAmount)} em outras despesas estão atribuídos às
+          sub-obras selecionadas, mas não puderam ser divididos entre funcionários elegíveis.
+        </p>
+      ) : null}
       <table className="w-full min-w-[1850px] text-sm">
         <thead className="sticky top-0 z-10 border-b bg-muted/40 text-left">
           <tr>
@@ -85,7 +93,7 @@ export function EmployeeCostTable({
             <th className="px-3 py-2 text-right font-medium">Provisões</th>
             <th className="px-3 py-2 text-right font-medium">Benefícios</th>
             <th className="px-3 py-2 text-right font-medium">EPIs</th>
-            <th className="px-3 py-2 text-right font-medium">Rateio Adm.</th>
+            <th className="px-3 py-2 text-right font-medium">Outras despesas</th>
             <th className="px-3 py-2 text-right font-medium">Custo total</th>
             <th
               className="px-3 py-2 text-right font-medium"
@@ -210,9 +218,9 @@ export function EmployeeCostTable({
             : "salário-base usa a remuneração vigente cadastrada para o funcionário; "}
           encargos e provisões seguem os percentuais e
           valores fixos das tabelas vinculadas à sub-obra; benefícios seguem a tabela vigente da
-          sub-obra; EPIs são estimados mensalmente conforme cargo e frequência de troca. O rateio
-          administrativo divide o valor informado entre os funcionários ativos, exceto os vinculados
-          à obra SRS / sub-obra SRS-ADM RATEIO.
+          sub-obra; EPIs são estimados mensalmente conforme cargo e frequência de troca. Outras
+          despesas são atribuídas às sub-obras marcadas e divididas igualmente entre os funcionários
+          elegíveis de cada sub-obra.
         </p>
         <p className="mt-1">
           {salaryBasis === "ROLE"

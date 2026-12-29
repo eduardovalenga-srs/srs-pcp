@@ -11,15 +11,15 @@ import { WorkforceAllocationExpensesDreSection } from "@/components/gerencial/Wo
 import { getWorkforceAllocationExpenseDreInput } from "@/lib/repositories/workforce-allocation-expense.repository";
 import { getWorkforceCostDreData } from "@/lib/repositories/workforce-cost.repository";
 import { createClient } from "@/lib/supabase/server";
-import { buildWorkforceAllocationExpenseDre } from "@/lib/workforce-allocation-expenses";
+import {
+  buildWorkforceAllocationExpenseDre,
+  getWorkforceAllocationExpenseAmountsBySubwork,
+} from "@/lib/workforce-allocation-expenses";
 import {
   buildWorkforceCostDre,
-  DEFAULT_ADMINISTRATIVE_ALLOCATION,
   DEFAULT_ROLE_SALARY_LEVEL,
   filterWorkforceCostDreRows,
-  formatAdministrativeAllocationAmount,
   includeUnallocatedWorkforceCostDreTotals,
-  parseAdministrativeAllocationAmount,
   type WorkforceCostDreRow,
   type WorkforceCostDreTotals,
 } from "@/lib/workforce-cost-dre";
@@ -39,7 +39,6 @@ export default async function WorkforceCostDrePage({
   searchParams: Promise<{
     workId?: string | string[];
     subworkId?: string | string[];
-    administrativeAllocation?: string | string[];
     roleLevel?: string | string[];
   }>;
 }) {
@@ -55,9 +54,6 @@ export default async function WorkforceCostDrePage({
   }
 
   const params = await searchParams;
-  const administrativeAllocationAmount = parseAdministrativeAllocationAmount(
-    params.administrativeAllocation,
-  );
   const requestedRoleLevel = typeof params.roleLevel === "string" ? params.roleLevel : "";
   const roleSalaryLevel: WorkforceRoleLevel = WORKFORCE_ROLE_LEVELS.includes(
     requestedRoleLevel as WorkforceRoleLevel,
@@ -86,10 +82,26 @@ export default async function WorkforceCostDrePage({
       ...data,
       salaryBasis: "ROLE",
       roleSalaryLevel,
-      administrativeAllocationAmount,
       referenceDate,
     });
     expenseDre = buildWorkforceAllocationExpenseDre({ ...expenseInput, referenceDate });
+    const expenseAmountsBySubwork =
+      getWorkforceAllocationExpenseAmountsBySubwork(expenseDre);
+    const updatedRows = result.rows.map((row) => ({
+      ...row,
+      administrativeAllocation: expenseAmountsBySubwork.get(row.subworkId) ?? 0,
+    }));
+    result = {
+      ...result,
+      rows: updatedRows,
+      totals: {
+        ...result.totals,
+        administrativeAllocation: updatedRows.reduce(
+          (sum, row) => sum + row.administrativeAllocation,
+          0,
+        ),
+      },
+    };
   } catch (error) {
     loadError = error;
   }
@@ -203,19 +215,6 @@ export default async function WorkforceCostDrePage({
               ))}
             </select>
           </label>
-          <label className="grid gap-1 text-sm">
-            <span className="font-medium">Rateio adm. (R$)</span>
-            <input
-              type="text"
-              name="administrativeAllocation"
-              inputMode="decimal"
-              defaultValue={formatAdministrativeAllocationAmount(
-                administrativeAllocationAmount,
-              )}
-              aria-label="Valor total do rateio administrativo"
-              className="h-10 w-48 rounded-md border bg-background px-3"
-            />
-          </label>
           <button
             type="submit"
             className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
@@ -225,12 +224,9 @@ export default async function WorkforceCostDrePage({
           {selectedWorkId ||
           selectedSubworkId ||
           selectedUnallocated ||
-          roleSalaryLevel !== DEFAULT_ROLE_SALARY_LEVEL ||
-          administrativeAllocationAmount !== DEFAULT_ADMINISTRATIVE_ALLOCATION ? (
+          roleSalaryLevel !== DEFAULT_ROLE_SALARY_LEVEL ? (
             <Link
-              href={`/gerencial/dre-projecao-custo-func-cargo?administrativeAllocation=${encodeURIComponent(
-                String(administrativeAllocationAmount),
-              )}`}
+              href={`/gerencial/dre-projecao-custo-func-cargo?roleLevel=${roleSalaryLevel}`}
               className="h-10 content-center px-2 text-sm text-muted-foreground underline"
             >
               Limpar filtros
@@ -313,7 +309,7 @@ export default async function WorkforceCostDrePage({
                 </th>
                 <th rowSpan={2} className="px-3 py-2 text-right font-medium">Gastos com Aluguel</th>
                 <th rowSpan={2} className="px-3 py-2 text-right font-medium">Gastos com Serviços</th>
-                <th rowSpan={2} className="px-3 py-2 text-right font-medium">Rateio Adm.</th>
+                <th rowSpan={2} className="px-3 py-2 text-right font-medium">Outras despesas</th>
               </tr>
               <tr className="border-t">
                 <th className="px-3 py-2 text-right font-medium">
@@ -377,10 +373,10 @@ export default async function WorkforceCostDrePage({
             percentual efetivo da tabela de encargos da sub-obra; provisões = base salarial ×
             percentual efetivo da tabela de provisões + valores fixos por funcionário; benefícios =
             valor mensal somado da tabela da sub-obra × funcionários alocados. O Total de Despesas
-            com Mão de Obra soma salário, encargos, provisões, benefícios e EPI. O rateio
-            administrativo divide o valor informado entre os funcionários
-            ativos, exceto os vinculados à obra SRS / sub-obra SRS-ADM RATEIO; funcionários não
-            alocados aparecem em subtotal próprio. O custo de EPI é o valor por troca convertido para mês:
+            com Mão de Obra soma salário, encargos, provisões, benefícios e EPI. Outras despesas
+            são atribuídas conforme as sub-obras e funções selecionadas no cadastro; despesas fixas
+            são divididas igualmente entre sub-obras. Funcionários não alocados aparecem em
+            subtotal próprio. O custo de EPI é o valor por troca convertido para mês:
             diária = 30 trocas/mês; semanal = 52/12; mensal = 1; trimestral = 1/3; semestral = 1/6.
           </p>
           <p className="mt-1">

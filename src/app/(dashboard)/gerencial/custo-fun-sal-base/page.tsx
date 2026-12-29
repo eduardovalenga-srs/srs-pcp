@@ -13,13 +13,12 @@ import {
 import { ListPage, ListTop } from "@/components/layout/ListPage";
 import { hasPermission } from "@/lib/auth/access";
 import { getSessionUser } from "@/lib/auth/session";
+import { getWorkforceAllocationExpenseDreInput } from "@/lib/repositories/workforce-allocation-expense.repository";
 import { getWorkforceCostDreData } from "@/lib/repositories/workforce-cost.repository";
 import { createClient } from "@/lib/supabase/server";
+import { buildWorkforceAllocationExpenseDre } from "@/lib/workforce-allocation-expenses";
 import {
   buildWorkforceCostDre,
-  DEFAULT_ADMINISTRATIVE_ALLOCATION,
-  formatAdministrativeAllocationAmount,
-  parseAdministrativeAllocationAmount,
   type WorkforceCostSalaryBasis,
   type WorkforceCostDreEmployee,
 } from "@/lib/workforce-cost-dre";
@@ -47,7 +46,6 @@ export default async function EmployeeCostPage({
     subworkId?: string | string[];
     q?: string | string[];
     monthlyHours?: string | string[];
-    administrativeAllocation?: string | string[];
     salaryBasis?: string | string[];
   }>;
 }) {
@@ -63,35 +61,37 @@ export default async function EmployeeCostPage({
   }
 
   const params = await searchParams;
-  const administrativeAllocationAmount = parseAdministrativeAllocationAmount(
-    params.administrativeAllocation,
-  );
   const salaryBasis: WorkforceCostSalaryBasis =
     params.salaryBasis === "ROLE" ? "ROLE" : "PAYROLL";
   let result: ReturnType<typeof buildWorkforceCostDre> | null = null;
+  let expenseDre: ReturnType<typeof buildWorkforceAllocationExpenseDre> | null = null;
   let workOptions: { id: string; name: string }[] = [];
   let subworkOptions: { id: string; work_id: string; name: string }[] = [];
   let loadError: unknown = null;
   try {
     const client = await createClient();
-    const data = await getWorkforceCostDreData(client);
+    const referenceDate = new Date().toISOString().slice(0, 10);
+    const [data, expenseInput] = await Promise.all([
+      getWorkforceCostDreData(client),
+      getWorkforceAllocationExpenseDreInput(client),
+    ]);
     workOptions = data.works
       .filter((work) => work.active)
       .map(({ id, name }) => ({ id, name }));
     subworkOptions = data.subworks
       .filter((subwork) => subwork.active)
       .map(({ id, work_id, name }) => ({ id, work_id, name }));
-      result = buildWorkforceCostDre({
-        ...data,
-        salaryBasis,
-        administrativeAllocationAmount,
-      referenceDate: new Date().toISOString().slice(0, 10),
+    result = buildWorkforceCostDre({
+      ...data,
+      salaryBasis,
+      referenceDate,
     });
+    expenseDre = buildWorkforceAllocationExpenseDre({ ...expenseInput, referenceDate });
   } catch (error) {
     loadError = error;
   }
 
-  if (loadError || !result) {
+  if (loadError || !result || !expenseDre) {
     return (
       <>
         <Header title="Custo Fun Sal Base" />
@@ -125,10 +125,12 @@ export default async function EmployeeCostPage({
     Number.isFinite(requestedMonthlyHours) && requestedMonthlyHours > 0
       ? requestedMonthlyHours
       : 160;
+  const employeeAllocationById = expenseDre.employeeAllocationById;
 
   const allocatedEmployees: EmployeeCostRow[] = result.rows.flatMap((row) =>
     row.employees.map((employee) => ({
       ...employee,
+      administrativeAllocation: employeeAllocationById[employee.id] ?? 0,
       workId: row.workId,
       workName: row.workName,
       subworkId: row.subworkId,
@@ -143,6 +145,7 @@ export default async function EmployeeCostPage({
       ? []
       : result.unallocatedEmployees.map((employee) => ({
           ...employee,
+          administrativeAllocation: 0,
           workId: null,
           workName: "Sem alocação ativa",
           subworkId: null,
@@ -160,6 +163,24 @@ export default async function EmployeeCostPage({
         (!normalizedQuery || employee.name.toLocaleLowerCase("pt-BR").includes(normalizedQuery)),
     )
     .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"));
+  const visibleEmployeeAllocation = employees.reduce(
+    (sum, employee) => sum + employee.administrativeAllocation,
+    0,
+  );
+  const scopedSubworkIds = new Set(
+    subworkOptions
+      .filter(
+        (subwork) =>
+          (!selectedWorkId || subwork.work_id === selectedWorkId) &&
+          (!selectedSubworkId || subwork.id === selectedSubworkId),
+      )
+      .map((subwork) => subwork.id),
+  );
+  const employeeUnallocatedAmount = selectedUnallocated
+    ? 0
+    : Object.entries(expenseDre.employeeUnallocatedBySubwork)
+        .filter(([subworkId]) => scopedSubworkIds.has(subworkId))
+        .reduce((sum, [, amount]) => sum + amount, 0);
 
   const totals = employees.reduce(
     (sum, employee) => ({
@@ -199,7 +220,7 @@ export default async function EmployeeCostPage({
   return (
     <EmployeeCostHoursProvider key={monthlyHours} initialHours={monthlyHours}>
       <ListPage>
-        <ListTop className="space-y-3">
+        <ListTop className="space-y-3 lg:max-h-[65%] lg:overflow-y-auto lg:overscroll-contain">
           <Header
             title="Custo Fun Sal Base"
             description={`Custo mensal por funcionário baseado em ${
@@ -267,19 +288,6 @@ export default async function EmployeeCostPage({
                 className="h-10 min-w-56 rounded-md border bg-background px-3"
               />
             </label>
-            <label className="grid gap-1 text-sm">
-              <span className="font-medium">Rateio adm. (R$)</span>
-              <input
-                type="text"
-                name="administrativeAllocation"
-                inputMode="decimal"
-                defaultValue={formatAdministrativeAllocationAmount(
-                  administrativeAllocationAmount,
-                )}
-                aria-label="Valor total do rateio administrativo"
-                className="h-10 w-48 rounded-md border bg-background px-3"
-              />
-            </label>
             <button
               type="submit"
               className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
@@ -289,12 +297,9 @@ export default async function EmployeeCostPage({
             <MonthlyHoursInput />
             {selectedWorkFilterValue ||
             selectedSubworkId ||
-            query ||
-            administrativeAllocationAmount !== DEFAULT_ADMINISTRATIVE_ALLOCATION ? (
+            query ? (
               <Link
-              href={`/gerencial/custo-fun-sal-base?administrativeAllocation=${encodeURIComponent(
-                String(administrativeAllocationAmount),
-              )}&salaryBasis=${salaryBasis}`}
+                href={`/gerencial/custo-fun-sal-base?salaryBasis=${salaryBasis}`}
                 className="h-10 content-center px-2 text-sm text-muted-foreground underline"
               >
                 Limpar filtros
@@ -302,7 +307,7 @@ export default async function EmployeeCostPage({
             ) : null}
           </Form>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-8">
             <SummaryCard label="Funcionários" value={String(employees.length)} />
             <SummaryCard
               label={salaryBasis === "ROLE" ? "Salário-base dos cargos" : "Salário base"}
@@ -328,6 +333,10 @@ export default async function EmployeeCostPage({
               label="EPIs"
               value={formatCurrency(totals.epi)}
               warning={totals.epiIncomplete}
+            />
+            <SummaryCard
+              label="Rateio atribuído"
+              value={formatCurrency(visibleEmployeeAllocation)}
             />
             <SummaryCard
               label="Custo total"
@@ -365,7 +374,11 @@ export default async function EmployeeCostPage({
           ) : null}
         </ListTop>
 
-        <EmployeeCostTable employees={employees} salaryBasis={salaryBasis} />
+        <EmployeeCostTable
+          employees={employees}
+          salaryBasis={salaryBasis}
+          employeeUnallocatedAmount={employeeUnallocatedAmount}
+        />
       </ListPage>
     </EmployeeCostHoursProvider>
   );
