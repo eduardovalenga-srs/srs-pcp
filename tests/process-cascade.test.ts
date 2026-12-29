@@ -54,7 +54,11 @@ vi.mock("@/lib/repositories/order-items.repository", () => ({
   refreshOrderStatusesBulk: mocks.refreshOrderStatusesBulk,
 }));
 
-import { updateProcessAction, updateProcessBatchAction } from "@/lib/actions/production.actions";
+import {
+  updateProcessAction,
+  updateProcessBatchAction,
+  updateProcessStatusAction,
+} from "@/lib/actions/production.actions";
 
 type CurrentProcess = {
   id: string;
@@ -224,6 +228,181 @@ describe("cascata da linha do tempo (regra 62 revisada)", () => {
     expect(mocks.refreshOrderStatusesBulk).toHaveBeenCalledWith(expect.anything(), [
       { itemId: "item-1", status: "CONCLUIDO" },
     ]);
+  });
+
+  it("ação rápida conclui com cascata, sem tocar em quantidades ou observações", async () => {
+    mocks.getProductionProcessById.mockResolvedValue(
+      currentProcess({
+        quantityPlanned: 10,
+        quantityCompleted: 4,
+        notes: "medida 4mm",
+      }),
+    );
+    mocks.getItemProcessChainWithChildren.mockResolvedValue([
+      chainProcess("pp-mp", "MP", 5, "NAO_INICIADO"),
+      chainProcess("pp-laser", "LASER", 10, "CONCLUIDO"),
+      chainProcess("pp-dbch", "DB_CH", 20, "NAO_INICIADO"),
+      chainProcess("pp-serra", "SERRA", 30, "NAO_APLICAVEL"),
+      chainProcess("pp-kit", "KIT", 70, "NAO_INICIADO"),
+    ]);
+    mocks.getItemAggregates.mockResolvedValue(
+      new Map([
+        ["item-1", { status: "PLANEJADO", op: "OP-1", processStatuses: ["CONCLUIDO"] }],
+      ]),
+    );
+
+    const result = await updateProcessStatusAction({
+      productionProcessId: "pp-kit",
+      status: "CONCLUIDO",
+    });
+
+    expect(result).toMatchObject({
+      success: true,
+      changed: true,
+      message: "KIT: Portão 4m → concluido · +1 concluído automaticamente",
+    });
+
+    // A ação rápida não usa o update completo: alvo e cascata só mudam status.
+    expect(mocks.updateProductionProcess).not.toHaveBeenCalled();
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenCalledTimes(2);
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      ["pp-kit"],
+      "CONCLUIDO",
+    );
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      ["pp-dbch"],
+      "CONCLUIDO",
+    );
+    expect(mocks.updateProductionProcessesStatus).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining(["pp-mp"]),
+      expect.anything(),
+    );
+
+    // Histórico do alvo preserva quantidade/observações atuais; cascata segue
+    // com a mesma nota de automação da edição completa.
+    expect(mocks.insertProductionEvents).toHaveBeenCalledTimes(1);
+    expect(mocks.insertProductionEvents).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining([
+        expect.objectContaining({
+          productionProcessId: "pp-kit",
+          eventType: "STATUS_CHANGE",
+          oldStatus: "NAO_INICIADO",
+          newStatus: "CONCLUIDO",
+          oldQuantity: 4,
+          newQuantity: 4,
+          notes: "medida 4mm",
+        }),
+        expect.objectContaining({
+          productionProcessId: "pp-dbch",
+          oldStatus: "NAO_INICIADO",
+          newStatus: "CONCLUIDO",
+          notes: "Concluído automaticamente ao concluir KIT",
+        }),
+      ]),
+    );
+    expect(mocks.refreshOrderStatusesBulk).toHaveBeenCalledWith(expect.anything(), [
+      { itemId: "item-1", status: "CONCLUIDO" },
+    ]);
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/fabrica-1");
+  });
+
+  it("ação rápida exige a capacidade production.update_status", async () => {
+    mocks.requireCapability.mockRejectedValue(new Error("Permissão negada."));
+
+    const result = await updateProcessStatusAction({
+      productionProcessId: "pp-kit",
+      status: "CONCLUIDO",
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      changed: false,
+      message: "Permissão negada.",
+    });
+    expect(mocks.getProductionProcessById).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("ação rápida já concluída não grava nem dispara cascata", async () => {
+    mocks.getProductionProcessById.mockResolvedValue(currentProcess({ status: "CONCLUIDO" }));
+
+    const result = await updateProcessStatusAction({
+      productionProcessId: "pp-kit",
+      status: "CONCLUIDO",
+    });
+
+    expect(result).toEqual({
+      success: true,
+      changed: false,
+      message: "Nenhuma alteração para salvar.",
+    });
+    expect(mocks.updateProductionProcess).not.toHaveBeenCalled();
+    expect(mocks.updateProductionProcessesStatus).not.toHaveBeenCalled();
+    expect(mocks.insertProductionEvents).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("ação rápida mantém o MP somente leitura", async () => {
+    mocks.getProductionProcessById.mockResolvedValue(
+      currentProcess({
+        id: "pp-mp",
+        status: "NAO_INICIADO",
+        process: { code: "MP", name: "MP" },
+      }),
+    );
+
+    const result = await updateProcessStatusAction({
+      productionProcessId: "pp-mp",
+      status: "CONCLUIDO",
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain("Recebimento de MP");
+    expect(mocks.updateProductionProcessesStatus).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("ação rápida ao reabrir a linha mantém a cascata reversa", async () => {
+    mocks.getProductionProcessById.mockResolvedValue(
+      currentProcess({
+        id: "pp-solda",
+        status: "CONCLUIDO",
+        quantityPlanned: 4,
+        quantityCompleted: 4,
+        notes: "ok",
+        process: { code: "SOLDA", name: "SOLDA" },
+      }),
+    );
+    mocks.getItemProcessChain.mockResolvedValue([
+      chainProcess("pp-mp", "MP", 5, "CONCLUIDO"),
+      chainProcess("pp-solda", "SOLDA", 90, "CONCLUIDO"),
+      chainProcess("pp-acab", "ACAB", 100, "CONCLUIDO"),
+      chainProcess("pp-quality", "QUALITY", 110, "NAO_APLICAVEL"),
+    ]);
+
+    const result = await updateProcessStatusAction({
+      productionProcessId: "pp-solda",
+      status: "NAO_INICIADO",
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.message).toContain("1 processo devolvido");
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      ["pp-solda"],
+      "NAO_INICIADO",
+    );
+    expect(mocks.updateProductionProcessesStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      ["pp-acab"],
+      "NAO_INICIADO",
+    );
   });
 
   it("090: concluir um processo de Fábrica 2 puxa a cadeia F1/KIT dos itens filhos", async () => {

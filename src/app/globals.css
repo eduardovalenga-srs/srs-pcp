@@ -179,3 +179,18 @@ body {
 .weekend-cell {
   background: color-mix(in srgb, var(--muted) 55%, var(--card));
 }
+
+/* Ação rápida de conclusão na Fábrica 1: aparece ao passar o mouse ou focar
+   a célula em dispositivos com hover; em telas de toque fica sempre visível. */
+@media (hover: hover) and (pointer: fine) {
+  .process-cell .quick-conclude:not(.quick-conclude--busy) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .process-cell:hover .quick-conclude,
+  .process-cell:focus-within .quick-conclude {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

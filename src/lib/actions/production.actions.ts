@@ -7,7 +7,13 @@ import { requireCapability } from "@/lib/auth/guards";
 import { isProcessStatus } from "@/lib/constants/production";
 import { createClient } from "@/lib/supabase/server";
 import type { CompletedWeightStats, ProductionEvent } from "@/lib/types/production";
-import { getDashboardCompletedWeight, getItemHistory, updateProcess, updateProcessBatch } from "@/lib/services/production.service";
+import {
+  getDashboardCompletedWeight,
+  getItemHistory,
+  updateProcess,
+  updateProcessBatch,
+  updateProcessStatus,
+} from "@/lib/services/production.service";
 import { errorMessage } from "@/lib/utils/supabase-result";
 import { parseWeightSelection } from "@/lib/utils/weight-selection";
 import { hasPermission } from "@/lib/auth/access";
@@ -22,6 +28,16 @@ export interface ProcessActionResult {
   success: boolean;
   message: string;
   changed: boolean;
+}
+
+/** Atualiza as telas que exibem situação, cascata e indicadores de produção. */
+function revalidateProductionViews(): void {
+  revalidatePath("/gestao-entregas");
+  revalidatePath("/fabrica-1");
+  revalidatePath("/fabrica-2");
+  revalidatePath("/sequenciamento");
+  revalidatePath("/dashboard");
+  revalidatePath("/(dashboard)/pedidos/[id]", "page");
 }
 
 /** Consulta o peso concluído no dashboard; a autorização é verificada a cada chamada. */
@@ -98,17 +114,44 @@ export async function updateProcessAction(input: {
     );
 
     if (result.changed) {
-      revalidatePath("/gestao-entregas");
-      revalidatePath("/fabrica-1");
-      revalidatePath("/fabrica-2");
-      revalidatePath("/sequenciamento");
-      revalidatePath("/dashboard");
-      revalidatePath("/(dashboard)/pedidos/[id]", "page");
+      revalidateProductionViews();
     }
 
     return { success: true, message: result.message, changed: result.changed };
   } catch (error) {
     console.error("[updateProcessAction]", error);
+    return { success: false, message: errorMessage(error), changed: false };
+  }
+}
+
+/**
+ * Ação rápida de conclusão: altera somente a situação do processo e deixa a
+ * cascata/histórico a cargo do serviço. Quantidades e observações não são
+ * enviadas, evitando sobrescrever edições feitas desde o carregamento da tela.
+ */
+export async function updateProcessStatusAction(input: {
+  productionProcessId: string;
+  status: string;
+}): Promise<ProcessActionResult> {
+  try {
+    const sessionUser = await requireCapability("production.update_status");
+    if (!isProcessStatus(input.status)) {
+      return { success: false, message: "Status inválido.", changed: false };
+    }
+
+    const client = await createClient();
+    const result = await updateProcessStatus(client, sessionUser, {
+      productionProcessId: input.productionProcessId,
+      status: input.status,
+    });
+
+    if (result.changed) {
+      revalidateProductionViews();
+    }
+
+    return { success: true, message: result.message, changed: result.changed };
+  } catch (error) {
+    console.error("[updateProcessStatusAction]", error);
     return { success: false, message: errorMessage(error), changed: false };
   }
 }
@@ -163,12 +206,7 @@ export async function updateProcessBatchAction(input: {
     });
 
     if (result.changed) {
-      revalidatePath("/gestao-entregas");
-      revalidatePath("/fabrica-1");
-      revalidatePath("/fabrica-2");
-      revalidatePath("/sequenciamento");
-      revalidatePath("/dashboard");
-      revalidatePath("/(dashboard)/pedidos/[id]", "page");
+      revalidateProductionViews();
     }
 
     return {

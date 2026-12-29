@@ -53,7 +53,12 @@ import {
   scheduleIndexForOrders,
   scheduledOrderIdsOverdue,
 } from "@/lib/utils/sequenced-schedule";
-import { processUpdateSchema, type ProcessUpdateInput } from "@/lib/validators/production.schema";
+import {
+  processStatusUpdateSchema,
+  processUpdateSchema,
+  type ProcessStatusUpdateInput,
+  type ProcessUpdateInput,
+} from "@/lib/validators/production.schema";
 import { firstZodMessage } from "@/lib/validators/common";
 
 export interface ProductionPage extends Omit<ProductionResult, "expedition" | "overdue"> {
@@ -579,6 +584,126 @@ async function refreshItemStatuses(
   await refreshOrderStatusesBulk(client, updates);
 }
 
+interface ProcessStatusCascadeResult {
+  cascadeDirection: CascadeDirection | null;
+  cascadeCount: number;
+}
+
+/**
+ * Aplica a cascata da situação e registra histórico + status derivado.
+ * O chamador já gravou a nova situação do processo alvo — aqui só se decide
+ * quem mais muda na linha do tempo, de forma idêntica à edição completa e à
+ * ação rápida de conclusão.
+ */
+async function applyStatusCascadeAndRecord(
+  client: SupabaseServer,
+  sessionUser: SessionUser,
+  current: {
+    id: string;
+    orderItemId: string;
+    status: ProcessStatus;
+    process: { code: string; name: string };
+  },
+  next: ProcessStatus,
+  targetEvent: {
+    eventType: "STATUS_CHANGE" | "DATA_CHANGE";
+    oldQuantity: number | null;
+    newQuantity: number | null;
+    notes: string | null;
+  },
+): Promise<ProcessStatusCascadeResult> {
+  // Cascata da linha do tempo (regra 62 revisada) — decidida ANTES da
+  // derivação, que lê o estado final dos processos do item.
+  let cascadeDirection: CascadeDirection | null = null;
+  let cascade: CascadeComputation = { targets: [], itemIds: [], note: "" };
+  if (current.status !== next) {
+    if (next === "CONCLUIDO") {
+      cascadeDirection = "forward";
+    } else if (current.status === "CONCLUIDO" && next === "NAO_INICIADO") {
+      cascadeDirection = "backward";
+    }
+    if (cascadeDirection) {
+      cascade = await loadCascade(
+        client,
+        {
+          orderItemId: current.orderItemId,
+          productionProcessId: current.id,
+          processCode: current.process.code,
+        },
+        cascadeDirection,
+      );
+    }
+  }
+
+  const cascadeStatus: ProcessStatus | null = cascadeDirection
+    ? cascadeDirection === "forward"
+      ? "CONCLUIDO"
+      : "NAO_INICIADO"
+    : null;
+
+  // 092: a cascata inteira em um UPDATE (só a situação muda; quantidades e
+  // observações de cada processo são preservadas).
+  if (cascadeStatus && cascade.targets.length > 0) {
+    await updateProductionProcessesStatus(
+      client,
+      cascade.targets.map((entry) => entry.id),
+      cascadeStatus,
+    );
+  }
+
+  // O evento do alvo e os da cascata saem no mesmo INSERT.
+  await insertProductionEvents(client, [
+    {
+      productionProcessId: current.id,
+      userId: sessionUser.id,
+      eventType: targetEvent.eventType,
+      oldStatus: current.status,
+      newStatus: next,
+      oldQuantity: targetEvent.oldQuantity,
+      newQuantity: targetEvent.newQuantity,
+      notes: targetEvent.notes,
+    },
+    ...cascade.targets.map((entry) => ({
+      productionProcessId: entry.id,
+      userId: sessionUser.id,
+      eventType: "STATUS_CHANGE",
+      oldStatus: entry.status,
+      newStatus: cascadeStatus,
+      oldQuantity: entry.quantityCompleted,
+      newQuantity: entry.quantityCompleted,
+      notes: cascade.note,
+    })),
+  ]);
+
+  // 090: a cascata forward pode concluir processos dos itens FILHOS — o
+  // status agregado deles também precisa ser re-derivado (e o da OF, via RPC).
+  await refreshItemStatuses(
+    client,
+    [...new Set([current.orderItemId, ...cascade.itemIds])],
+  );
+
+  return { cascadeDirection, cascadeCount: cascade.targets.length };
+}
+
+/** Montagem da mensagem de uma alteração unitária de situação. */
+function statusChangeMessage(
+  current: {
+    status: ProcessStatus;
+    process: { name: string };
+    item: { description: string };
+  },
+  next: ProcessStatus,
+  cascade: ProcessStatusCascadeResult,
+): string {
+  const statusChanged = current.status !== next;
+  const suffix = cascade.cascadeDirection
+    ? cascadeSuffix(cascade.cascadeCount, cascade.cascadeDirection)
+    : "";
+  return statusChanged
+    ? `${current.process.name}: ${current.item.description} → ${next.replace("_", " ").toLowerCase()}${suffix}`
+    : `${current.process.name} atualizado.`;
+}
+
 /**
  * Atualização rápida de um processo (célula da tabela).
  *
@@ -642,84 +767,72 @@ export async function updateProcess(
     notes: parsed.data.notes,
   });
 
-  // Cascata da linha do tempo (regra 62 revisada) — decidida ANTES da
-  // derivação, que lê o estado final dos processos do item.
-  let cascadeDirection: CascadeDirection | null = null;
-  let cascade: CascadeComputation = { targets: [], itemIds: [], note: "" };
-  if (changes.includes("status")) {
-    if (next === "CONCLUIDO") {
-      cascadeDirection = "forward";
-    } else if (current.status === "CONCLUIDO" && next === "NAO_INICIADO") {
-      cascadeDirection = "backward";
-    }
-    if (cascadeDirection) {
-      cascade = await loadCascade(
-        client,
-        {
-          orderItemId: current.orderItemId,
-          productionProcessId: current.id,
-          processCode: current.process.code,
-        },
-        cascadeDirection,
-      );
-    }
+  const cascade = await applyStatusCascadeAndRecord(client, sessionUser, current, next, {
+    eventType: changes.includes("status") ? "STATUS_CHANGE" : "DATA_CHANGE",
+    oldQuantity: current.quantityCompleted,
+    newQuantity: parsed.data.quantityCompleted,
+    notes: parsed.data.notes,
+  });
+
+  return {
+    changed: true,
+    message: statusChangeMessage(current, next, cascade),
+  };
+}
+
+/**
+ * Ação rápida de situação (clique na célula): grava SOMENTE a situação do
+ * processo alvo, sem enviar quantidades ou observações possivelmente
+ * desatualizadas. Reaproveita exatamente a cascata e o histórico da edição
+ * completa (regra 62 revisada/090/092).
+ */
+export async function updateProcessStatus(
+  client: SupabaseServer,
+  sessionUser: SessionUser,
+  input: ProcessStatusUpdateInput,
+): Promise<UpdateProcessResult> {
+  const parsed = processStatusUpdateSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(firstZodMessage(parsed.error));
   }
 
-  const cascadeStatus: ProcessStatus | null = cascadeDirection
-    ? cascadeDirection === "forward"
-      ? "CONCLUIDO"
-      : "NAO_INICIADO"
-    : null;
+  const current = await getProductionProcessById(client, parsed.data.productionProcessId);
+  if (!current) {
+    throw new Error("Processo não encontrado.");
+  }
 
-  // 092: a cascata inteira em um UPDATE (só a situação muda; quantidades e
-  // observações de cada processo são preservadas).
-  if (cascadeStatus && cascade.targets.length > 0) {
-    await updateProductionProcessesStatus(
-      client,
-      cascade.targets.map((entry) => entry.id),
-      cascadeStatus,
+  // 056: o MP é um espelho do recebimento de matéria-prima — sem edição manual.
+  if (current.process.code === MP_PROCESS_CODE) {
+    throw new Error(
+      "A matéria-prima é registrada em Recebimento de MP (/recebimento-mp) — esta coluna é somente leitura.",
     );
   }
 
-  // O evento do alvo e os da cascata saem no mesmo INSERT.
-  await insertProductionEvents(client, [
-    {
-      productionProcessId: current.id,
-      userId: sessionUser.id,
-      eventType: changes.includes("status") ? "STATUS_CHANGE" : "DATA_CHANGE",
-      oldStatus: current.status,
-      newStatus: next,
-      oldQuantity: current.quantityCompleted,
-      newQuantity: parsed.data.quantityCompleted,
-      notes: parsed.data.notes,
-    },
-    ...cascade.targets.map((entry) => ({
-      productionProcessId: entry.id,
-      userId: sessionUser.id,
-      eventType: "STATUS_CHANGE",
-      oldStatus: entry.status,
-      newStatus: cascadeStatus,
-      oldQuantity: entry.quantityCompleted,
-      newQuantity: entry.quantityCompleted,
-      notes: cascade.note,
-    })),
-  ]);
+  const next: ProcessStatus = parsed.data.status;
+  const allowedStatuses = allowedProcessStatuses(current.process.code);
+  if (!allowedStatuses.includes(next)) {
+    const labels = allowedStatuses.map((value) => PROCESS_STATUS_LABELS[value].toLowerCase()).join(", ");
+    throw new Error(`${current.process.name} aceita apenas as situações: ${labels}.`);
+  }
 
-  // 090: a cascata forward pode concluir processos dos itens FILHOS — o
-  // status agregado deles também precisa ser re-derivado (e o da OF, via RPC).
-  await refreshItemStatuses(
-    client,
-    [...new Set([current.orderItemId, ...cascade.itemIds])],
-  );
+  if (current.status === next) {
+    return { changed: false, message: "Nenhuma alteração para salvar." };
+  }
 
-  const cascadeCount = cascade.targets.length;
-  const statusChanged = current.status !== next;
-  const suffix = cascadeDirection ? cascadeSuffix(cascadeCount, cascadeDirection) : "";
+  // Diferente de updateProcess, aqui não há patch de quantidades/observações:
+  // só a situação e os carimbos de início/conclusão são atualizados.
+  await updateProductionProcessesStatus(client, [current.id], next);
+
+  const cascade = await applyStatusCascadeAndRecord(client, sessionUser, current, next, {
+    eventType: "STATUS_CHANGE",
+    oldQuantity: current.quantityCompleted,
+    newQuantity: current.quantityCompleted,
+    notes: current.notes,
+  });
+
   return {
     changed: true,
-    message: statusChanged
-      ? `${current.process.name}: ${current.item.description} → ${next.replace("_", " ").toLowerCase()}${suffix}`
-      : `${current.process.name} atualizado.`,
+    message: statusChangeMessage(current, next, cascade),
   };
 }
 

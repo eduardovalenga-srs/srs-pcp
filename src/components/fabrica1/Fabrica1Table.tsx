@@ -1,9 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { coreFeatures, createColumnHelper, flexRender, useTable, type CoreFeatures } from "@tanstack/react-table";
+import { Check, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
+import { updateProcessBatchAction, updateProcessStatusAction } from "@/lib/actions/production.actions";
 import { FABRICA1_EDITABLE_PROCESS_CODES, MP_PROCESS_CODE } from "@/lib/constants/processes";
 import { PROCESS_STATUS_LABELS, PROCESS_STATUS_SYMBOLS, type ProcessStatus } from "@/lib/constants/production";
 import type { ChildItemFilters, ChildItemGroup, ChildItemProcess } from "@/lib/types/order";
@@ -93,6 +96,12 @@ interface ProcessCellButtonProps {
   processName: string;
   disabled: boolean;
   onSelect: (selection: ProcessSelection) => void;
+  /** Ação rápida de conclusão — ausente quando já concluído/não aplicável. */
+  onConclude?: () => void;
+  concludeBusy?: boolean;
+  concludeDisabled?: boolean;
+  /** Itens do grupo (para o rótulo acessível do escopo em lote). */
+  memberCount: number;
   /**
    * Seleção pronta da linha (033: grupo de N membros vira lote de
    * situação; 1 membro mantém a edição completa). Null → sem registro.
@@ -111,6 +120,10 @@ function ProcessCellButton({
   processName,
   disabled,
   onSelect,
+  onConclude,
+  concludeBusy = false,
+  concludeDisabled = false,
+  memberCount,
   selection,
   plan,
   today,
@@ -137,30 +150,59 @@ function ProcessCellButton({
   // processo CONCLUIDO nunca fica vermelho (regra em utils/production).
   const plannedDayPast = isProcessStartOverdue(plan?.start ?? null, cell.status, today);
 
+  const canConclude =
+    !!onConclude && cell.status !== "CONCLUIDO" && cell.status !== "NAO_APLICAVEL";
+  const concludeLabel = `Concluir ${processName} de ${itemLabel}${
+    memberCount > 1 ? ` para ${memberCount} itens deste grupo` : ""
+  }`;
+  const concludeTitle = `${concludeLabel} — os processos predecessores também serão concluídos`;
+
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={() => onSelect(selection)}
-      className={cn(
-        "inline-flex h-8 w-full flex-col items-center justify-center gap-0.5 rounded border px-1 text-[10px] font-semibold leading-none transition-colors",
-        "hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-70",
-        statusClass(cell.status),
-      )}
-      title={`${processName} — ${itemLabel}: ${label}${quantity ? ` (${quantity})` : ""}${plan ? ` · previsto de ${formatDate(plan.start)} a ${formatDate(plan.end)}` : ""}`}
-      aria-label={`${processName} de ${itemLabel}: ${label}${quantity ? `, produzido ${quantity}` : ""}${plan ? `, previsto de ${formatDate(plan.start)} a ${formatDate(plan.end)}` : ""}`}
-    >
-      <span className="inline-flex items-center gap-1">
-        <span aria-hidden>{PROCESS_STATUS_SYMBOLS[cell.status]}</span>
-        {quantity ? <span className="tabular-nums">{quantity}</span> : null}
-      </span>
-      {plannedDay ? (
-        <span className={cn("tabular-nums text-[10px]", plannedDayPast && "text-status-late")}>
-          {plannedDay}
+    <div className="process-cell relative">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onSelect(selection)}
+        className={cn(
+          "inline-flex h-8 w-full flex-col items-center justify-center gap-0.5 rounded border px-1 text-[10px] font-semibold leading-none transition-colors",
+          "hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-70",
+          statusClass(cell.status),
+        )}
+        title={`${processName} — ${itemLabel}: ${label}${quantity ? ` (${quantity})` : ""}${plan ? ` · previsto de ${formatDate(plan.start)} a ${formatDate(plan.end)}` : ""}`}
+        aria-label={`${processName} de ${itemLabel}: ${label}${quantity ? `, produzido ${quantity}` : ""}${plan ? `, previsto de ${formatDate(plan.start)} a ${formatDate(plan.end)}` : ""}`}
+      >
+        <span className="inline-flex items-center gap-1">
+          <span aria-hidden>{PROCESS_STATUS_SYMBOLS[cell.status]}</span>
+          {quantity ? <span className="tabular-nums">{quantity}</span> : null}
         </span>
+        {plannedDay ? (
+          <span className={cn("tabular-nums text-[10px]", plannedDayPast && "text-status-late")}>
+            {plannedDay}
+          </span>
+        ) : null}
+        <span className="sr-only">{label}</span>
+      </button>
+      {canConclude ? (
+        <button
+          type="button"
+          onClick={onConclude}
+          disabled={concludeDisabled || concludeBusy}
+          title={concludeTitle}
+          aria-label={concludeLabel}
+          className={cn(
+            "quick-conclude absolute -right-1 -top-1 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full border border-status-done/50 bg-card text-status-done shadow-sm transition-opacity",
+            "hover:bg-status-done-bg focus-visible:opacity-100 disabled:cursor-not-allowed disabled:opacity-70",
+            concludeBusy && "quick-conclude--busy",
+          )}
+        >
+          {concludeBusy ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          ) : (
+            <Check className="h-3.5 w-3.5" aria-hidden />
+          )}
+        </button>
       ) : null}
-      <span className="sr-only">{label}</span>
-    </button>
+    </div>
   );
 }
 
@@ -335,6 +377,49 @@ export function Fabrica1Table({
   schedule = EMPTY_SCHEDULE_INDEX,
 }: Fabrica1TableProps) {
   const [selection, setSelection] = useState<ProcessSelection | null>(null);
+  const [concludingKey, setConcludingKey] = useState<string | null>(null);
+
+  const concludeProcess = useCallback(
+    async (row: ChildItemGroup, process: ChildItemProcess) => {
+      if (!capabilities.canUpdateStatus) return;
+      if (process.status === "CONCLUIDO" || process.status === "NAO_APLICAVEL") return;
+      if (concludingKey !== null) return;
+
+      const key = `${row.id}:${process.code}`;
+      setConcludingKey(key);
+      try {
+        // Linha agrupada: só os membros daquela linha, nunca a OF inteira.
+        // Item único: ação de situação pura, sem sobrescrever quantidades/notas.
+        const result =
+          row.memberCount > 1
+            ? await updateProcessBatchAction({
+                orderId: row.orderId,
+                processCode: process.code,
+                status: "CONCLUIDO",
+                orderItemIds: row.memberIds,
+              })
+            : await updateProcessStatusAction({
+                productionProcessId: process.id,
+                status: "CONCLUIDO",
+              });
+
+        if (!result.success) {
+          toast.error(result.message);
+          return;
+        }
+        if (result.changed) {
+          toast.success(result.message);
+        } else {
+          toast.info(result.message);
+        }
+      } catch {
+        toast.error("Não foi possível concluir o processo. Tente novamente.");
+      } finally {
+        setConcludingKey(null);
+      }
+    },
+    [capabilities.canUpdateStatus, concludingKey],
+  );
 
   // Colunas de processo da cadeia F1: MP primeiro, depois as etapas de
   // sub-item e o KIT. O que vem depois do KIT continua na gestão de entregas.
@@ -592,12 +677,21 @@ export function Fabrica1Table({
               );
             }
             const cell = info.getValue();
+            const key = `${row.id}:${process.code}`;
             return (
               <ProcessCellButton
                 cell={cell}
                 processName={process.name}
                 disabled={!capabilities.canUpdateStatus}
                 onSelect={setSelection}
+                onConclude={
+                  cell && capabilities.canUpdateStatus
+                    ? () => void concludeProcess(row, cell)
+                    : undefined
+                }
+                concludeBusy={concludingKey === key}
+                concludeDisabled={concludingKey !== null}
+                memberCount={row.memberCount}
                 selection={cell ? cellSelection(row, cell) : null}
                 plan={windowsForOrder(schedule, row.orderId)[process.code] ?? null}
                 today={today}
@@ -626,7 +720,15 @@ export function Fabrica1Table({
         columns: helper.columns(processGroupColumns),
       }),
     ]);
-  }, [filters, processColumns, capabilities.canUpdateStatus, schedule, today]);
+  }, [
+    filters,
+    processColumns,
+    capabilities.canUpdateStatus,
+    schedule,
+    today,
+    concludeProcess,
+    concludingKey,
+  ]);
 
   const table = useTable({
     features: coreFeatures,
@@ -812,18 +914,74 @@ export function Fabrica1Table({
             <div className="mt-2 border-t pt-2">
               <h4 className="text-xs font-semibold uppercase text-muted-foreground">Processos</h4>
               <ul className="mt-1 flex flex-wrap gap-1">
-                {fabrica1ItemProcesses(item.processes).map((process) => (
-                  <li key={process.code}>
-                    <span
-                      className="inline-flex items-center gap-1 rounded border bg-muted/40 px-1.5 py-0.5 text-[11px] tabular-nums"
-                      title={`${process.name} — ${PROCESS_STATUS_LABELS[process.status]}`}
-                    >
+                {fabrica1ItemProcesses(item.processes).map((process) => {
+                  const editable = isEditableProcess(process.code);
+                  const key = `${item.id}:${process.code}`;
+                  const busy = concludingKey === key;
+                  const canConclude =
+                    editable &&
+                    capabilities.canUpdateStatus &&
+                    process.status !== "CONCLUIDO" &&
+                    process.status !== "NAO_APLICAVEL";
+                  const processSelection = editable ? cellSelection(item, process) : null;
+                  const statusLabel = PROCESS_STATUS_LABELS[process.status];
+                  const chipContent = (
+                    <>
                       <span aria-hidden>{PROCESS_STATUS_SYMBOLS[process.status]}</span>
                       {process.code}
-                      <span className="sr-only">{PROCESS_STATUS_LABELS[process.status]}</span>
-                    </span>
-                  </li>
-                ))}
+                      <span className="sr-only">{statusLabel}</span>
+                    </>
+                  );
+                  const chipClass =
+                    "inline-flex items-center gap-1 rounded border bg-muted/40 px-1.5 py-0.5 text-[11px] tabular-nums";
+
+                  return (
+                    <li key={process.code} className="flex flex-wrap items-center gap-1">
+                      {processSelection && capabilities.canUpdateStatus ? (
+                        <button
+                          type="button"
+                          onClick={() => setSelection(processSelection)}
+                          className={cn(
+                            chipClass,
+                            "transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          )}
+                          title={`${process.name} — ${statusLabel} · abrir detalhes`}
+                          aria-label={`${process.name} de ${item.description}: ${statusLabel}`}
+                        >
+                          {chipContent}
+                        </button>
+                      ) : (
+                        <span
+                          className={chipClass}
+                          title={`${process.name} — ${statusLabel}`}
+                        >
+                          {chipContent}
+                        </span>
+                      )}
+                      {canConclude ? (
+                        <button
+                          type="button"
+                          onClick={() => void concludeProcess(item, process)}
+                          disabled={concludingKey !== null}
+                          className="inline-flex min-h-6 items-center gap-1 rounded border border-status-done/50 bg-status-done-bg px-1.5 py-0.5 text-[11px] font-medium text-status-done transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-70"
+                          title={`Concluir ${process.name} de ${item.description} — os processos predecessores também serão concluídos`}
+                          aria-label={`Concluir ${process.name} de ${item.description}${
+                            item.memberCount > 1
+                              ? ` para ${item.memberCount} itens deste grupo`
+                              : ""
+                          }`}
+                        >
+                          {busy ? (
+                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                          ) : (
+                            <Check className="h-3 w-3" aria-hidden />
+                          )}
+                          {busy ? "Concluindo…" : "Concluir"}
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
                 <InheritedMpChip
                   item={item}
                   plan={windowsForOrder(schedule, item.orderId)[MP_PROCESS_CODE] ?? null}

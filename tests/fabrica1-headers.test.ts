@@ -397,6 +397,95 @@ describe("tabela da Fábrica 1", () => {
     expect(markup).not.toContain('aria-label="MP de');
   });
 
+  it("oferece ação rápida separada para concluir o processo na célula e no card", () => {
+    const markup = html(
+      createElement(Fabrica1Table, {
+        items: [item()],
+        processes: catalog,
+        filters: noFilters,
+        capabilities,
+        today: "2026-10-05",
+      }),
+    );
+
+    // Desktop (célula) + card mobile: dois botões rápidos por processo pendente.
+    expect(
+      markup.match(/aria-label="Concluir LASER de BOTÃO DE PORTA"/g),
+    ).toHaveLength(2);
+    expect(markup.match(/aria-label="Concluir KIT de BOTÃO DE PORTA"/g)).toHaveLength(2);
+    // O controle de detalhes continua sendo outro botão, com o rótulo antigo.
+    expect(markup).toContain('aria-label="LASER de BOTÃO DE PORTA:');
+    expect(markup).toContain("quick-conclude");
+    // Hover só mostra; teclado/foco e toque continuam alcançando a ação.
+    expect(markup).toContain("process-cell relative");
+    expect(markup).toContain("os processos predecessores também serão concluídos");
+  });
+
+  it("não oferece concluir para processo já concluído ou não aplicável", () => {
+    const markup = html(
+      createElement(Fabrica1Table, {
+        items: [
+          item({
+            processes: item().processes.map((process) =>
+              process.code === "LASER"
+                ? { ...process, status: "CONCLUIDO" as const }
+                : process.code === "KIT"
+                  ? { ...process, status: "NAO_APLICAVEL" as const }
+                  : process,
+            ),
+          }),
+        ],
+        processes: catalog,
+        filters: noFilters,
+        capabilities,
+        today: "2026-10-05",
+      }),
+    );
+
+    expect(markup).not.toContain('aria-label="Concluir LASER de');
+    expect(markup).not.toContain('aria-label="Concluir KIT de');
+  });
+
+  it("não oferece ação rápida sem permissão de atualização", () => {
+    const markup = html(
+      createElement(Fabrica1Table, {
+        items: [item()],
+        processes: catalog,
+        filters: noFilters,
+        capabilities: { ...capabilities, canUpdateStatus: false },
+        today: "2026-10-05",
+      }),
+    );
+
+    expect(markup).not.toContain('aria-label="Concluir ');
+    expect(markup).toContain("disabled");
+  });
+
+  it("rótulo da ação rápida informa o escopo da linha agrupada", () => {
+    const markup = html(
+      createElement(Fabrica1Table, {
+        items: [
+          item({
+            memberCount: 3,
+            memberIds: ["item-1", "item-2", "item-3"],
+            quantity: 6,
+            weightTotal: 9,
+          }),
+        ],
+        processes: catalog,
+        filters: noFilters,
+        capabilities,
+        today: "2026-10-05",
+      }),
+    );
+
+    expect(
+      markup.match(
+        /aria-label="Concluir LASER de BOTÃO DE PORTA para 3 itens deste grupo"/g,
+      ),
+    ).toHaveLength(2);
+  });
+
   it("deixa as células de processo sem clique quando o perfil não atualiza situação", () => {
     const markup = html(
       createElement(Fabrica1Table, {
