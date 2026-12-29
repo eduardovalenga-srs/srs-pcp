@@ -40,6 +40,7 @@ function subwork(
 function role(input: {
   id: string;
   work_id: string;
+  subwork_id?: string | null;
   name?: string;
   level?: string;
   active?: boolean;
@@ -47,7 +48,7 @@ function role(input: {
   return {
     id: input.id,
     work_id: input.work_id,
-    subwork_id: null,
+    subwork_id: input.subwork_id ?? null,
     name: input.name ?? "SERRALHEIRO",
     level: input.level ?? "I-A",
     description: null,
@@ -90,7 +91,7 @@ function expense(input: {
   all_roles?: boolean;
   valid_from?: string;
   valid_to?: string | null;
-  work_ids: string[];
+  subwork_ids: string[];
   role_ids?: string[];
 }): WorkforceAllocationExpense {
   return {
@@ -104,7 +105,7 @@ function expense(input: {
     valid_to: input.valid_to ?? null,
     active: input.active ?? true,
     ...BASE_ROW,
-    work_ids: input.work_ids,
+    subwork_ids: input.subwork_ids,
     role_ids: input.role_ids ?? [],
   };
 }
@@ -155,10 +156,10 @@ describe("despesas de rateio — rótulo e vigência", () => {
     const workA = work("work-a", "Obra A");
     const result = buildWorkforceAllocationExpenseDre({
       expenses: [
-        expense({ id: "e-inactive", value: 10, active: false, work_ids: ["work-a"] }),
-        expense({ id: "e-future", value: 10, valid_from: "2027-01-01", work_ids: ["work-a"] }),
-        expense({ id: "e-expired", value: 10, valid_to: "2026-12-14", work_ids: ["work-a"] }),
-        expense({ id: "e-valid", value: 10, work_ids: ["work-a"] }),
+        expense({ id: "e-inactive", value: 10, active: false, subwork_ids: ["sub-a"] }),
+        expense({ id: "e-future", value: 10, valid_from: "2027-01-01", subwork_ids: ["sub-a"] }),
+        expense({ id: "e-expired", value: 10, valid_to: "2026-12-14", subwork_ids: ["sub-a"] }),
+        expense({ id: "e-valid", value: 10, subwork_ids: ["sub-a"] }),
       ],
       works: [workA],
       subworks: [subwork("sub-a", "work-a", "Sub A")],
@@ -200,7 +201,7 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
           id: "e-fixed",
           name: "Rateio geral",
           value: 100,
-          work_ids: works.map((item) => item.id),
+          subwork_ids: works.map((item) => `sub-${item.id}`),
         }),
       ],
       works,
@@ -229,10 +230,21 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
 
     expect(result.rows.map((row) => row.projectedRevenue)).toEqual([16000, 16000, 16000]);
     expect(result.rows.map((row) => row.amount)).toEqual([33.34, 33.33, 33.33]);
+    expect(result.rows.map((row) => row.subworkName)).toEqual([
+      "Sub Obra A",
+      "Sub Obra B",
+      "Sub Obra C",
+    ]);
     expect(result.totals.calculatedAmount).toBe(100);
     expect(result.totals.unallocatedAmount).toBe(0);
     expect(result.expenses[0]?.status).toBe("CALCULADO");
     expect(result.expenses[0]?.accountLabel).toBe("Rateio geral — Corte de perfil");
+    expect(result.expenses[0]?.subworkIds).toEqual(["sub-work-a", "sub-work-b", "sub-work-c"]);
+    expect(result.expenses[0]?.subworkNames).toEqual([
+      "Sub Obra A",
+      "Sub Obra B",
+      "Sub Obra C",
+    ]);
   });
 
   it("trata percentual como aplicação sobre o faturamento por cargo lógico", () => {
@@ -245,7 +257,7 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
           value: 10,
           value_type: "PERCENTUAL",
           all_roles: false,
-          work_ids: ["work-a"],
+          subwork_ids: ["sub-a"],
           role_ids: ["role-ia"],
         }),
       ],
@@ -291,6 +303,9 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       workId: "work-a",
+      workName: "Obra A",
+      subworkId: "sub-a",
+      subworkName: "Sub A",
       roleName: "SERRALHEIRO",
       roleLevel: "I-A, I-B",
       projectedRevenue: 32000,
@@ -306,7 +321,7 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
           id: "e-all",
           name: "Aluguel",
           value: 300,
-          work_ids: ["work-a", "work-b", "work-c"],
+          subwork_ids: ["sub-a", "sub-b", "sub-c"],
         }),
       ],
       works: [
@@ -379,7 +394,7 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
           id: "e-no-employee",
           value: 200,
           all_roles: false,
-          work_ids: ["work-a"],
+          subwork_ids: ["sub-a"],
           role_ids: ["role-a"],
         }),
         expense({
@@ -387,7 +402,7 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
           name: "Sem preço",
           value: 500,
           all_roles: false,
-          work_ids: ["work-b"],
+          subwork_ids: ["sub-b"],
           role_ids: ["role-b"],
         }),
       ],
@@ -431,7 +446,7 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
         expense({
           id: "e-no-target",
           value: 400,
-          work_ids: ["work-a"],
+          subwork_ids: ["sub-a"],
         }),
       ],
       works: [work("work-a", "Obra A")],
@@ -458,13 +473,14 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
           id: "e-active",
           value: 10,
           value_type: "PERCENTUAL",
-          work_ids: ["work-a", "work-inactive"],
+          subwork_ids: ["sub-a", "sub-inactive", "sub-work-inactive"],
         }),
       ],
       works: [work("work-a", "Obra A"), work("work-inactive", "Obra Inativa", false)],
       subworks: [
         subwork("sub-a", "work-a", "Sub A"),
         subwork("sub-inactive", "work-a", "Sub inativa", false),
+        subwork("sub-work-inactive", "work-inactive", "Sub obra inativa", true),
       ],
       roles: [
         role({ id: "role-a", work_id: "work-a" }),
@@ -532,10 +548,153 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       workId: "work-a",
+      subworkId: "sub-a",
       projectedRevenue: 16000,
       amount: 1600,
       status: "CALCULADO",
     });
+  });
+
+  it("limita o rateio às sub-obras selecionadas mesmo dentro da mesma obra", () => {
+    const result = buildWorkforceAllocationExpenseDre({
+      expenses: [
+        expense({
+          id: "e-sub-a",
+          value: 100,
+          subwork_ids: ["sub-a"],
+        }),
+      ],
+      works: [work("work-a", "Obra A")],
+      subworks: [
+        subwork("sub-a", "work-a", "Sub A"),
+        subwork("sub-b", "work-a", "Sub B"),
+      ],
+      roles: [role({ id: "role-a", work_id: "work-a" })],
+      billingPrices: [
+        price({
+          id: "price-a",
+          work_id: "work-a",
+          role_id: "role-a",
+          subwork_id: "sub-a",
+          hourly_rate: 100,
+        }),
+        price({
+          id: "price-b",
+          work_id: "work-a",
+          role_id: "role-a",
+          subwork_id: "sub-b",
+          hourly_rate: 200,
+        }),
+      ],
+      employees: [
+        {
+          id: "emp-a",
+          workforce_assignment: { workId: "work-a", subworkId: "sub-a", roleId: "role-a" },
+        },
+        {
+          id: "emp-b",
+          workforce_assignment: { workId: "work-a", subworkId: "sub-b", roleId: "role-a" },
+        },
+      ],
+      hoursByWork: { "work-a": 160 },
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      workId: "work-a",
+      subworkId: "sub-a",
+      subworkName: "Sub A",
+      projectedRevenue: 16000,
+      amount: 100,
+      status: "CALCULADO",
+    });
+    expect(result.expenses[0]).toMatchObject({
+      status: "CALCULADO",
+      targetCount: 1,
+      calculatedTargetCount: 1,
+      calculatedAmount: 100,
+      unallocatedAmount: 0,
+    });
+  });
+
+  it("considera cargos compatíveis com cada sub-obra selecionada", () => {
+    const result = buildWorkforceAllocationExpenseDre({
+      expenses: [
+        expense({
+          id: "e-roles",
+          value: 300,
+          all_roles: false,
+          subwork_ids: ["sub-a", "sub-b"],
+          role_ids: ["role-global", "role-sub-b"],
+        }),
+      ],
+      works: [work("work-a", "Obra A")],
+      subworks: [
+        subwork("sub-a", "work-a", "Sub A"),
+        subwork("sub-b", "work-a", "Sub B"),
+      ],
+      roles: [
+        role({ id: "role-global", work_id: "work-a", name: "SERRALHEIRO" }),
+        role({
+          id: "role-sub-b",
+          work_id: "work-a",
+          subwork_id: "sub-b",
+          name: "PINTOR",
+        }),
+      ],
+      billingPrices: [
+        price({
+          id: "price-global-a",
+          work_id: "work-a",
+          role_id: "role-global",
+          subwork_id: "sub-a",
+          hourly_rate: 100,
+        }),
+        price({
+          id: "price-global-b",
+          work_id: "work-a",
+          role_id: "role-global",
+          subwork_id: "sub-b",
+          hourly_rate: 100,
+        }),
+        price({
+          id: "price-painter-b",
+          work_id: "work-a",
+          role_id: "role-sub-b",
+          subwork_id: "sub-b",
+          hourly_rate: 100,
+        }),
+      ],
+      employees: [
+        {
+          id: "emp-global",
+          workforce_assignment: {
+            workId: "work-a",
+            subworkId: "sub-a",
+            roleId: "role-global",
+          },
+        },
+        {
+          id: "emp-painter",
+          workforce_assignment: {
+            workId: "work-a",
+            subworkId: "sub-b",
+            roleId: "role-sub-b",
+          },
+        },
+      ],
+      hoursByWork: { "work-a": 160 },
+      referenceDate: REFERENCE_DATE,
+    });
+
+    expect(
+      result.rows.map((row) => `${row.subworkId}:${row.roleName}:${row.projectedRevenue}`),
+    ).toEqual([
+      "sub-a:SERRALHEIRO:16000",
+      "sub-b:PINTOR:16000",
+      "sub-b:SERRALHEIRO:0",
+    ]);
   });
 });
 

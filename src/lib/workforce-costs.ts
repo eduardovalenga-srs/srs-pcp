@@ -490,6 +490,9 @@ export function resolveRoleCostItems(
 ): WorkforceCostItem[] {
   const candidates = items.filter(
     (item) =>
+      // Despesas legadas da estrutura antiga foram substituídas pelo rateio
+      // em workforce_allocation_expenses e não devem ser somadas ao custo.
+      item.category !== "OUTRA_DESPESA" &&
       item.work_id === role.work_id &&
       item.subwork_id === role.subwork_id &&
       (item.role_id === null || item.role_id === role.id) &&

@@ -23,7 +23,10 @@ import {
   setWorkforceAllocationExpenseActiveAction,
 } from "@/lib/actions/workforce-allocation-expense.actions";
 import type { WorkforceAllocationExpenseManagementData } from "@/lib/repositories/workforce-allocation-expense.repository";
-import type { WorkforceAllocationExpenseRow } from "@/lib/types/database";
+import type {
+  WorkforceAllocationExpenseRow,
+  WorkforceAllocationSubworkRow,
+} from "@/lib/types/database";
 import {
   groupWorkforceRolesByCargo,
   workforceRoleGroupKey,
@@ -33,6 +36,7 @@ import {
   getSelectedRoleGroupNames,
   getWorkforceAllocationExpenseStatus,
   WORKFORCE_ALLOCATION_EXPENSE_VALUE_TYPE_LABEL,
+  type WorkforceAllocationExpense,
   type WorkforceAllocationExpenseStatus,
 } from "@/lib/workforce-allocation-expenses";
 import { formatCurrency, todayIso } from "@/lib/workforce-costs";
@@ -60,7 +64,7 @@ type ExpenseDraft = {
   valueType: "FIXO" | "PERCENTUAL";
   value: string;
   allRoles: boolean;
-  workIds: string[];
+  subworkIds: string[];
   roleIds: string[];
   validFrom: string;
   validTo: string;
@@ -75,7 +79,7 @@ function emptyDraft(): ExpenseDraft {
     valueType: "FIXO",
     value: "",
     allRoles: false,
-    workIds: [],
+    subworkIds: [],
     roleIds: [],
     validFrom: todayIso(),
     validTo: "",
@@ -83,9 +87,7 @@ function emptyDraft(): ExpenseDraft {
   };
 }
 
-function draftFromExpense(
-  expense: WorkforceAllocationExpenseRow & { work_ids: string[]; role_ids: string[] },
-): ExpenseDraft {
+function draftFromExpense(expense: WorkforceAllocationExpense): ExpenseDraft {
   return {
     id: expense.id,
     name: expense.name,
@@ -93,7 +95,7 @@ function draftFromExpense(
     valueType: expense.value_type,
     value: String(expense.value),
     allRoles: expense.all_roles,
-    workIds: [...expense.work_ids],
+    subworkIds: [...expense.subwork_ids],
     roleIds: [...expense.role_ids],
     validFrom: expense.valid_from,
     validTo: expense.valid_to ?? "",
@@ -106,6 +108,14 @@ function formatPercentValue(value: number | string): string {
     minimumFractionDigits: 0,
     maximumFractionDigits: 4,
   })}%`;
+}
+
+function formatApplicationLabel(
+  subwork: WorkforceAllocationSubworkRow,
+  workNameById: ReadonlyMap<string, string>,
+): string {
+  const workName = workNameById.get(subwork.work_id);
+  return workName ? `${workName} / ${subwork.name}` : subwork.name;
 }
 
 export function WorkforceAllocationExpensesManager({
@@ -125,26 +135,53 @@ export function WorkforceAllocationExpensesManager({
     () => new Map(data.works.map((work) => [work.id, work.name])),
     [data.works],
   );
+  const subworkById = useMemo(
+    () => new Map(data.subworks.map((subwork) => [subwork.id, subwork])),
+    [data.subworks],
+  );
+  const subworksByWork = useMemo(() => {
+    const map = new Map<string, WorkforceAllocationSubworkRow[]>();
+    for (const subwork of data.subworks) {
+      const list = map.get(subwork.work_id) ?? [];
+      list.push(subwork);
+      map.set(subwork.work_id, list);
+    }
+    return map;
+  }, [data.subworks]);
   const roleById = useMemo(
     () => new Map(data.roles.map((role) => [role.id, role])),
     [data.roles],
   );
-  const selectedWorkIdSet = useMemo(
-    () => new Set(draft?.workIds ?? []),
-    [draft?.workIds],
+  const selectedSubworks = useMemo(
+    () =>
+      (draft?.subworkIds ?? [])
+        .map((subworkId) => subworkById.get(subworkId))
+        .filter((subwork): subwork is NonNullable<typeof subwork> => Boolean(subwork)),
+    [draft?.subworkIds, subworkById],
+  );
+  const selectedSubworkIdSet = useMemo(
+    () => new Set(draft?.subworkIds ?? []),
+    [draft?.subworkIds],
   );
   const selectedRoleIdSet = useMemo(
     () => new Set(draft?.roleIds ?? []),
     [draft?.roleIds],
   );
   const availableRoleGroups = useMemo(() => {
-    const roles = data.roles.filter((role) => selectedWorkIdSet.has(role.work_id));
+    const roles = data.roles.filter((role) =>
+      role.subwork_id !== null
+        ? selectedSubworks.some(
+            (subwork) =>
+              subwork.id === role.subwork_id && subwork.work_id === role.work_id,
+          )
+        : selectedSubworks.some((subwork) => subwork.work_id === role.work_id),
+    );
     return groupWorkforceRolesByCargo(roles).filter(
       (group) =>
         group.roles.some((role) => role.active) ||
         group.roles.some((role) => selectedRoleIdSet.has(role.id)),
     );
-  }, [data.roles, selectedRoleIdSet, selectedWorkIdSet]);
+  }, [data.roles, selectedRoleIdSet, selectedSubworks]);
   const sortedExpenses = useMemo(
     () =>
       [...data.expenses].sort(
@@ -167,20 +204,25 @@ export function WorkforceAllocationExpensesManager({
     setDraft(draftFromExpense(expense));
   }
 
-  function toggleWork(workId: string, checked: boolean) {
+  function toggleSubwork(subworkId: string, checked: boolean) {
     setDraft((current) => {
       if (!current) return current;
-      if (checked) {
-        return { ...current, workIds: [...current.workIds, workId] };
-      }
-      const workRoles = new Set(
-        data.roles.filter((role) => role.work_id === workId).map((role) => role.id),
-      );
-      return {
-        ...current,
-        workIds: current.workIds.filter((id) => id !== workId),
-        roleIds: current.roleIds.filter((id) => !workRoles.has(id)),
-      };
+      const subworkIds = checked
+        ? [...new Set([...current.subworkIds, subworkId])]
+        : current.subworkIds.filter((id) => id !== subworkId);
+      const roleIds = current.roleIds.filter((roleId) => {
+        const role = roleById.get(roleId);
+        if (!role) return false;
+        return subworkIds.some((selectedId) => {
+          const subwork = subworkById.get(selectedId);
+          return (
+            Boolean(subwork) &&
+            role.work_id === subwork!.work_id &&
+            (role.subwork_id === null || role.subwork_id === subwork!.id)
+          );
+        });
+      });
+      return { ...current, subworkIds, roleIds };
     });
   }
 
@@ -203,11 +245,11 @@ export function WorkforceAllocationExpensesManager({
     if (!draft || !canManage) return;
     setError("");
     if (!draft.name.trim()) {
-      setError("Informe o nome da despesa.");
+      setError("Informe a conta contábil.");
       return;
     }
-    if (draft.workIds.length === 0) {
-      setError("Selecione pelo menos uma aplicação.");
+    if (draft.subworkIds.length === 0) {
+      setError("Selecione pelo menos uma sub-obra.");
       return;
     }
     if (!draft.allRoles && draft.roleIds.length === 0) {
@@ -236,7 +278,7 @@ export function WorkforceAllocationExpensesManager({
         valueType: draft.valueType,
         value: draft.value,
         allRoles: draft.allRoles,
-        workIds: draft.workIds,
+        subworkIds: draft.subworkIds,
         roleIds: draft.allRoles ? [] : draft.roleIds,
         validFrom: draft.validFrom,
         validTo: draft.validTo || null,
@@ -290,8 +332,8 @@ export function WorkforceAllocationExpensesManager({
         <div>
           <h2 className="text-lg font-semibold">Tabela de rateio</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Despesas gerais rateadas entre obras e funções pelo faturamento projetado. A conta
-            contábil é formada pelo nome da despesa e pela descrição.
+            Despesas gerais rateadas entre sub-obras e funções pelo faturamento projetado. A
+            conta contábil exibida combina a conta contábil e a despesa informadas.
           </p>
         </div>
         {canManage ? (
@@ -315,7 +357,7 @@ export function WorkforceAllocationExpensesManager({
                 <th className="px-3 py-2 font-medium">Despesa</th>
                 <th className="px-3 py-2 font-medium">Aplicação</th>
                 <th className="px-3 py-2 font-medium">Funções</th>
-                <th className="px-3 py-2 font-medium">Tipo</th>
+                <th className="px-3 py-2 font-medium">Rateio</th>
                 <th className="px-3 py-2 text-right font-medium">Valor</th>
                 {canManage ? <th className="px-3 py-2 text-right font-medium">Ações</th> : null}
               </tr>
@@ -328,9 +370,13 @@ export function WorkforceAllocationExpensesManager({
                   roleIds: expense.role_ids,
                   roles: data.roles,
                 });
-                const applicationNames = expense.work_ids
-                  .map((workId) => workNameById.get(workId))
-                  .filter((name): name is string => Boolean(name));
+                const applicationNames = expense.subwork_ids
+                  .map((subworkId) => subworkById.get(subworkId))
+                  .filter((subwork): subwork is WorkforceAllocationSubworkRow =>
+                    Boolean(subwork),
+                  )
+                  .map((subwork) => formatApplicationLabel(subwork, workNameById))
+                  .sort((left, right) => left.localeCompare(right, "pt-BR"));
                 const functionLabel = expense.all_roles
                   ? "Todos os cargos"
                   : selectedRoleNames.length > 0
@@ -420,15 +466,15 @@ export function WorkforceAllocationExpensesManager({
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Editar despesa de rateio" : "Nova despesa de rateio"}</DialogTitle>
             <DialogDescription>
-              Selecione uma ou mais aplicações e funções. “Todos os cargos” considera
-              dinamicamente os cargos ativos das aplicações na data de referência.
+              Selecione uma ou mais sub-obras e funções. “Todos os cargos” considera
+              dinamicamente os cargos ativos das sub-obras selecionadas na data de referência.
             </DialogDescription>
           </DialogHeader>
           {draft ? (
             <form onSubmit={submit} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <Label htmlFor="allocation-expense-name">Nome da despesa</Label>
+                  <Label htmlFor="allocation-expense-name">Conta Contábil</Label>
                   <Input
                     id="allocation-expense-name"
                     value={draft.name}
@@ -443,7 +489,7 @@ export function WorkforceAllocationExpensesManager({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="allocation-expense-description">Descrição</Label>
+                  <Label htmlFor="allocation-expense-description">Despesa</Label>
                   <Input
                     id="allocation-expense-description"
                     value={draft.description}
@@ -471,7 +517,7 @@ export function WorkforceAllocationExpensesManager({
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="allocation-expense-type">Tipo</Label>
+                  <Label htmlFor="allocation-expense-type">Rateio</Label>
                   <select
                     id="allocation-expense-type"
                     className={selectClass}
@@ -564,32 +610,53 @@ export function WorkforceAllocationExpensesManager({
               </div>
 
               <fieldset className="space-y-2">
-                <legend className="text-sm font-medium">Aplicações (obras)</legend>
-                <div className="grid max-h-40 gap-1 overflow-y-auto rounded-md border p-2 sm:grid-cols-2">
-                  {data.works.map((work) => {
-                    const checked = selectedWorkIdSet.has(work.id);
-                    return (
-                      <label
-                        key={work.id}
-                        className={`flex items-center gap-2 text-sm ${
-                          !work.active && !checked ? "text-muted-foreground" : ""
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(event) => toggleWork(work.id, event.target.checked)}
-                          disabled={pending || (!work.active && !checked)}
-                        />
-                        {work.name}
-                        {!work.active ? " (inativa)" : ""}
-                      </label>
-                    );
-                  })}
-                </div>
+                <legend className="text-sm font-medium">Aplicações (sub-obras)</legend>
                 {data.works.length === 0 ? (
                   <p className="text-xs text-muted-foreground">Nenhuma obra cadastrada.</p>
-                ) : null}
+                ) : (
+                  <div className="grid max-h-56 gap-2 overflow-y-auto rounded-md border p-2 sm:grid-cols-2">
+                    {data.works.map((work) => {
+                      const workSubworks = subworksByWork.get(work.id) ?? [];
+                      return (
+                        <div key={work.id} className="space-y-1">
+                          <p className="text-xs font-medium text-muted-foreground">
+                            {work.name}
+                            {!work.active ? " (inativa)" : ""}
+                          </p>
+                          {workSubworks.length === 0 ? (
+                            <p className="pl-4 text-xs text-muted-foreground">
+                              Nenhuma sub-obra cadastrada.
+                            </p>
+                          ) : (
+                            workSubworks.map((subwork) => {
+                              const checked = selectedSubworkIdSet.has(subwork.id);
+                              const inactive = !work.active || !subwork.active;
+                              return (
+                                <label
+                                  key={subwork.id}
+                                  className={`flex items-center gap-2 pl-4 text-sm ${
+                                    inactive && !checked ? "text-muted-foreground" : ""
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(event) =>
+                                      toggleSubwork(subwork.id, event.target.checked)
+                                    }
+                                    disabled={pending || (inactive && !checked)}
+                                  />
+                                  {subwork.name}
+                                  {!subwork.active ? " (inativa)" : ""}
+                                </label>
+                              );
+                            })
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </fieldset>
 
               <fieldset className="space-y-2">
@@ -615,16 +682,17 @@ export function WorkforceAllocationExpensesManager({
                 </label>
                 {draft.allRoles ? (
                   <p className="text-xs text-muted-foreground">
-                    A despesa será aplicada aos cargos ativos das obras selecionadas na data de
-                    referência, sem precisar atualizar o cadastro quando surgirem novos cargos.
+                    A despesa será aplicada aos cargos ativos compatíveis com as sub-obras
+                    selecionadas na data de referência, sem precisar atualizar o cadastro quando
+                    surgirem novos cargos.
                   </p>
-                ) : draft.workIds.length === 0 ? (
+                ) : draft.subworkIds.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    Selecione ao menos uma aplicação para listar as funções.
+                    Selecione ao menos uma sub-obra para listar as funções.
                   </p>
                 ) : availableRoleGroups.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    Nenhum cargo ativo nas aplicações selecionadas.
+                    Nenhum cargo ativo compatível com as sub-obras selecionadas.
                   </p>
                 ) : (
                   <div className="grid max-h-48 gap-1 overflow-y-auto rounded-md border p-2 sm:grid-cols-2">
@@ -633,8 +701,22 @@ export function WorkforceAllocationExpensesManager({
                       const inactive =
                         !group.roles.some((role) => role.active) && !checked;
                       const groupKey = workforceRoleGroupKey(group.roles[0]!);
-                      const workName =
-                        workNameById.get(group.roles[0]!.work_id) ?? "Obra";
+                      const groupWorkId = group.roles[0]!.work_id;
+                      const workName = workNameById.get(groupWorkId) ?? "Obra";
+                      const scopedSubworkNames = new Set<string>();
+                      for (const role of group.roles) {
+                        if (role.subwork_id) {
+                          const subworkName = subworkById.get(role.subwork_id)?.name;
+                          if (subworkName) scopedSubworkNames.add(subworkName);
+                        } else {
+                          for (const subwork of selectedSubworks) {
+                            if (subwork.work_id === role.work_id) {
+                              scopedSubworkNames.add(subwork.name);
+                            }
+                          }
+                        }
+                      }
+                      const subworkLabel = [...scopedSubworkNames].join(", ");
                       return (
                         <label
                           key={`${groupKey}`}
@@ -657,6 +739,7 @@ export function WorkforceAllocationExpensesManager({
                             {group.name}
                             <span className="block text-xs text-muted-foreground">
                               {workName}
+                              {subworkLabel ? ` · ${subworkLabel}` : ""}
                               {group.roles.length > 0
                                 ? ` · níveis ${group.roles.map((role) => role.level).join(", ")}`
                                 : ""}

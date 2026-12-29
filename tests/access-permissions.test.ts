@@ -159,7 +159,7 @@ describe("per-screen access", () => {
 
     expect(item).toMatchObject({
       type: "item",
-      label: "DRE Projeção Custo Func Cargo",
+      label: "DRE Projeção Alocação",
       permission: "gerencial.dre_costs.view",
     });
   });
@@ -258,10 +258,10 @@ describe("per-screen access", () => {
         "employee-remuneration-view",
         "allocations",
         "vacancies",
-        "workforce-roles",
         "epis",
       ]),
     );
+    expect(ids).not.toContain("workforce-roles");
 
     const cadastrosIds = ACCESS_SCREENS.filter((screen) => screen.menu === "Cadastros").map(
       (screen) => screen.id,
@@ -270,6 +270,7 @@ describe("per-screen access", () => {
       expect.arrayContaining([
         "clients",
         "locations",
+        "workforce-roles",
         "charges",
         "provisions",
         "benefits",

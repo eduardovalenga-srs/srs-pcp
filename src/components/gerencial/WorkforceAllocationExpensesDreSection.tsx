@@ -19,29 +19,34 @@ function formatRegisteredValue(type: "FIXO" | "PERCENTUAL", value: number): stri
 export function WorkforceAllocationExpensesDreSection({
   result,
   workId,
+  subworkId,
   unallocatedOnly = false,
   title = "Outras despesas rateadas",
 }: {
   result: WorkforceAllocationExpenseDreResult;
   /** Quando informado, limita o detalhamento e os totais à obra selecionada. */
   workId?: string;
+  /** Quando informado, limita o detalhamento à sub-obra selecionada. */
+  subworkId?: string;
   unallocatedOnly?: boolean;
   title?: string;
 }) {
+  const hasScopeFilter = Boolean(workId || subworkId);
   const rows = unallocatedOnly
     ? []
-    : workId
-      ? result.rows.filter((row) => row.workId === workId)
-      : result.rows;
+    : result.rows.filter(
+        (row) =>
+          (!workId || row.workId === workId) && (!subworkId || row.subworkId === subworkId),
+      );
   const calculatedAmount = rows.reduce((sum, row) => sum + (row.amount ?? 0), 0);
   const visibleExpenseIds = new Set(rows.map((row) => row.expenseId));
   const visibleExpenses = unallocatedOnly
     ? []
-    : workId
+    : hasScopeFilter
       ? result.expenses.filter((expense) => visibleExpenseIds.has(expense.expenseId))
       : result.expenses;
   const incompleteExpenseCount = visibleExpenses.filter((expense) => expense.incomplete).length;
-  const unallocatedAmount = workId
+  const unallocatedAmount = hasScopeFilter
     ? 0
     : unallocatedOnly
       ? 0
@@ -83,7 +88,7 @@ export function WorkforceAllocationExpensesDreSection({
 
       {unallocatedOnly ? (
         <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-          O rateio por obra e função não se aplica ao filtro de funcionários não alocados.
+          O rateio por sub-obra e função não se aplica ao filtro de funcionários não alocados.
         </p>
       ) : (
         <>
@@ -108,13 +113,14 @@ export function WorkforceAllocationExpensesDreSection({
             </p>
           ) : (
             <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[960px] text-sm">
+              <table className="w-full min-w-[1080px] text-sm">
                 <thead className="border-b bg-muted/40 text-left">
                   <tr>
                     <th className="px-3 py-2 font-medium">Conta contábil</th>
                     <th className="px-3 py-2 font-medium">Obra</th>
+                    <th className="px-3 py-2 font-medium">Sub-obra</th>
                     <th className="px-3 py-2 font-medium">Função</th>
-                    <th className="px-3 py-2 font-medium">Tipo</th>
+                    <th className="px-3 py-2 font-medium">Rateio</th>
                     <th className="px-3 py-2 text-right font-medium">Faturamento projetado</th>
                     <th className="px-3 py-2 text-right font-medium">Valor rateado</th>
                     <th className="px-3 py-2 font-medium">Situação</th>
@@ -122,9 +128,12 @@ export function WorkforceAllocationExpensesDreSection({
                 </thead>
                 <tbody className="divide-y">
                   {rows.map((row, index) => (
-                    <tr key={`${row.expenseId}-${row.workId}-${row.roleId}-${index}`}>
+                    <tr
+                      key={`${row.expenseId}-${row.workId}-${row.subworkId}-${row.roleId}-${index}`}
+                    >
                       <td className="px-3 py-2 align-top font-medium">{row.accountLabel}</td>
                       <td className="px-3 py-2 align-top">{row.workName}</td>
+                      <td className="px-3 py-2 align-top">{row.subworkName}</td>
                       <td className="px-3 py-2 align-top">
                         {row.roleName}
                         {row.roleLevel ? (

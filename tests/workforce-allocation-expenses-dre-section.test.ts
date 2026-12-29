@@ -19,8 +19,8 @@ const result: WorkforceAllocationExpenseDreResult = {
       active: true,
       validFrom: "2026-01-01",
       validTo: null,
-      workIds: ["work-a", "work-b"],
-      workNames: ["Obra A", "Obra B"],
+      subworkIds: ["sub-a", "sub-b"],
+      subworkNames: ["Sub A", "Sub B"],
       roleIds: [],
       roleLabels: [],
       status: "PARCIAL",
@@ -44,6 +44,8 @@ const result: WorkforceAllocationExpenseDreResult = {
       allRoles: true,
       workId: "work-a",
       workName: "Obra A",
+      subworkId: "sub-a",
+      subworkName: "Sub A",
       roleId: "role-a",
       roleName: "SERRALHEIRO",
       roleLevel: "I-A",
@@ -62,6 +64,8 @@ const result: WorkforceAllocationExpenseDreResult = {
       allRoles: true,
       workId: "work-b",
       workName: "Obra B",
+      subworkId: "sub-b",
+      subworkName: "Sub B",
       roleId: "role-b",
       roleName: "PINTOR",
       roleLevel: "I-A",
@@ -87,6 +91,10 @@ describe("seção de despesas rateadas nas DREs", () => {
     );
     expect(markup).toContain("Outras despesas rateadas");
     expect(markup).toContain("Aluguel — Fábrica");
+    expect(markup).toContain("Sub-obra");
+    expect(markup).toContain("Sub A");
+    expect(markup).toContain("Sub B");
+    expect(markup).toContain("Rateio");
     expect(markup).toContain("SERRALHEIRO");
     expect(markup).toContain("PINTOR");
     expect(markup).toContain("Não rateado");
@@ -104,6 +112,20 @@ describe("seção de despesas rateadas nas DREs", () => {
     );
     expect(markup).toContain("SERRALHEIRO");
     expect(markup).not.toContain("PINTOR");
+    expect(markup).not.toContain("Fixos não rateados");
+  });
+
+  it("limita o detalhamento à sub-obra filtrada", () => {
+    const markup = renderToStaticMarkup(
+      createElement(WorkforceAllocationExpensesDreSection, {
+        result,
+        workId: "work-a",
+        subworkId: "sub-a",
+      }),
+    );
+    expect(markup).toContain("SERRALHEIRO");
+    expect(markup).not.toContain("PINTOR");
+    expect(markup).not.toContain("Sub B");
     expect(markup).not.toContain("Fixos não rateados");
   });
 

@@ -17,7 +17,7 @@ import {
 
 /** Despesa de rateio com as seleções múltiplas já resolvidas. */
 export type WorkforceAllocationExpense = WorkforceAllocationExpenseRow & {
-  work_ids: string[];
+  subwork_ids: string[];
   role_ids: string[];
 };
 
@@ -104,6 +104,8 @@ export type WorkforceAllocationExpenseTargetRow = {
   allRoles: boolean;
   workId: string;
   workName: string;
+  subworkId: string;
+  subworkName: string;
   roleId: string;
   roleName: string;
   roleLevel: string;
@@ -124,8 +126,8 @@ export type WorkforceAllocationExpenseSummary = {
   active: boolean;
   validFrom: string;
   validTo: string | null;
-  workIds: string[];
-  workNames: string[];
+  subworkIds: string[];
+  subworkNames: string[];
   roleIds: string[];
   roleLabels: string[];
   status: WorkforceAllocationExpenseSummaryStatus;
@@ -224,13 +226,20 @@ function allocateProportionalCents(
 
 type RoleGroupProjection = {
   key: string;
+  groupKey: string;
   work: WorkforceAllocationWorkRow;
+  subwork: WorkforceAllocationSubworkRow;
   name: string;
   levels: string;
   representativeRoleId: string;
   projection: BillingProjection;
 };
 
+/**
+ * Projeta o faturamento por cargo lógico dentro de cada sub-obra ativa.
+ * O mapa externo usa a chave do cargo lógico (obra + nome) e o interno a
+ * sub-obra, pois o mesmo cargo pode ter faturamentos diferentes em cada uma.
+ */
 function buildLogicalRoleProjections(input: {
   works: readonly WorkforceAllocationWorkRow[];
   subworks: readonly WorkforceAllocationSubworkRow[];
@@ -239,115 +248,105 @@ function buildLogicalRoleProjections(input: {
   employees: readonly WorkforceAllocationExpenseDreEmployee[];
   hoursByWork: Readonly<Record<string, number>>;
   referenceDate: string;
-}): Map<string, RoleGroupProjection> {
-  const activeWorks = input.works.filter((work) => work.active);
-  const workById = new Map(input.works.map((work) => [work.id, work]));
-  const activeWorksById = new Map(activeWorks.map((work) => [work.id, work]));
+}): Map<string, Map<string, RoleGroupProjection>> {
+  const activeWorksById = new Map(
+    input.works.filter((work) => work.active).map((work) => [work.id, work]),
+  );
   const activeSubworks = input.subworks.filter(
     (subwork) => subwork.active && activeWorksById.has(subwork.work_id),
   );
-  const subworksByWork = new Map<string, WorkforceAllocationSubworkRow[]>();
-  for (const subwork of activeSubworks) {
-    const list = subworksByWork.get(subwork.work_id) ?? [];
-    list.push(subwork);
-    subworksByWork.set(subwork.work_id, list);
-  }
+  const activeSubworksById = new Map(
+    activeSubworks.map((subwork) => [subwork.id, subwork]),
+  );
 
-  // Um cargo lógico é identificado pelo nome normalizado dentro da obra. Os
-  // níveis compartilham o preço de faturamento, então o rateio também ocorre
-  // por cargo lógico, nunca duas vezes por nível.
-  const activeRolesByGroup = new Map<
-    string,
-    { work: WorkforceAllocationWorkRow; roles: WorkforceAllocationRoleRow[] }
-  >();
+  const activeRolesByWork = new Map<string, WorkforceAllocationRoleRow[]>();
   for (const role of input.roles) {
-    if (!role.active) continue;
-    const work = workById.get(role.work_id);
-    if (!work?.active) continue;
-    const key = workforceRoleGroupKey(role);
-    const current = activeRolesByGroup.get(key);
-    if (current) current.roles.push(role);
-    else activeRolesByGroup.set(key, { work, roles: [role] });
-  }
-
-  const activeRoleIdsByWork = new Map<string, Set<string>>();
-  for (const group of activeRolesByGroup.values()) {
-    const set = activeRoleIdsByWork.get(group.work.id) ?? new Set<string>();
-    for (const role of group.roles) set.add(role.id);
-    activeRoleIdsByWork.set(group.work.id, set);
+    if (!role.active || !activeWorksById.has(role.work_id)) continue;
+    const list = activeRolesByWork.get(role.work_id) ?? [];
+    list.push(role);
+    activeRolesByWork.set(role.work_id, list);
   }
 
   const employeeCountsByRoleSubwork = new Map<string, Set<string>>();
   for (const employee of input.employees) {
     const assignment = employee.workforce_assignment;
     if (!assignment?.roleId) continue;
-    if (!activeWorksById.has(assignment.workId)) continue;
-    if (!activeRoleIdsByWork.get(assignment.workId)?.has(assignment.roleId)) continue;
+    const subwork = activeSubworksById.get(assignment.subworkId);
+    if (!subwork || subwork.work_id !== assignment.workId) continue;
     const key = `${assignment.roleId}::${assignment.subworkId}`;
     const set = employeeCountsByRoleSubwork.get(key) ?? new Set<string>();
     set.add(employee.id);
     employeeCountsByRoleSubwork.set(key, set);
   }
 
-  const result = new Map<string, RoleGroupProjection>();
-  const sortedGroups = [...activeRolesByGroup.entries()].sort(
-    ([leftKey, left], [rightKey, right]) =>
-      left.work.name.localeCompare(right.work.name, "pt-BR") ||
-      left.roles[0]!.name.localeCompare(right.roles[0]!.name, "pt-BR") ||
-      leftKey.localeCompare(rightKey),
-  );
+  const result = new Map<string, Map<string, RoleGroupProjection>>();
 
-  for (const [key, group] of sortedGroups) {
-    const sortedRoles = [...group.roles].sort((left, right) =>
-      compareWorkforceRoleLevels(left.level, right.level),
+  for (const subwork of activeSubworks) {
+    const work = activeWorksById.get(subwork.work_id)!;
+    const compatibleRoles = (activeRolesByWork.get(work.id) ?? []).filter(
+      (role) => role.subwork_id === null || role.subwork_id === subwork.id,
     );
-    const roleIds = sortedRoles.map((role) => role.id);
-    const roleIdSet = new Set(roleIds);
-    const hours = input.hoursByWork[group.work.id] ?? 160;
-    const workSubworks = subworksByWork.get(group.work.id) ?? [];
-    let projectedRevenue = 0;
-    let hasEffectivePrice = false;
-    const employeesInActiveSubworks = new Set<string>();
+    const rolesByGroup = new Map<string, WorkforceAllocationRoleRow[]>();
+    for (const role of compatibleRoles) {
+      const groupKey = workforceRoleGroupKey(role);
+      const list = rolesByGroup.get(groupKey) ?? [];
+      list.push(role);
+      rolesByGroup.set(groupKey, list);
+    }
 
-    for (const subwork of workSubworks) {
+    const sortedGroups = [...rolesByGroup.entries()].sort(
+      ([leftKey, leftRoles], [rightKey, rightRoles]) =>
+        leftRoles[0]!.name.localeCompare(rightRoles[0]!.name, "pt-BR") ||
+        leftKey.localeCompare(rightKey),
+    );
+
+    for (const [groupKey, groupRoles] of sortedGroups) {
+      const sortedRoles = [...groupRoles].sort((left, right) =>
+        compareWorkforceRoleLevels(left.level, right.level),
+      );
+      const roleIds = sortedRoles.map((role) => role.id);
+      const defensiveRoleIds = new Set(roleIds.map((roleId) => `${roleId}::${subwork.id}`));
+      const hours = input.hoursByWork[work.id] ?? 160;
       const effectivePrice = resolveEffectiveWorkforceBillingPrice({
         roleIds,
         subworkId: subwork.id,
         prices: input.billingPrices,
         referenceDate: input.referenceDate,
       });
-      if (effectivePrice) hasEffectivePrice = true;
-
-      const subworkEmployeeIds = new Set<string>();
-      for (const roleId of roleIdSet) {
-        const employeeSet = employeeCountsByRoleSubwork.get(`${roleId}::${subwork.id}`);
-        if (!employeeSet) continue;
-        for (const employeeId of employeeSet) {
-          subworkEmployeeIds.add(employeeId);
-          employeesInActiveSubworks.add(employeeId);
-        }
+      const employeeIds = new Set<string>();
+      for (const key of defensiveRoleIds) {
+        const assigned = employeeCountsByRoleSubwork.get(key);
+        if (!assigned) continue;
+        for (const employeeId of assigned) employeeIds.add(employeeId);
       }
-      const employeeCount = subworkEmployeeIds.size;
-      if (!effectivePrice) continue;
-      projectedRevenue += calculateProjectedMonthlyBilling({
-        hourlyRate: effectivePrice.hourly_rate,
-        hoursPerMonth: hours,
-        employeeCount,
-      });
-    }
+      const employeeCount = employeeIds.size;
+      const projection: BillingProjection = {
+        projectedRevenue: effectivePrice
+          ? roundCents(
+              calculateProjectedMonthlyBilling({
+                hourlyRate: effectivePrice.hourly_rate,
+                hoursPerMonth: hours,
+                employeeCount,
+              }),
+            )
+          : 0,
+        hasEffectivePrice: Boolean(effectivePrice),
+        allocatedEmployeeCount: employeeCount,
+      };
 
-    result.set(key, {
-      key,
-      work: group.work,
-      name: sortedRoles[0]!.name,
-      levels: sortedRoles.map((role) => role.level).join(", "),
-      representativeRoleId: sortedRoles[0]!.id,
-      projection: {
-        projectedRevenue: roundCents(projectedRevenue),
-        hasEffectivePrice,
-        allocatedEmployeeCount: employeesInActiveSubworks.size,
-      },
-    });
+      const bySubwork = result.get(groupKey) ?? new Map<string, RoleGroupProjection>();
+      bySubwork.set(subwork.id, {
+        key: `${groupKey}::${subwork.id}`,
+        groupKey,
+        work,
+        subwork,
+        name: sortedRoles[0]!.name,
+        levels: sortedRoles.map((role) => role.level).join(", "),
+        representativeRoleId: sortedRoles[0]!.id,
+        projection,
+      });
+      result.set(groupKey, bySubwork);
+    }
   }
 
   return result;
@@ -373,6 +372,7 @@ export function buildWorkforceAllocationExpenseDre(input: {
   referenceDate: string;
 }): WorkforceAllocationExpenseDreResult {
   const workById = new Map(input.works.map((work) => [work.id, work]));
+  const subworkById = new Map(input.subworks.map((subwork) => [subwork.id, subwork]));
   const roleById = new Map(input.roles.map((role) => [role.id, role]));
   const projections = buildLogicalRoleProjections({
     works: input.works,
@@ -400,38 +400,53 @@ export function buildWorkforceAllocationExpenseDre(input: {
   for (const expense of sortedExpenses) {
     const accountLabel = formatWorkforceExpenseAccountLabel(expense);
     const registeredValue = Number(expense.value);
-    const selectedWorks = expense.work_ids
-      .map((workId) => workById.get(workId))
-      .filter((work): work is WorkforceAllocationWorkRow => Boolean(work?.active))
-      .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"));
-    const selectedWorkIds = new Set(selectedWorks.map((work) => work.id));
+    const selectedSubworks = [...new Set(expense.subwork_ids)]
+      .map((subworkId) => subworkById.get(subworkId))
+      .filter((subwork): subwork is WorkforceAllocationSubworkRow => {
+        if (!subwork?.active) return false;
+        return Boolean(workById.get(subwork.work_id)?.active);
+      })
+      .sort(
+        (left, right) =>
+          (workById.get(left.work_id)?.name ?? "").localeCompare(
+            workById.get(right.work_id)?.name ?? "",
+            "pt-BR",
+          ) ||
+          left.name.localeCompare(right.name, "pt-BR") ||
+          left.id.localeCompare(right.id),
+      );
 
     const candidateProjections: RoleGroupProjection[] = [];
     const seenKeys = new Set<string>();
+    const addProjection = (projection: RoleGroupProjection | undefined) => {
+      if (!projection || seenKeys.has(projection.key)) return;
+      seenKeys.add(projection.key);
+      candidateProjections.push(projection);
+    };
+
     if (expense.all_roles) {
-      for (const projection of projections.values()) {
-        if (!selectedWorkIds.has(projection.work.id)) continue;
-        if (seenKeys.has(projection.key)) continue;
-        seenKeys.add(projection.key);
-        candidateProjections.push(projection);
+      for (const selectedSubwork of selectedSubworks) {
+        for (const bySubwork of projections.values()) {
+          addProjection(bySubwork.get(selectedSubwork.id));
+        }
       }
     } else {
-      const selectedGroupKeys = new Set<string>();
       for (const roleId of expense.role_ids) {
         const role = roleById.get(roleId);
-        if (!role || !selectedWorkIds.has(role.work_id)) continue;
-        selectedGroupKeys.add(workforceRoleGroupKey(role));
-      }
-      for (const key of selectedGroupKeys) {
-        const projection = projections.get(key);
-        if (!projection || seenKeys.has(key)) continue;
-        seenKeys.add(key);
-        candidateProjections.push(projection);
+        if (!role) continue;
+        const bySubwork = projections.get(workforceRoleGroupKey(role));
+        if (!bySubwork) continue;
+        for (const selectedSubwork of selectedSubworks) {
+          if (role.work_id !== selectedSubwork.work_id) continue;
+          if (role.subwork_id && role.subwork_id !== selectedSubwork.id) continue;
+          addProjection(bySubwork.get(selectedSubwork.id));
+        }
       }
     }
     candidateProjections.sort(
       (left, right) =>
         left.work.name.localeCompare(right.work.name, "pt-BR") ||
+        left.subwork.name.localeCompare(right.subwork.name, "pt-BR") ||
         left.name.localeCompare(right.name, "pt-BR") ||
         left.key.localeCompare(right.key),
     );
@@ -459,6 +474,8 @@ export function buildWorkforceAllocationExpenseDre(input: {
         allRoles: expense.all_roles,
         workId: candidate.work.id,
         workName: candidate.work.name,
+        subworkId: candidate.subwork.id,
+        subworkName: candidate.subwork.name,
         roleId: candidate.representativeRoleId,
         roleName: candidate.name,
         roleLevel: candidate.levels,
@@ -544,9 +561,9 @@ export function buildWorkforceAllocationExpenseDre(input: {
       active: expense.active,
       validFrom: expense.valid_from,
       validTo: expense.valid_to,
-      workIds: expense.work_ids,
-      workNames: expense.work_ids
-        .map((workId) => workById.get(workId)?.name)
+      subworkIds: [...new Set(expense.subwork_ids)],
+      subworkNames: [...new Set(expense.subwork_ids)]
+        .map((subworkId) => subworkById.get(subworkId)?.name)
         .filter((name): name is string => Boolean(name))
         .sort((left, right) => left.localeCompare(right, "pt-BR")),
       roleIds: expense.role_ids,

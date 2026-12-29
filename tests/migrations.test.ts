@@ -63,7 +63,7 @@ describe("migrations", () => {
     expect(definition).toContain("from candidate_rows candidate");
   });
 
-  it("163 mantém opções de cargo seguras no contexto do usuário", async () => {
+  it("163/176 mantêm opções de cargo seguras no contexto do usuário", async () => {
     await asSuperUser(db);
 
     const { rows: viewRows } = await db.query<{ reloptions: string[] | null }>(

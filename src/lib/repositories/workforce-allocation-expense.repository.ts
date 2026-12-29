@@ -1,7 +1,7 @@
 import type {
   WorkforceAllocationExpenseRow,
   WorkforceAllocationExpenseRoleRow,
-  WorkforceAllocationExpenseWorkRow,
+  WorkforceAllocationExpenseSubworkRow,
   WorkforceAllocationRoleBillingPriceRow,
   WorkforceAllocationRoleRow,
   WorkforceAllocationSubworkRow,
@@ -27,6 +27,7 @@ const EXPENSE_COLUMNS =
 
 export type WorkforceAllocationExpenseManagementData = {
   works: WorkforceAllocationWorkRow[];
+  subworks: WorkforceAllocationSubworkRow[];
   roles: WorkforceAllocationRoleRow[];
   expenses: WorkforceAllocationExpense[];
 };
@@ -44,24 +45,27 @@ export type WorkforceAllocationExpenseDreInput = {
 export async function getWorkforceAllocationExpenses(
   client: SupabaseServer,
 ): Promise<WorkforceAllocationExpense[]> {
-  const [expenseResult, workLinkResult, roleLinkResult] = await Promise.all([
+  const [expenseResult, subworkLinkResult, roleLinkResult] = await Promise.all([
     client
       .from("workforce_allocation_expenses")
       .select(EXPENSE_COLUMNS)
       .order("name", { ascending: true })
       .order("id", { ascending: true }),
-    client.from("workforce_allocation_expense_works").select("expense_id, work_id"),
+    client.from("workforce_allocation_expense_subworks").select("expense_id, subwork_id"),
     client.from("workforce_allocation_expense_roles").select("expense_id, role_id"),
   ]);
   assertOk(expenseResult.error, "Não foi possível carregar as despesas de rateio");
-  assertOk(workLinkResult.error, "Não foi possível carregar as aplicações das despesas");
+  assertOk(
+    subworkLinkResult.error,
+    "Não foi possível carregar as aplicações das despesas",
+  );
   assertOk(roleLinkResult.error, "Não foi possível carregar as funções das despesas");
 
-  const workIdsByExpense = new Map<string, string[]>();
-  for (const row of (workLinkResult.data ?? []) as WorkforceAllocationExpenseWorkRow[]) {
-    const ids = workIdsByExpense.get(row.expense_id) ?? [];
-    ids.push(row.work_id);
-    workIdsByExpense.set(row.expense_id, ids);
+  const subworkIdsByExpense = new Map<string, string[]>();
+  for (const row of (subworkLinkResult.data ?? []) as WorkforceAllocationExpenseSubworkRow[]) {
+    const ids = subworkIdsByExpense.get(row.expense_id) ?? [];
+    ids.push(row.subwork_id);
+    subworkIdsByExpense.set(row.expense_id, ids);
   }
   const roleIdsByExpense = new Map<string, string[]>();
   for (const row of (roleLinkResult.data ?? []) as WorkforceAllocationExpenseRoleRow[]) {
@@ -72,7 +76,7 @@ export async function getWorkforceAllocationExpenses(
 
   return ((expenseResult.data ?? []) as WorkforceAllocationExpenseRow[]).map((expense) => ({
     ...expense,
-    work_ids: workIdsByExpense.get(expense.id) ?? [],
+    subwork_ids: subworkIdsByExpense.get(expense.id) ?? [],
     role_ids: roleIdsByExpense.get(expense.id) ?? [],
   }));
 }
@@ -80,12 +84,13 @@ export async function getWorkforceAllocationExpenses(
 export async function getWorkforceAllocationExpenseManagementData(
   client: SupabaseServer,
 ): Promise<WorkforceAllocationExpenseManagementData> {
-  const [works, roles, expenses] = await Promise.all([
+  const [works, subworks, roles, expenses] = await Promise.all([
     getWorkforceAllocationWorks(client),
+    getWorkforceAllocationSubworks(client),
     getWorkforceAllocationRoles(client),
     getWorkforceAllocationExpenses(client),
   ]);
-  return { works, roles, expenses };
+  return { works, subworks, roles, expenses };
 }
 
 export async function getWorkforceAllocationExpenseDreInput(
@@ -146,7 +151,7 @@ export async function saveWorkforceAllocationExpense(
     valueType: "FIXO" | "PERCENTUAL";
     value: number;
     allRoles: boolean;
-    workIds: string[];
+    subworkIds: string[];
     roleIds: string[];
     validFrom: string;
     validTo: string | null;
@@ -160,7 +165,7 @@ export async function saveWorkforceAllocationExpense(
     p_value_type: input.valueType,
     p_value: input.value,
     p_all_roles: input.allRoles,
-    p_work_ids: input.workIds,
+    p_subwork_ids: input.subworkIds,
     p_role_ids: input.roleIds,
     p_valid_from: input.validFrom,
     p_valid_to: input.validTo,

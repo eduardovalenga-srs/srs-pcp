@@ -52,7 +52,7 @@ export async function saveWorkforceAllocationExpenseAction(
       valueType: parsed.data.valueType,
       value: parsed.data.value,
       allRoles: parsed.data.allRoles,
-      workIds: parsed.data.workIds,
+      subworkIds: parsed.data.subworkIds,
       roleIds: parsed.data.roleIds,
       validFrom: parsed.data.validFrom,
       validTo: parsed.data.validTo ?? null,

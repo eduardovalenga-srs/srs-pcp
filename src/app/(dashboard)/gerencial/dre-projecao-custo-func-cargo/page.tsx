@@ -365,6 +365,7 @@ export default async function WorkforceCostDrePage({
         <WorkforceAllocationExpensesDreSection
           result={expenseDre}
           workId={selectedWorkId || undefined}
+          subworkId={selectedSubworkId || undefined}
           unallocatedOnly={selectedUnallocated}
         />
 

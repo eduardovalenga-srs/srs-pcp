@@ -195,14 +195,12 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
     expect(managerMarkup).toContain('href="/rh/vagas"');
     expect(managerMarkup).not.toContain('href="/rh/cargos-aprovados"');
     expect(managerMarkup).toContain('href="/rh/cargos"');
-    expect(managerMarkup).toContain('href="/rh/clientes"');
     expect(managerMarkup).toContain('href="/rh/alocacoes"');
     expect(managerMarkup).not.toContain('href="/rh/obras"');
     expect(managerMarkup).toContain('href="/rh/encargos"');
     expect(managerMarkup).toContain('href="/rh/provisoes"');
     expect(managerMarkup).toContain('href="/rh/beneficios"');
     expect(managerMarkup).toContain('href="/rh/outras-despesas"');
-    expect(managerMarkup).toContain('href="/gerencial/dre"');
     expect(managerMarkup).not.toContain('href="/rh/funcionarios"');
     expect(managerMarkup).not.toContain('href="/rh/funcionarios/importacao"');
     expect(renderSidebar("OPERADOR_F1")).not.toContain('href="/rh/cargos-aprovados"');
@@ -243,7 +241,7 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
         ? cadastros.items.flatMap((item) => (item.type === "item" ? [item.href] : []))
         : [],
     ).toEqual([
-      "/rh/clientes",
+      "/rh/cargos",
       "/rh/encargos",
       "/rh/provisoes",
       "/rh/beneficios",
@@ -251,6 +249,12 @@ describe("filtragem por papel (capabilities da sidebar)", () => {
       "/rh/funcionarios/importacao",
       "/rh/funcionarios/remuneracao/importacao",
     ]);
+
+    const rh = entries.find((entry) => entry.type === "group" && entry.id === "rh");
+    expect(
+      rh?.type === "group" &&
+        rh.items.some((item) => item.type === "item" && item.href === "/rh/cargos"),
+    ).toBe(false);
   });
 
   it("mantém Vagas dentro do grupo RH, não em Gestão de Fábrica", () => {
@@ -334,6 +338,24 @@ describe("helpers de navegação", () => {
     expect(importOnly.some((entry) => entry.type === "group" && entry.id === "rh")).toBe(false);
   });
 
+  it("mostra Cargos e Salários em Gerencial → Cadastros, não em RH", () => {
+    const entries = visibleEntries("GESTOR", ["rh.cargos.view"]);
+    const gerencial = entries.find(
+      (entry) => entry.type === "group" && entry.id === "gerencial",
+    );
+    const cadastros =
+      gerencial?.type === "group"
+        ? gerencial.items.find((item) => item.type === "group" && item.id === "cadastros")
+        : undefined;
+
+    expect(
+      cadastros?.type === "group"
+        ? cadastros.items.map((item) => item.type === "item" && item.label)
+        : [],
+    ).toEqual(["Cargos e Salários"]);
+    expect(entries.some((entry) => entry.type === "group" && entry.id === "rh")).toBe(false);
+  });
+
   it("isItemActive casa a rota exata e subrotas, sem falso positivo de prefixo", () => {
     expect(isItemActive("/fabrica-1", "/fabrica-1")).toBe(true);
     expect(isItemActive("/fabrica-1/editar", "/fabrica-1")).toBe(true);
@@ -346,7 +368,7 @@ describe("helpers de navegação", () => {
 
     expect(activeGroupIds("/gestao-entregas", entries)).toContain("fabrica");
     expect(activeGroupIds("/processos", entries)).toEqual(["fabrica"]);
-    expect(activeGroupIds("/rh/clientes", entries)).toEqual(["gerencial", "cadastros"]);
+    expect(activeGroupIds("/rh/cargos", entries)).toEqual(["gerencial", "cadastros"]);
     expect(activeGroupIds("/rh/funcionarios", entries)).toEqual(["rh"]);
     expect(activeGroupIds("/fora-do-menu", entries)).toEqual([]);
   });

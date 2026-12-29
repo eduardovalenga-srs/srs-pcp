@@ -335,9 +335,15 @@ export type WorkforceAllocationExpenseRow = {
   updated_by: string | null;
 };
 
+/** @deprecated Vínculo legado da migration 174, mantido em espelho para rollback. */
 export type WorkforceAllocationExpenseWorkRow = {
   expense_id: string;
   work_id: string;
+};
+
+export type WorkforceAllocationExpenseSubworkRow = {
+  expense_id: string;
+  subwork_id: string;
 };
 
 export type WorkforceAllocationExpenseRoleRow = {
@@ -1548,6 +1554,12 @@ export type Database = {
         Update: Partial<WorkforceAllocationExpenseWorkRow>;
         Relationships: [];
       };
+      workforce_allocation_expense_subworks: {
+        Row: WorkforceAllocationExpenseSubworkRow;
+        Insert: WorkforceAllocationExpenseSubworkRow;
+        Update: Partial<WorkforceAllocationExpenseSubworkRow>;
+        Relationships: [];
+      };
       workforce_allocation_expense_roles: {
         Row: WorkforceAllocationExpenseRoleRow;
         Insert: WorkforceAllocationExpenseRoleRow;
@@ -2644,7 +2656,7 @@ export type Database = {
           p_value_type: string;
           p_value: number;
           p_all_roles: boolean;
-          p_work_ids: string[];
+          p_subwork_ids: string[];
           p_role_ids: string[];
           p_valid_from: string;
           p_valid_to: string | null;

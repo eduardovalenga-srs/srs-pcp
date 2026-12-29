@@ -242,7 +242,10 @@ function assignmentsByEmployee(
 
 function resolvedCostItems(data: CurrentCostData, referenceDate: string): CostItemRow[] {
   return [
-    ...data.items,
+    // A categoria OUTRA_DESPESA da estrutura legada foi substituída pelo novo
+    // rateio por sub-obras (workforce_allocation_expenses). Os registros
+    // permanecem preservados no banco, mas não entram mais nos custos/DRE.
+    ...data.items.filter((item) => item.category !== "OUTRA_DESPESA"),
     ...resolveEffectiveTaxTableItems({
       tables: data.taxTables,
       items: data.taxItems,

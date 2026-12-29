@@ -17,13 +17,13 @@ export const saveWorkforceAllocationExpenseSchema = z
     name: z
       .string()
       .trim()
-      .min(1, "Informe o nome da despesa.")
-      .max(120, "O nome da despesa deve ter no máximo 120 caracteres."),
+      .min(1, "Informe a conta contábil.")
+      .max(120, "A conta contábil deve ter no máximo 120 caracteres."),
     description: nullableText(2000),
     valueType: z.enum(["FIXO", "PERCENTUAL"]),
     value: decimalInput("Valor", { min: 0, decimals: 5 }),
     allRoles: z.boolean(),
-    workIds: uniqueUuids("Aplicações").min(1, "Selecione pelo menos uma aplicação."),
+    subworkIds: uniqueUuids("Sub-obras").min(1, "Selecione pelo menos uma sub-obra."),
     roleIds: uniqueUuids("Funções").optional().default([]),
     validFrom: z.string().date("Informe a data inicial de vigência."),
     validTo: nullableDate,

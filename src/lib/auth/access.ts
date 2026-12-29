@@ -397,7 +397,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
   },
   {
     id: "workforce-roles",
-    menu: "RH",
+    menu: "Cadastros",
     label: "Cargos e salários",
     description: "Cargos, funções, níveis e parâmetros associados.",
     view: ["rh.cargos.view"],
@@ -744,7 +744,6 @@ const HOME_ROUTES: readonly { permission: PermissionKey; href: string }[] = [
   { permission: "menu.product_groups", href: "/grupos-produtos" },
   // RH — mesma ordem dos itens visíveis no menu.
   { permission: "rh.recruitment.view", href: "/rh/vagas" },
-  { permission: "rh.cargos.view", href: "/rh/cargos" },
   { permission: "rh.epis.view", href: "/rh/epis" },
   { permission: "rh.employees.view", href: "/rh/funcionarios" },
   { permission: "rh.allocations.view", href: "/rh/alocacoes" },
@@ -753,6 +752,7 @@ const HOME_ROUTES: readonly { permission: PermissionKey; href: string }[] = [
   { permission: "gerencial.dre_costs.view", href: "/gerencial/dre-custos" },
   { permission: "rh.obras.view", href: "/rh/clientes" },
   { permission: "rh.subobras.view", href: "/rh/obras" },
+  { permission: "rh.cargos.view", href: "/rh/cargos" },
   { permission: "rh.encargos.view", href: "/rh/encargos" },
   { permission: "rh.provisoes.view", href: "/rh/provisoes" },
   { permission: "rh.beneficios.view", href: "/rh/beneficios" },

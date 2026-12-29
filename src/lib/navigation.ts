@@ -159,13 +159,6 @@ export const NAV_ENTRIES: NavEntry[] = [
       },
       {
         type: "item",
-        href: "/rh/cargos",
-        label: "Cargos e Salários",
-        icon: Wallet,
-        permission: "rh.cargos.view",
-      },
-      {
-        type: "item",
         href: "/rh/epis",
         label: "EPIs",
         icon: HardHat,
@@ -220,6 +213,13 @@ export const NAV_ENTRIES: NavEntry[] = [
         label: "Cadastros",
         icon: ClipboardList,
         items: [
+          {
+            type: "item",
+            href: "/rh/cargos",
+            label: "Cargos e Salários",
+            icon: Wallet,
+            permission: "rh.cargos.view",
+          },
           {
             type: "item",
             href: "/rh/encargos",

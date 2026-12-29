@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -82,7 +85,7 @@ async function saveExpense(input: {
   valueType?: "FIXO" | "PERCENTUAL";
   value?: number;
   allRoles?: boolean;
-  workIds?: string[];
+  subworkIds?: string[];
   roleIds?: string[];
   validFrom?: string;
   validTo?: string | null;
@@ -96,7 +99,7 @@ async function saveExpense(input: {
        p_value_type => $4::text,
        p_value => $5::numeric,
        p_all_roles => $6::boolean,
-       p_work_ids => $7::uuid[],
+       p_subwork_ids => $7::uuid[],
        p_role_ids => $8::uuid[],
        p_valid_from => $9::date,
        p_valid_to => $10::date,
@@ -109,7 +112,7 @@ async function saveExpense(input: {
       input.valueType ?? "FIXO",
       input.value ?? 1234.5,
       input.allRoles ?? false,
-      input.workIds ?? [workA],
+      input.subworkIds ?? [subworkA],
       input.roleIds ?? [roleA],
       input.validFrom ?? "2026-01-01",
       input.validTo ?? null,
@@ -119,7 +122,7 @@ async function saveExpense(input: {
   return rows[0]!.id;
 }
 
-describe("174: despesas de rateio por obras e cargos", () => {
+describe("175: despesas de rateio por sub-obras e cargos", () => {
   it("salva, edita, ativa/inativa e exclui a despesa com vínculos transacionais", async () => {
     const managerId = await createRestrictedUser("expense-manager@test.local", {
       "rh.despesas.view": true,
@@ -132,7 +135,7 @@ describe("174: despesas de rateio por obras e cargos", () => {
       description: "  Fábrica  ",
       value: 123.45,
       allRoles: false,
-      workIds: [workA, workB],
+      subworkIds: [subworkA, subworkB],
       roleIds: [roleA],
     });
 
@@ -162,6 +165,14 @@ describe("174: despesas de rateio por obras e cargos", () => {
     });
     expect(Number(saved[0]?.value)).toBe(123.45);
 
+    const { rows: linkedSubworks } = await db.query<{ subwork_id: string }>(
+      `select subwork_id from public.workforce_allocation_expense_subworks
+        where expense_id = $1 order by subwork_id`,
+      [id],
+    );
+    expect(new Set(linkedSubworks.map((row) => row.subwork_id))).toEqual(
+      new Set([subworkA, subworkB]),
+    );
     const { rows: linkedWorks } = await db.query<{ work_id: string }>(
       `select work_id from public.workforce_allocation_expense_works
         where expense_id = $1 order by work_id`,
@@ -183,7 +194,7 @@ describe("174: despesas de rateio por obras e cargos", () => {
       valueType: "PERCENTUAL",
       value: 5,
       allRoles: true,
-      workIds: [workA],
+      subworkIds: [subworkA],
       roleIds: [],
       validTo: "2026-12-31",
       active: true,
@@ -206,6 +217,11 @@ describe("174: despesas de rateio por obras e cargos", () => {
     expect(new Date(edited[0]!.valid_to as unknown as string).toISOString().slice(0, 10)).toBe(
       "2026-12-31",
     );
+    const { rows: editedSubworks } = await db.query<{ subwork_id: string }>(
+      `select subwork_id from public.workforce_allocation_expense_subworks where expense_id = $1`,
+      [id],
+    );
+    expect(editedSubworks.map((row) => row.subwork_id)).toEqual([subworkA]);
     const { rows: editedWorks } = await db.query<{ work_id: string }>(
       `select work_id from public.workforce_allocation_expense_works where expense_id = $1`,
       [id],
@@ -239,10 +255,10 @@ describe("174: despesas de rateio por obras e cargos", () => {
       `select public.save_workforce_allocation_expense(
          p_id => null, p_name => 'Outra', p_description => null,
          p_value_type => 'FIXO', p_value => 10, p_all_roles => true,
-         p_work_ids => array[$1::uuid], p_role_ids => array[]::uuid[],
+         p_subwork_ids => array[$1::uuid], p_role_ids => array[]::uuid[],
          p_valid_from => '2026-01-01', p_valid_to => null, p_active => true
        )`,
-      [workA],
+      [subworkA],
     );
     const { rows: second } = await db.query<{ id: string }>(
       `select id from public.workforce_allocation_expenses where name = 'Outra'`,
@@ -255,16 +271,18 @@ describe("174: despesas de rateio por obras e cargos", () => {
     await asSuperUser(db);
     const { rows: counts } = await db.query<{
       expenses: number;
+      subworks: number;
       works: number;
       roles: number;
     }>(
       `select
          (select count(*)::int from public.workforce_allocation_expenses where id = $1) as expenses,
+         (select count(*)::int from public.workforce_allocation_expense_subworks where expense_id = $1) as subworks,
          (select count(*)::int from public.workforce_allocation_expense_works where expense_id = $1) as works,
          (select count(*)::int from public.workforce_allocation_expense_roles where expense_id = $1) as roles`,
       [second[0]!.id],
     );
-    expect(counts[0]).toEqual({ expenses: 0, works: 0, roles: 0 });
+    expect(counts[0]).toEqual({ expenses: 0, subworks: 0, works: 0, roles: 0 });
 
     // A despesa principal permanece intacta após excluir a segunda.
     await asUser(db, "authenticated", managerId);
@@ -283,21 +301,24 @@ describe("174: despesas de rateio por obras e cargos", () => {
     await asUser(db, "authenticated", managerId);
 
     await expect(
-      saveExpense({ allRoles: true, workIds: [workA], roleIds: [roleA] }),
+      saveExpense({ allRoles: true, subworkIds: [subworkA], roleIds: [roleA] }),
     ).rejects.toThrow(/Todos os cargos/i);
     await expect(
-      saveExpense({ allRoles: false, workIds: [workA], roleIds: [] }),
+      saveExpense({ allRoles: false, subworkIds: [subworkA], roleIds: [] }),
     ).rejects.toThrow(/Selecione pelo menos um cargo/i);
-    await expect(saveExpense({ workIds: [], roleIds: [] })).rejects.toThrow(
-      /Selecione pelo menos uma aplicação/i,
+    await expect(saveExpense({ subworkIds: [], roleIds: [] })).rejects.toThrow(
+      /Selecione pelo menos uma sub-obra/i,
     );
     await expect(
-      saveExpense({ workIds: [workA], roleIds: [roleB] }),
+      saveExpense({ subworkIds: [subworkB], roleIds: [roleA] }),
     ).rejects.toThrow(/não pertencem/i);
     await expect(
-      saveExpense({ workIds: ["00000000-0000-4000-8000-000000000000"], roleIds: [roleA] }),
+      saveExpense({
+        subworkIds: ["00000000-0000-4000-8000-000000000000"],
+        roleIds: [roleA],
+      }),
     ).rejects.toThrow(/não foram encontradas/i);
-    await expect(saveExpense({ name: "   " })).rejects.toThrow(/Informe o nome/i);
+    await expect(saveExpense({ name: "   " })).rejects.toThrow(/Informe a conta contábil/i);
     await expect(saveExpense({ value: -1 })).rejects.toThrow(/maior ou igual a zero/i);
     await expect(
       saveExpense({ valueType: "PERCENTUAL", value: 101 }),
@@ -374,6 +395,11 @@ describe("174: despesas de rateio por obras e cargos", () => {
     );
     const expenseId = inserted[0]!.id;
     await db.query(
+      `insert into public.workforce_allocation_expense_subworks (expense_id, subwork_id)
+       values ($1, $2), ($1, $3)`,
+      [expenseId, subworkA, subworkB],
+    );
+    await db.query(
       `insert into public.workforce_allocation_expense_works (expense_id, work_id)
        values ($1, $2), ($1, $3)`,
       [expenseId, workA, workB],
@@ -421,11 +447,24 @@ describe("174: despesas de rateio por obras e cargos", () => {
       [expenseId],
     );
     expect(viewerRoleLinks[0]?.count).toBe(2);
+    const { rows: viewerSubworkLinks } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_expense_subworks where expense_id = $1`,
+      [expenseId],
+    );
+    expect(viewerSubworkLinks[0]?.count).toBe(2);
 
     await expect(
       db.query(
         `insert into public.workforce_allocation_expenses (name, value_type, value)
          values ('Direto', 'FIXO', 10)`,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        `insert into public.workforce_allocation_expense_subworks (expense_id, subwork_id)
+         values ($1, $2)`,
+        [expenseId, subworkA],
       ),
     ).rejects.toThrow();
 
@@ -452,6 +491,12 @@ describe("174: despesas de rateio por obras e cargos", () => {
       [expenseId],
     );
     expect(hiddenLinks[0]?.count).toBe(0);
+    const { rows: hiddenSubworkLinks } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_expense_subworks where expense_id = $1`,
+      [expenseId],
+    );
+    expect(hiddenSubworkLinks[0]?.count).toBe(0);
 
     const dreId = await createRestrictedUser("expense-rls-dre@test.local", {
       "gerencial.dre.view": true,
@@ -475,6 +520,12 @@ describe("174: despesas de rateio por obras e cargos", () => {
       [expenseId],
     );
     expect(dreLinks[0]?.count).toBe(2);
+    const { rows: dreSubworkLinks } = await db.query<{ count: number }>(
+      `select count(*)::int as count
+         from public.workforce_allocation_expense_subworks where expense_id = $1`,
+      [expenseId],
+    );
+    expect(dreSubworkLinks[0]?.count).toBe(2);
 
     // A migration não pode fechar as leituras já existentes de EPIs/alocação.
     const episId = await createRestrictedUser("expense-rls-epis@test.local", {
@@ -542,5 +593,95 @@ describe("174: despesas de rateio por obras e cargos", () => {
         [workA],
       ),
     ).rejects.toThrow();
+    await expect(
+      db.query(
+        `insert into public.workforce_allocation_expense_subworks (expense_id, subwork_id)
+         values (gen_random_uuid(), $1)`,
+        [subworkA],
+      ),
+    ).rejects.toThrow();
+  });
+});
+
+describe("175: backfill e vínculos legados", () => {
+  it("migra cada vínculo de obra para todas as sub-obras e registra obras sem sub-obra", async () => {
+    const legacy = await createTestDatabase({
+      maxMigration: "174_workforce_allocation_expenses.sql",
+    });
+    try {
+      await asSuperUser(legacy.db);
+      const { rows: works } = await legacy.db.query<{ id: string; name: string }>(
+        `insert into public.workforce_allocation_works (name)
+         values ('Obra migrada'), ('Obra sem sub-obra')
+         returning id, name`,
+      );
+      const migratedWorkId = works.find((row) => row.name === "Obra migrada")!.id;
+      const pendingWorkId = works.find((row) => row.name === "Obra sem sub-obra")!.id;
+      const { rows: subworks } = await legacy.db.query<{ id: string; name: string }>(
+        `insert into public.workforce_allocation_subworks (work_id, name, active)
+         values ($1, 'Sub ativa', true), ($1, 'Sub inativa', false)
+         returning id, name`,
+        [migratedWorkId],
+      );
+      const { rows: expenses } = await legacy.db.query<{ id: string }>(
+        `insert into public.workforce_allocation_expenses (
+           name, description, value_type, value, all_roles, valid_from
+         ) values ('Despesa legada', 'Rateio antigo', 'FIXO', 100, true, '2026-01-01')
+         returning id`,
+      );
+      const expenseId = expenses[0]!.id;
+      await legacy.db.query(
+        `insert into public.workforce_allocation_expense_works (expense_id, work_id)
+         values ($1, $2), ($1, $3)`,
+        [expenseId, migratedWorkId, pendingWorkId],
+      );
+
+      const migrationSql = readFileSync(
+        path.join(
+          process.cwd(),
+          "supabase",
+          "migrations",
+          "175_workforce_allocation_expense_subworks.sql",
+        ),
+        "utf8",
+      );
+      await legacy.db.exec(migrationSql);
+
+      const { rows: migratedLinks } = await legacy.db.query<{ subwork_id: string }>(
+        `select subwork_id
+           from public.workforce_allocation_expense_subworks
+          where expense_id = $1
+          order by subwork_id`,
+        [expenseId],
+      );
+      expect(new Set(migratedLinks.map((row) => row.subwork_id))).toEqual(
+        new Set(subworks.map((row) => row.id)),
+      );
+      const { rows: legacyLinks } = await legacy.db.query<{ work_id: string }>(
+        `select work_id
+           from public.workforce_allocation_expense_works
+          where expense_id = $1
+          order by work_id`,
+        [expenseId],
+      );
+      expect(new Set(legacyLinks.map((row) => row.work_id))).toEqual(
+        new Set([migratedWorkId, pendingWorkId]),
+      );
+      const { rows: pendingLinks } = await legacy.db.query<{
+        expense_id: string;
+        work_id: string;
+        work_name: string;
+      }>(
+        `select expense_id, work_id, work_name
+           from public.workforce_allocation_expense_unmapped_work_links
+          where expense_id = $1`,
+        [expenseId],
+      );
+      expect(pendingLinks).toEqual([
+        { expense_id: expenseId, work_id: pendingWorkId, work_name: "Obra sem sub-obra" },
+      ]);
+    } finally {
+      await legacy.close();
+    }
   });
 });
