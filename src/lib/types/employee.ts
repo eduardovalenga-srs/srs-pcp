@@ -96,11 +96,13 @@ export type EmployeeRemunerationSummary = {
   fallbackUnavailable?: boolean;
 };
 
-/** 148: intenção de desligamento exibida na lista de funcionários. */
+/** Intenção de desligamento exibida na lista de funcionários. */
 export type EmployeeDismissalPlanSummary = {
   employee_id: string;
   status: EmployeeDismissalPlanStatusValue;
   note: string | null;
+  /** 182: data prevista escolhida na marcação (pode faltar em legado sem admissão). */
+  expected_dismissal_date: string | null;
   updated_at: string;
 };
 

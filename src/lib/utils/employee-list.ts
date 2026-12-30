@@ -2,10 +2,7 @@ import type { EmployeeRow } from "@/lib/types/database";
 import type { EmployeeDismissalPlanSummary } from "@/lib/types/employee";
 import type { WorkforceAllocationAssignment } from "@/lib/types/workforce-allocation";
 import { todayISODate } from "@/lib/utils/dates";
-import {
-  dismissalRecommendationFor,
-  experiencePhaseFor,
-} from "@/lib/utils/employee-experience";
+import { differenceInISODays, experiencePhaseFor } from "@/lib/utils/employee-experience";
 
 /** A visão externa omite campos internos de cobrança antes de chegar ao cliente. */
 export type EmployeeListAllocationFields = {
@@ -183,11 +180,13 @@ export function filterEmployees<T extends EmployeeListRow>(
       const plan = dismissalPlans[employee.id];
       if (plan?.status !== "OPEN") return false;
 
-      const recommendation = dismissalRecommendationFor(employee.admission_date, today);
+      const expectedDate = plan.expected_dismissal_date;
+      if (!expectedDate) return false;
+      const daysUntilExpected = differenceInISODays(today, expectedDate);
       if (
-        !recommendation ||
-        recommendation.daysUntilRecommended < 0 ||
-        recommendation.daysUntilRecommended > dismissalWindowDays(filters.dismissalWindow)
+        daysUntilExpected === null ||
+        daysUntilExpected < 0 ||
+        daysUntilExpected > dismissalWindowDays(filters.dismissalWindow)
       ) {
         return false;
       }

@@ -17,7 +17,7 @@ const ALLOCATION_EMPLOYEE_COLUMNS =
 
 const EMPLOYEE_PAGE_SIZE = 1000;
 const SAVE_EMPLOYEE_ERROR = "Não foi possível salvar o funcionário";
-const DISMISSAL_PLAN_COLUMNS = "employee_id, status, note, updated_at";
+const DISMISSAL_PLAN_COLUMNS = "employee_id, status, note, expected_dismissal_date, updated_at";
 /** Tentativas de gerar uma matrícula que não colida com outra da mesma empresa. */
 const REGISTRATION_ATTEMPTS = 5;
 
@@ -185,12 +185,18 @@ export async function getEmployeeDismissalPlans(
  */
 export async function saveEmployeeDismissalPlan(
   client: SupabaseServer,
-  input: { employeeId: string; marked: boolean; note: string | null },
+  input: {
+    employeeId: string;
+    marked: boolean;
+    note: string | null;
+    expectedDismissalDate: string | null;
+  },
 ): Promise<EmployeeDismissalPlanRow | null> {
   const { data, error } = await client.rpc("save_employee_dismissal_plan", {
     p_employee_id: input.employeeId,
     p_marked: input.marked,
     p_note: input.note,
+    p_expected_dismissal_date: input.expectedDismissalDate,
   });
 
   assertOk(error, "Não foi possível salvar a marcação de desligamento");

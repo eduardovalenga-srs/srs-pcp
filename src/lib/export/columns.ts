@@ -26,10 +26,7 @@ import type {
 } from "@/lib/types/production";
 import type { NamedExportSheet } from "@/lib/export/workbook";
 import { formatDate, formatDateTime, todayISODate } from "@/lib/utils/dates";
-import {
-  dismissalRecommendationFor,
-  experiencePhaseFor,
-} from "@/lib/utils/employee-experience";
+import { experiencePhaseFor } from "@/lib/utils/employee-experience";
 import { formatQuantity } from "@/lib/utils/formatting";
 import { fabrica1ProcessColumns } from "@/lib/utils/production";
 import { weightKgOf } from "@/lib/utils/romaneio";
@@ -68,15 +65,12 @@ function experiencePhaseCell(employee: EmployeeRow, today: string): ExportCell {
   return `${phase.milestoneDays} dias · faltam ${phase.daysUntilMilestone} dia(s)`;
 }
 
-/** Data recomendada apenas quando o funcionário está marcado para desligamento. */
-function dismissalRecommendationCell(
-  employee: EmployeeRow,
+/** Data prevista informada na marcação, quando a intenção está aberta. */
+function dismissalExpectedDateCell(
   plan: EmployeeDismissalPlanSummary | undefined,
-  today: string,
 ): ExportCell {
   if (plan?.status !== "OPEN") return "—";
-  const recommendation = dismissalRecommendationFor(employee.admission_date, today);
-  return recommendation ? dateCell(recommendation.recommendedDate) : "Admissão ausente";
+  return dateCell(plan.expected_dismissal_date);
 }
 
 /** Cadastro RH: mesmas colunas de dados exibidas na lista (sem ações). */
@@ -176,7 +170,7 @@ export function employeesSheet(
         dateCell(employee.admission_date),
         dateCell(employee.dismissal_date),
         experiencePhaseCell(employee, today),
-        dismissalRecommendationCell(employee, dismissalPlans[employee.id], today),
+        dismissalExpectedDateCell(dismissalPlans[employee.id]),
         employee.status === "ATIVO" ? "Ativo" : "Inativo",
         text(employee.registered_client),
         text(employee.registered_function),

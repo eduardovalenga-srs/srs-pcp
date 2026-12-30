@@ -37,9 +37,10 @@ async function planOf(employeeId: string) {
   const { rows } = await db.query<{
     status: string;
     note: string | null;
+    expected_dismissal_date: string | null;
     closed_at: string | null;
   }>(
-    `select status, note, closed_at
+    `select status, note, expected_dismissal_date::text, closed_at
        from public.employee_dismissal_plans
       where employee_id = $1`,
     [employeeId],
@@ -65,13 +66,26 @@ describe("intenção de desligamento (migration 148)", () => {
     const employeeId = await insertEmployee("2026-01-05");
 
     await asUser(db, "authenticated", adminId);
-    const { rows } = await db.query<{ status: string; note: string | null }>(
-      `select * from public.save_employee_dismissal_plan($1, true, $2)`,
-      [employeeId, "Avaliação reprovada"],
+    const { rows } = await db.query<{
+      status: string;
+      note: string | null;
+      expected_dismissal_date: string | null;
+    }>(
+      `select status, note, expected_dismissal_date::text as expected_dismissal_date
+         from public.save_employee_dismissal_plan($1, true, $2, $3)`,
+      [employeeId, "Avaliação reprovada", "2026-02-18"],
     );
 
-    expect(rows[0]).toMatchObject({ status: "OPEN", note: "Avaliação reprovada" });
-    expect(await planOf(employeeId)).toMatchObject({ status: "OPEN", closed_at: null });
+    expect(rows[0]).toMatchObject({
+      status: "OPEN",
+      note: "Avaliação reprovada",
+      expected_dismissal_date: "2026-02-18",
+    });
+    expect(await planOf(employeeId)).toMatchObject({
+      status: "OPEN",
+      expected_dismissal_date: "2026-02-18",
+      closed_at: null,
+    });
     expect(await eventsOf(employeeId)).toEqual(["CREATED"]);
 
     const { rows: employee } = await db.query<{ dismissal_date: string | null; status: string }>(
@@ -80,18 +94,26 @@ describe("intenção de desligamento (migration 148)", () => {
     );
     expect(employee[0]).toEqual({ dismissal_date: null, status: "ATIVO" });
 
-    await db.query(`select * from public.save_employee_dismissal_plan($1, false, null)`, [
+    await db.query(`select * from public.save_employee_dismissal_plan($1, false, null, null)`, [
       employeeId,
     ]);
-    expect(await planOf(employeeId)).toMatchObject({ status: "CANCELED" });
+    expect(await planOf(employeeId)).toMatchObject({
+      status: "CANCELED",
+      expected_dismissal_date: "2026-02-18",
+    });
     expect((await planOf(employeeId))?.closed_at).not.toBeNull();
     expect(await eventsOf(employeeId)).toEqual(["CREATED", "CANCELED"]);
 
-    await db.query(`select * from public.save_employee_dismissal_plan($1, true, $2)`, [
+    await db.query(`select * from public.save_employee_dismissal_plan($1, true, $2, $3)`, [
       employeeId,
       "Reaberta",
+      "2026-04-03",
     ]);
-    expect(await planOf(employeeId)).toMatchObject({ status: "OPEN", note: "Reaberta" });
+    expect(await planOf(employeeId)).toMatchObject({
+      status: "OPEN",
+      note: "Reaberta",
+      expected_dismissal_date: "2026-04-03",
+    });
     expect(await eventsOf(employeeId)).toEqual(["CREATED", "CANCELED", "REOPENED"]);
   });
 
@@ -101,8 +123,9 @@ describe("intenção de desligamento (migration 148)", () => {
     const employeeId = await insertEmployee("2026-01-05");
 
     await asUser(db, "authenticated", adminId);
-    await db.query(`select * from public.save_employee_dismissal_plan($1, true, null)`, [
+    await db.query(`select * from public.save_employee_dismissal_plan($1, true, null, $2)`, [
       employeeId,
+      "2026-04-03",
     ]);
 
     await asSuperUser(db);
@@ -115,23 +138,37 @@ describe("intenção de desligamento (migration 148)", () => {
     expect(await eventsOf(employeeId)).toEqual(["CREATED", "COMPLETED"]);
   });
 
-  it("bloqueia funcionário inativo ou sem data de admissão", async () => {
+  it("bloqueia funcionário inativo e exige a data prevista, sem exigir admissão", async () => {
     await asSuperUser(db);
     const adminId = await createUser(db, "dismissal-rules@test.local", "ADMIN");
     const inactiveId = await insertEmployee("2024-01-01", "2024-06-01");
+    const activeId = await insertEmployee("2026-01-05");
     const withoutAdmissionId = await insertEmployee(null);
 
     await asUser(db, "authenticated", adminId);
 
     await expect(
-      db.query(`select * from public.save_employee_dismissal_plan($1, true, null)`, [inactiveId]),
+      db.query(`select * from public.save_employee_dismissal_plan($1, true, null, $2)`, [
+        inactiveId,
+        "2026-02-18",
+      ]),
     ).rejects.toThrow(/já está desligado/i);
 
     await expect(
-      db.query(`select * from public.save_employee_dismissal_plan($1, true, null)`, [
-        withoutAdmissionId,
+      db.query(`select * from public.save_employee_dismissal_plan($1, true, null, null)`, [
+        activeId,
       ]),
-    ).rejects.toThrow(/data de admissão/i);
+    ).rejects.toThrow(/data prevista de desligamento/i);
+    expect(await planOf(activeId)).toBeNull();
+
+    await db.query(`select * from public.save_employee_dismissal_plan($1, true, null, $2)`, [
+      withoutAdmissionId,
+      "2026-03-10",
+    ]);
+    expect(await planOf(withoutAdmissionId)).toMatchObject({
+      status: "OPEN",
+      expected_dismissal_date: "2026-03-10",
+    });
   });
 
   it("exige a permissão dedicada e bloqueia escrita direta nas tabelas", async () => {
@@ -141,7 +178,10 @@ describe("intenção de desligamento (migration 148)", () => {
 
     await asUser(db, "authenticated", managerId);
     await expect(
-      db.query(`select * from public.save_employee_dismissal_plan($1, true, null)`, [employeeId]),
+      db.query(`select * from public.save_employee_dismissal_plan($1, true, null, $2)`, [
+        employeeId,
+        "2026-02-18",
+      ]),
     ).rejects.toThrow(/permissão/i);
 
     const { rows } = await db.query<{ count: number }>(

@@ -5786,6 +5786,306 @@ describe("180_workforce_allocation_simulation_nodes_id_default", () => {
   });
 });
 
+describe("181_workforce_allocation_simulation_external_scope", () => {
+  it("restringe leitura ao escopo da obra e mantém operações internas bloqueadas para externos", async () => {
+    await asSuperUser(db);
+    const { rows: works } = await db.query<{ id: string }>(
+      `insert into public.workforce_allocation_works (name)
+       values ('Obra simulação externa 181 A'), ('Obra simulação externa 181 B')
+       returning id`,
+    );
+    const workA = works[0]!.id;
+    const workB = works[1]!.id;
+    const { rows: subworks } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_subworks (work_id, name)
+       values ($1, 'Sub-obra 181 A'), ($2, 'Sub-obra 181 B')
+       returning id, work_id`,
+      [workA, workB],
+    );
+    const subworkA = subworks.find((row) => row.work_id === workA)!.id;
+    const subworkB = subworks.find((row) => row.work_id === workB)!.id;
+    const { rows: roles } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_roles (work_id, name, level, base_salary)
+       values ($1, 'Cargo 181 A', 'I', 3000), ($2, 'Cargo 181 B', 'I', 3000)
+       returning id, work_id`,
+      [workA, workB],
+    );
+    const roleA = roles.find((row) => row.work_id === workA)!.id;
+    const roleB = roles.find((row) => row.work_id === workB)!.id;
+
+    const { rows: areas } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_nodes (node_type, work_id, subwork_id, name)
+       values ('AREA', $1, $2, 'Área oficial 181 A'), ('AREA', $3, $4, 'Área oficial 181 B')
+       returning id, work_id`,
+      [workA, subworkA, workB, subworkB],
+    );
+    const areaA = areas.find((row) => row.work_id === workA)!.id;
+    const areaB = areas.find((row) => row.work_id === workB)!.id;
+    const { rows: shifts } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values
+         ('SHIFT', $1, $2, $3, 'Turno oficial 181 A'),
+         ('SHIFT', $4, $5, $6, 'Turno oficial 181 B')
+       returning id, work_id`,
+      [areaA, workA, subworkA, areaB, workB, subworkB],
+    );
+    const shiftA = shifts.find((row) => row.work_id === workA)!.id;
+    const shiftB = shifts.find((row) => row.work_id === workB)!.id;
+    const { rows: centers } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, name)
+       values
+         ('WORK_CENTER', $1, $2, $3, 'Centro oficial 181 A'),
+         ('WORK_CENTER', $4, $5, $6, 'Centro oficial 181 B')
+       returning id, work_id`,
+      [shiftA, workA, subworkA, shiftB, workB, subworkB],
+    );
+    const centerA = centers.find((row) => row.work_id === workA)!.id;
+    const centerB = centers.find((row) => row.work_id === workB)!.id;
+    const { rows: positions } = await db.query<{ id: string; work_id: string }>(
+      `insert into public.workforce_allocation_nodes
+         (node_type, parent_id, work_id, subwork_id, workforce_role_id, name)
+       values
+         ('POSITION', $1, $2, $3, $4, 'Posição oficial 181 A1'),
+         ('POSITION', $1, $2, $3, $4, 'Posição oficial 181 A2'),
+         ('POSITION', $5, $6, $7, $8, 'Posição oficial 181 B')
+       returning id, work_id`,
+      [centerA, workA, subworkA, roleA, centerB, workB, subworkB, roleB],
+    );
+    const positionA1 = positions[0]!.id;
+    const positionA2 = positions[1]!.id;
+    const positionB = positions[2]!.id;
+
+    const { rows: employees } = await db.query<{ id: string }>(
+      `insert into public.employees (company_code, company_name, registration, name)
+       values
+         ('752', 'SRS 752', 'SIM-181-A', 'Funcionário visível 181'),
+         ('752', 'SRS 752', 'SIM-181-B', 'Funcionário oculto 181'),
+         ('752', 'SRS 752', 'SIM-181-C', 'Funcionário obra B 181')
+       returning id`,
+    );
+    const visibleEmployeeId = employees[0]!.id;
+    const hiddenEmployeeId = employees[1]!.id;
+    const workBEmployeeId = employees[2]!.id;
+    await db.query(
+      `insert into public.workforce_allocation_links (employee_id, position_id)
+       values ($1, $2), ($3, $4)`,
+      [visibleEmployeeId, positionA1, workBEmployeeId, positionB],
+    );
+
+    const adminId = await createUser(db, "simulation-scope-admin-181@test.local", "ADMIN");
+    const externalId = await createUser(db, "simulation-scope-external-181@test.local", "VISUALIZADOR");
+    await db.query(`update public.profiles set account_type = 'EXTERNAL' where id = $1`, [externalId]);
+    await db.query(
+      `insert into public.profile_workforce_allocation_work_access (profile_id, work_id)
+       values ($1, $2)`,
+      [externalId, workA],
+    );
+    await db.query(
+      `insert into public.user_permission_overrides (profile_id, permission_key, allowed)
+       values
+         ($1, 'rh.allocations.view', true),
+         ($1, 'rh.allocations.create_location', true),
+         ($1, 'rh.allocations.create_area', true),
+         ($1, 'rh.allocations.create_shift', true),
+         ($1, 'rh.allocations.create_work_center', true),
+         ($1, 'rh.allocations.create_position', true)`,
+      [externalId],
+    );
+
+    await asUser(db, "authenticated", adminId);
+    const { rows: createdSimulationA } = await db.query<{ id: string }>(
+      `select public.create_workforce_allocation_simulation($1::uuid) as id`,
+      [workA],
+    );
+    const { rows: createdSimulationB } = await db.query<{ id: string }>(
+      `select public.create_workforce_allocation_simulation($1::uuid) as id`,
+      [workB],
+    );
+    const simulationA = createdSimulationA[0]!.id;
+    const simulationB = createdSimulationB[0]!.id;
+
+    await asSuperUser(db);
+    await db.query(
+      `insert into public.workforce_allocation_simulation_assignments
+         (simulation_id, employee_id, position_id)
+       values ($1, $2, $3)`,
+      [simulationA, hiddenEmployeeId, positionA2],
+    );
+
+    await asUser(db, "authenticated", externalId);
+    const { rows: visibleSimulations } = await db.query<{ id: string }>(
+      `select id from public.workforce_allocation_simulations order by source_work_id`,
+    );
+    expect(visibleSimulations.map((row) => row.id)).toEqual([simulationA]);
+    expect(visibleSimulations.map((row) => row.id)).not.toContain(simulationB);
+
+    const { rows: visibleSubworks } = await db.query<{ id: string; simulation_id: string }>(
+      `select id, simulation_id from public.workforce_allocation_simulation_subworks`,
+    );
+    expect(visibleSubworks).toEqual([{ id: subworkA, simulation_id: simulationA }]);
+
+    const { rows: visibleNodes } = await db.query<{ id: string; simulation_id: string }>(
+      `select id, simulation_id from public.workforce_allocation_simulation_nodes`,
+    );
+    expect(visibleNodes.every((row) => row.simulation_id === simulationA)).toBe(true);
+    expect(visibleNodes.map((row) => row.id)).toEqual(
+      expect.arrayContaining([areaA, shiftA, centerA, positionA1, positionA2]),
+    );
+    expect(visibleNodes.map((row) => row.id)).not.toContain(areaB);
+
+    const { rows: visibleAssignments } = await db.query<{
+      simulation_id: string;
+      employee_id: string;
+    }>(
+      `select simulation_id, employee_id
+         from public.workforce_allocation_simulation_assignments`,
+    );
+    expect(visibleAssignments).toEqual([
+      { simulation_id: simulationA, employee_id: visibleEmployeeId },
+    ]);
+    expect(visibleAssignments.map((row) => row.employee_id)).not.toContain(hiddenEmployeeId);
+    expect(visibleAssignments.map((row) => row.employee_id)).not.toContain(workBEmployeeId);
+
+    // O externo mantém as permissões de criação da Estrutura Atual dentro
+    // das simulações das obras vinculadas ao seu perfil.
+    const { rows: createdSubworkRows } = await db.query<{ id: string }>(
+      `select public.create_workforce_allocation_simulation_subwork(
+         $1::uuid, 'Sub-obra criada pelo externo 181'
+       ) as id`,
+      [simulationA],
+    );
+    const externalSubworkId = createdSubworkRows[0]!.id;
+    const { rows: createdAreaRows } = await db.query<{ id: string }>(
+      `select public.create_workforce_allocation_simulation_node(
+         $1::uuid, $2::uuid, null, 'AREA', 'Área criada pelo externo 181',
+         'Líder 181', 'Encarregado 181'
+       ) as id`,
+      [simulationA, externalSubworkId],
+    );
+    const externalAreaId = createdAreaRows[0]!.id;
+    const { rows: createdShiftRows } = await db.query<{ id: string }>(
+      `select public.create_workforce_allocation_simulation_node(
+         $1::uuid, $2::uuid, $3::uuid, 'SHIFT', 'Turno criado pelo externo 181'
+       ) as id`,
+      [simulationA, externalSubworkId, externalAreaId],
+    );
+    const externalShiftId = createdShiftRows[0]!.id;
+    const { rows: createdCenterRows } = await db.query<{ id: string }>(
+      `select public.create_workforce_allocation_simulation_node(
+         $1::uuid, $2::uuid, $3::uuid, 'WORK_CENTER', 'Centro criado pelo externo 181'
+       ) as id`,
+      [simulationA, externalSubworkId, externalShiftId],
+    );
+    const externalCenterId = createdCenterRows[0]!.id;
+    const { rows: createdPositionRows } = await db.query<{ id: string }>(
+      `select public.create_workforce_allocation_simulation_node(
+         $1::uuid, $2::uuid, $3::uuid, 'POSITION', 'Posição externa 181',
+         null, null, 'Cargo externo 181', 'I'
+       ) as id`,
+      [simulationA, externalSubworkId, externalCenterId],
+    );
+    expect(externalSubworkId).toBeTruthy();
+    expect(externalAreaId).toBeTruthy();
+    expect(externalShiftId).toBeTruthy();
+    expect(externalCenterId).toBeTruthy();
+    expect(createdPositionRows[0]?.id).toBeTruthy();
+
+    await expect(
+      db.query(
+        `select public.create_workforce_allocation_simulation_subwork(
+           $1::uuid, 'Sub-obra fora do escopo 181'
+         )`,
+        [simulationB],
+      ),
+    ).rejects.toThrow(/escopo de acesso/i);
+    await expect(
+      db.query(
+        `select public.create_workforce_allocation_simulation_node(
+           $1::uuid, $2::uuid, null, 'AREA', 'Área fora do escopo 181'
+         )`,
+        [simulationB, subworkB],
+      ),
+    ).rejects.toThrow(/escopo de acesso/i);
+
+    await expect(
+      db.query(`select public.create_workforce_allocation_simulation($1::uuid)`, [workA]),
+    ).rejects.toThrow(/Sem permissão para gerar/i);
+    await expect(
+      db.query(
+        `select public.copy_workforce_allocation_simulation_scope(
+           $1::uuid, 'SUBWORK', $2::uuid
+         )`,
+        [workA, subworkA],
+      ),
+    ).rejects.toThrow(/Sem permissão para copiar/i);
+    await expect(
+      db.query(
+        `select public.update_workforce_allocation_simulation_subwork(
+           $1::uuid, 'Sub-obra alterada 181', true
+         )`,
+        [externalSubworkId],
+      ),
+    ).rejects.toThrow(/Sem permissão para editar sub-obras/i);
+    await expect(
+      db.query(`select public.delete_workforce_allocation_simulation_subwork($1::uuid)`, [
+        subworkA,
+      ]),
+    ).rejects.toThrow(/Sem permissão para excluir sub-obras/i);
+    await expect(
+      db.query(
+        `select public.update_workforce_allocation_simulation_node(
+           $1::uuid, 'Área alterada 181', true, null, null, null, null
+         )`,
+        [externalAreaId],
+      ),
+    ).rejects.toThrow(/Sem permissão para editar itens/i);
+    await expect(
+      db.query(`select public.delete_workforce_allocation_simulation_subtree($1::uuid)`, [
+        externalAreaId,
+      ]),
+    ).rejects.toThrow(/Sem permissão para excluir estrutura/i);
+    await expect(
+      db.query(
+        `select public.assign_employee_workforce_allocation_simulation(
+           $1::uuid, $2::uuid, $3::uuid
+         )`,
+        [simulationA, visibleEmployeeId, createdPositionRows[0]!.id],
+      ),
+    ).rejects.toThrow(/Sem permissão para alocar/i);
+    await expect(
+      db.query(
+        `select public.end_employee_workforce_allocation_simulation($1::uuid, $2::uuid)`,
+        [simulationA, visibleEmployeeId],
+      ),
+    ).rejects.toThrow(/Sem permissão para desalocar/i);
+
+    // Internos continuam lendo todas as simulações e alocações.
+    await asUser(db, "authenticated", adminId);
+    const { rows: internalSimulations } = await db.query<{ id: string }>(
+      `select id
+         from public.workforce_allocation_simulations
+        where id in ($1, $2)
+        order by id`,
+      [simulationA, simulationB],
+    );
+    expect(internalSimulations.map((row) => row.id).sort()).toEqual(
+      [simulationA, simulationB].sort(),
+    );
+    const { rows: internalAssignments } = await db.query<{ employee_id: string }>(
+      `select employee_id
+         from public.workforce_allocation_simulation_assignments
+        where simulation_id = $1
+        order by employee_id`,
+      [simulationA],
+    );
+    expect(internalAssignments.map((row) => row.employee_id).sort()).toEqual(
+      [visibleEmployeeId, hiddenEmployeeId].sort(),
+    );
+  });
+});
+
 describe("exclusão de turno na Estrutura Atual", () => {
   it("exclui um turno recém-criado sem dependentes", async () => {
     await asSuperUser(db);

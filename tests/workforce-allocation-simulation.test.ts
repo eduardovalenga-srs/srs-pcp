@@ -127,6 +127,7 @@ function render(overrides: Partial<Parameters<typeof WorkforceAllocationSimulati
       roleOptions: [],
       assignments: [assignment],
       employees: [employee],
+      canGenerateSimulation: true,
       canAssign: true,
       canCreateSubworks: true,
       canManageSubworks: true,
@@ -238,6 +239,7 @@ describe("simulação da estrutura de alocação", () => {
 
   it("não expõe controles de alteração quando as permissões estão ausentes", () => {
     const markup = render({
+      canGenerateSimulation: false,
       canAssign: false,
       canCreateSubworks: false,
       canManageSubworks: false,
@@ -248,9 +250,50 @@ describe("simulação da estrutura de alocação", () => {
     });
 
     expect(markup).not.toContain("Recriar cópia da obra");
+    expect(markup).not.toContain("Gerar simulação");
     expect(markup).not.toContain("Adicionar área");
     expect(markup).not.toContain("Trocar");
     expect(markup).not.toContain("Editar");
     expect(markup).not.toContain("Excluir");
+  });
+
+  it("oculta gerar/recriar para externos mantendo a criação de estrutura", () => {
+    const markup = render({
+      canGenerateSimulation: false,
+      canAssign: false,
+      canCreateSubworks: true,
+      canManageSubworks: false,
+      canCreate: { AREA: true, SHIFT: true, WORK_CENTER: true, POSITION: true },
+      canEdit: false,
+      canDeactivate: false,
+      canDelete: false,
+    });
+
+    expect(markup).not.toContain("Recriar cópia da obra");
+    expect(markup).not.toContain("Gerar simulação");
+    expect(markup).toContain("Adicionar sub-obra");
+    expect(markup).not.toContain("Trocar");
+    expect(markup).not.toContain("Editar");
+    expect(markup).not.toContain("Excluir");
+  });
+
+  it("não oferece gerar simulação sem permissão quando a obra ainda não tem cópia", () => {
+    const markup = render({
+      simulations: [],
+      subworks: [],
+      nodes: [],
+      assignments: [],
+      canGenerateSimulation: false,
+      canAssign: false,
+      canCreateSubworks: true,
+      canManageSubworks: false,
+      canCreate: { AREA: true, SHIFT: true, WORK_CENTER: true, POSITION: true },
+      canEdit: false,
+      canDeactivate: false,
+      canDelete: false,
+    });
+
+    expect(markup).not.toContain("Gerar simulação");
+    expect(markup).not.toContain("Gere uma cópia para começar");
   });
 });

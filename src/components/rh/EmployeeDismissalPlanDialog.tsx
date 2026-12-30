@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Flag, FlagOff, Loader2 } from "lucide-react";
+import { Flag, FlagOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -14,47 +14,40 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { setEmployeeDismissalPlanAction } from "@/lib/actions/employees.actions";
 import type { EmployeeDismissalPlanSummary } from "@/lib/types/employee";
-import { formatDate } from "@/lib/utils/dates";
-import { dismissalRecommendationFor } from "@/lib/utils/employee-experience";
-
-function milestoneLabel(days: 45 | 90): string {
-  return days === 45 ? "primeiro marco de 45 dias" : "segundo marco de 90 dias";
-}
 
 /**
  * Ação de marcar/desmarcar a intenção de desligamento.
  *
- * A confirmação abre um diálogo com a data recomendada calculada na hora.
+ * Na marcação, o usuário informa manualmente a data prevista e a observação.
  * Marcar não altera `dismissal_date` nem o status do funcionário.
  */
 export function EmployeeDismissalPlanDialog({
   employeeId,
   employeeName,
-  admissionDate,
   status,
   plan,
-  today,
   canManage,
 }: {
   employeeId: string;
   employeeName: string;
-  admissionDate: string | null;
   status: string;
   plan?: EmployeeDismissalPlanSummary;
-  today: string;
   canManage: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState(plan?.note ?? "");
+  const [expectedDismissalDate, setExpectedDismissalDate] = useState(
+    plan?.expected_dismissal_date ?? "",
+  );
   const [pending, startTransition] = useTransition();
   const marked = plan?.status === "OPEN";
-  const recommendation = dismissalRecommendationFor(admissionDate, today);
-  const confirmDisabled = pending || (!marked && !recommendation);
+  const confirmDisabled = pending || (!marked && !expectedDismissalDate);
 
   if (!canManage) return null;
   // Inativos não podem receber uma nova marcação; uma marcação antiga
@@ -68,6 +61,7 @@ export function EmployeeDismissalPlanDialog({
           employeeId,
           marked: !marked,
           note,
+          expectedDismissalDate: marked ? null : expectedDismissalDate,
         });
         if (!result.success) {
           toast.error(result.message);
@@ -108,7 +102,10 @@ export function EmployeeDismissalPlanDialog({
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
-          if (next) setNote(plan?.note ?? "");
+          if (next) {
+            setNote(plan?.note ?? "");
+            setExpectedDismissalDate(plan?.expected_dismissal_date ?? "");
+          }
         }}
       >
         <DialogContent>
@@ -124,50 +121,35 @@ export function EmployeeDismissalPlanDialog({
               A marcação será cancelada. O funcionário continua ativo e a data de demissão não
               será alterada.
             </p>
-          ) : recommendation ? (
-            <div className="space-y-1 rounded border bg-muted/40 p-3 text-sm">
-              <p>
-                <span className="font-medium">Marco:</span> {milestoneLabel(recommendation.milestoneDays)} —{" "}
-                {formatDate(recommendation.milestoneDate)}
-              </p>
-              <p>
-                <span className="font-medium">Desligar até:</span>{" "}
-                {formatDate(recommendation.recommendedDate)} (último dia útil antes do marco)
-              </p>
-              {recommendation.expired ? (
-                <p className="flex items-center gap-1 font-medium text-status-blocked">
-                  <AlertTriangle className="h-4 w-4" aria-hidden />
-                  Data recomendada já vencida.
-                </p>
-              ) : (
-                <p className="text-muted-foreground">
-                  {recommendation.daysUntilRecommended === 0
-                    ? "O prazo recomendado termina hoje."
-                    : `Faltam ${recommendation.daysUntilRecommended} dia(s) corridos até a data recomendada.`}
-                </p>
-              )}
-            </div>
           ) : (
-            <div className="flex items-start gap-2 rounded border border-status-progress bg-status-progress-bg p-3 text-sm text-status-progress">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <p>
-                Este funcionário não tem data de admissão válida. Cadastre a admissão para
-                calcular o prazo de experiência e a data recomendada de desligamento.
-              </p>
-            </div>
-          )}
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor={`dismissal-expected-date-${employeeId}`}>
+                  Data prevista de desligamento
+                </Label>
+                <Input
+                  id={`dismissal-expected-date-${employeeId}`}
+                  type="date"
+                  value={expectedDismissalDate}
+                  onChange={(event) => setExpectedDismissalDate(event.target.value)}
+                  disabled={pending}
+                  required
+                />
+              </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor={`dismissal-note-${employeeId}`}>Observação (opcional)</Label>
-            <Textarea
-              id={`dismissal-note-${employeeId}`}
-              value={note}
-              maxLength={500}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="Informe o motivo ou o responsável pela marcação."
-              disabled={pending}
-            />
-          </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={`dismissal-note-${employeeId}`}>Observação (opcional)</Label>
+                <Textarea
+                  id={`dismissal-note-${employeeId}`}
+                  value={note}
+                  maxLength={500}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder="Informe o motivo ou o responsável pela marcação."
+                  disabled={pending}
+                />
+              </div>
+            </>
+          )}
 
           <DialogFooter>
             <Button

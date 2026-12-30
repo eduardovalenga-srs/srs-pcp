@@ -72,6 +72,7 @@ type Props = {
   roleOptions: WorkforceAllocationRoleOptionRow[];
   assignments: WorkforceAllocationSimulationAssignmentRow[];
   employees: WorkforceBoardEmployee[];
+  canGenerateSimulation: boolean;
   canAssign: boolean;
   canCreateSubworks: boolean;
   canManageSubworks: boolean;
@@ -191,6 +192,7 @@ export function WorkforceAllocationSimulation({
   roleOptions,
   assignments,
   employees,
+  canGenerateSimulation,
   canAssign,
   canCreateSubworks,
   canManageSubworks,
@@ -722,7 +724,7 @@ export function WorkforceAllocationSimulation({
               ))}
             </select>
           </div>
-          {canAssign ? (
+          {canGenerateSimulation ? (
             <Button type="button" onClick={generateSimulation} disabled={pending || !selectedWorkId}>
               {simulation ? "Recriar cópia da obra" : "Gerar simulação"}
             </Button>
@@ -741,7 +743,8 @@ export function WorkforceAllocationSimulation({
         </p>
       ) : !simulation ? (
         <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          {selectedWork?.name ?? "Esta obra"} ainda não possui uma simulação. Gere uma cópia para começar.
+          {selectedWork?.name ?? "Esta obra"} ainda não possui uma simulação.
+          {canGenerateSimulation ? " Gere uma cópia para começar." : ""}
         </p>
       ) : (
         <div className="space-y-4 rounded-lg border p-3 sm:p-4">

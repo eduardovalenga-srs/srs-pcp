@@ -93,31 +93,24 @@ export default async function EmployeeAllocationsPage() {
           .map((employee) => employee.photo_path)
           .filter((path): path is string => Boolean(path));
     const [simulationData, loadedPhotoUrls] = await Promise.all([
-      !external
-        ? Promise.all([
-            getWorkforceAllocationSimulations(client),
-            getWorkforceAllocationSimulationSubworks(client),
-            getWorkforceAllocationSimulationNodes(client),
-            getWorkforceAllocationSimulationAssignments(client),
-          ]).then(
-            ([
-              loadedSimulations,
-              loadedSimulationSubworks,
-              loadedSimulationNodes,
-              loadedSimulationAssignments,
-            ]) => ({
-              simulations: loadedSimulations,
-              subworks: loadedSimulationSubworks,
-              nodes: loadedSimulationNodes,
-              assignments: loadedSimulationAssignments,
-            }),
-          )
-        : Promise.resolve({
-            simulations: [],
-            subworks: [],
-            nodes: [],
-            assignments: [],
-          }),
+      Promise.all([
+        getWorkforceAllocationSimulations(client),
+        getWorkforceAllocationSimulationSubworks(client),
+        getWorkforceAllocationSimulationNodes(client),
+        getWorkforceAllocationSimulationAssignments(client),
+      ]).then(
+        ([
+          loadedSimulations,
+          loadedSimulationSubworks,
+          loadedSimulationNodes,
+          loadedSimulationAssignments,
+        ]) => ({
+          simulations: loadedSimulations,
+          subworks: loadedSimulationSubworks,
+          nodes: loadedSimulationNodes,
+          assignments: loadedSimulationAssignments,
+        }),
+      ),
       photoPaths.length > 0
         ? getEmployeePhotoUrls(client, photoPaths).catch((error: unknown) => {
             // A tela de alocação continua funcional se o Storage estiver indisponível.
@@ -193,7 +186,7 @@ export default async function EmployeeAllocationsPage() {
       <Tabs defaultValue="nova" className="space-y-4">
         <TabsList>
           <TabsTrigger value="nova">Estrutura Atual</TabsTrigger>
-          {!external ? <TabsTrigger value="simulacao">Simulação</TabsTrigger> : null}
+          <TabsTrigger value="simulacao">Simulação</TabsTrigger>
         </TabsList>
         <TabsContent value="nova">
           <WorkforceAllocationBoard
@@ -218,30 +211,31 @@ export default async function EmployeeAllocationsPage() {
             simulatedWorkIds={simulations.map((simulation) => simulation.source_work_id)}
           />
         </TabsContent>
-        {!external ? (
-          <TabsContent value="simulacao">
-            <WorkforceAllocationSimulation
-              works={workforceWorks}
-              simulations={simulations}
-              subworks={simulationSubworks}
-              nodes={simulationNodes}
-              sourceNodes={workforceNodes}
-              roleOptions={workforceRoles}
-              assignments={simulationAssignments}
-              employees={boardEmployees}
-              canAssign={hasPermission(access, "rh.allocations.assign")}
-              canCreateSubworks={
-                hasPermission(access, "rh.subobras.manage") ||
-                hasPermission(access, "rh.allocations.create_location")
-              }
-              canManageSubworks={hasPermission(access, "rh.subobras.manage")}
-              canCreate={canCreateWorkforce}
-              canEdit={hasPermission(access, "rh.allocations.edit")}
-              canDeactivate={hasPermission(access, "rh.allocations.deactivate")}
-              canDelete={hasPermission(access, "rh.allocations.delete")}
-            />
-          </TabsContent>
-        ) : null}
+        <TabsContent value="simulacao">
+          <WorkforceAllocationSimulation
+            works={workforceWorks}
+            simulations={simulations}
+            subworks={simulationSubworks}
+            nodes={simulationNodes}
+            sourceNodes={workforceNodes}
+            roleOptions={workforceRoles}
+            assignments={simulationAssignments}
+            employees={boardEmployees}
+            canGenerateSimulation={
+              !external && hasPermission(access, "rh.allocations.assign")
+            }
+            canAssign={!external && hasPermission(access, "rh.allocations.assign")}
+            canCreateSubworks={
+              hasPermission(access, "rh.subobras.manage") ||
+              hasPermission(access, "rh.allocations.create_location")
+            }
+            canManageSubworks={hasPermission(access, "rh.subobras.manage")}
+            canCreate={canCreateWorkforce}
+            canEdit={hasPermission(access, "rh.allocations.edit")}
+            canDeactivate={hasPermission(access, "rh.allocations.deactivate")}
+            canDelete={hasPermission(access, "rh.allocations.delete")}
+          />
+        </TabsContent>
       </Tabs>
     </>
   );

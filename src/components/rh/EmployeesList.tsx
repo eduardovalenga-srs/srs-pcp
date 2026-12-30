@@ -32,10 +32,7 @@ import {
   toggleDismissalWindow,
 } from "@/lib/utils/employee-list";
 import { todayISODate } from "@/lib/utils/dates";
-import {
-  dismissalRecommendationFor,
-  experiencePhaseFor,
-} from "@/lib/utils/employee-experience";
+import { experiencePhaseFor } from "@/lib/utils/employee-experience";
 import { Button } from "@/components/ui/button";
 import { EmployeeDismissalPlanDialog } from "@/components/rh/EmployeeDismissalPlanDialog";
 import { EmployeePhotoViewer } from "@/components/rh/EmployeePhotoViewer";
@@ -117,29 +114,24 @@ function ExperienceBadge({ employee, today }: { employee: EmployeeListRow; today
   );
 }
 
-/** Data recomendada para a intenção de desligamento marcada. */
-function DismissalRecommendationCell({
-  admissionDate,
+/** Data prevista informada pelo usuário na marcação de desligamento. */
+function DismissalExpectedDateCell({
+  expectedDate,
   today,
 }: {
-  admissionDate: string | null;
+  expectedDate: string | null;
   today: string;
 }) {
-  const recommendation = dismissalRecommendationFor(admissionDate, today);
-  if (!recommendation) {
-    return <span className="text-muted-foreground">Admissão ausente</span>;
+  if (!expectedDate) {
+    return <span className="text-muted-foreground">—</span>;
   }
 
+  const expired = expectedDate < today;
   return (
-    <div className="flex flex-col leading-tight">
-      <span className={recommendation.expired ? "font-medium text-status-blocked" : "font-medium"}>
-        {dateLabel(recommendation.recommendedDate)}
-        {recommendation.expired ? " · vencida" : ""}
-      </span>
-      <span className="text-[11px] text-muted-foreground">
-        {recommendation.milestoneDays} dias · marco {dateLabel(recommendation.milestoneDate)}
-      </span>
-    </div>
+    <span className={expired ? "font-medium text-status-blocked" : "font-medium"}>
+      {dateLabel(expectedDate)}
+      {expired ? " · vencida" : ""}
+    </span>
   );
 }
 
@@ -753,8 +745,8 @@ export function EmployeesList({
                   {!restricted ? (
                     <TableCell className="whitespace-nowrap">
                       {plan?.status === "OPEN" ? (
-                        <DismissalRecommendationCell
-                          admissionDate={employee.admission_date}
+                        <DismissalExpectedDateCell
+                          expectedDate={plan.expected_dismissal_date}
                           today={today}
                         />
                       ) : (
@@ -783,10 +775,8 @@ export function EmployeesList({
                           <EmployeeDismissalPlanDialog
                             employeeId={employee.id}
                             employeeName={employee.name}
-                            admissionDate={employee.admission_date}
                             status={employee.status}
                             plan={plan}
-                            today={today}
                             canManage
                           />
                         ) : null}

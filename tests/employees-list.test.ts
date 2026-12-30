@@ -182,24 +182,28 @@ describe("filterEmployees", () => {
         employee_id: within45.id,
         status: "OPEN" as const,
         note: null,
+        expected_dismissal_date: "2026-03-20",
         updated_at: "2026-02-10T12:00:00Z",
       },
       [within90.id]: {
         employee_id: within90.id,
         status: "OPEN" as const,
         note: null,
+        expected_dismissal_date: "2026-04-20",
         updated_at: "2026-02-10T12:00:00Z",
       },
       [expired.id]: {
         employee_id: expired.id,
         status: "OPEN" as const,
         note: null,
+        expected_dismissal_date: "2026-02-01",
         updated_at: "2026-02-10T12:00:00Z",
       },
       [withoutPlan.id]: {
         employee_id: withoutPlan.id,
         status: "CANCELED" as const,
         note: null,
+        expected_dismissal_date: "2026-03-01",
         updated_at: "2026-02-10T12:00:00Z",
       },
     };
@@ -400,7 +404,7 @@ describe("employeesSheet", () => {
     expect(sheet.dateColumns).toEqual([5, 6, 8]);
   });
 
-  it("exporta a fase de experiência e a recomendação somente para marcados", () => {
+  it("exporta a fase de experiência e a data prevista informada somente para marcados", () => {
     const recent = employee({
       id: "employee-3",
       admission_date: "2026-01-05",
@@ -413,6 +417,7 @@ describe("employeesSheet", () => {
           employee_id: "employee-3",
           status: "OPEN",
           note: "Avaliação reprovada",
+          expected_dismissal_date: "2026-03-10",
           updated_at: "2026-02-10T12:00:00Z",
         },
       },
@@ -420,7 +425,7 @@ describe("employeesSheet", () => {
 
     expect(sheet.rows[0]?.[7]).toBe("45 dias · faltam 9 dia(s)");
     expect(sheet.rows[0]?.[8]).toBeInstanceOf(Date);
-    expect((sheet.rows[0]?.[8] as Date).getDate()).toBe(18);
+    expect((sheet.rows[0]?.[8] as Date).getDate()).toBe(10);
   });
 
   it("exporta remuneração e identifica o salário I-A de referência quando autorizado", () => {
@@ -614,7 +619,7 @@ describe("EmployeesList", () => {
     expect(sheet.dateColumns).toEqual([]);
   });
 
-  it("mostra a fase de experiência e a data recomendada de desligamento", () => {
+  it("mostra a fase de experiência e a data prevista informada no desligamento", () => {
     const recent = employee({
       id: "employee-3",
       admission_date: "2026-01-05",
@@ -630,6 +635,7 @@ describe("EmployeesList", () => {
             employee_id: "employee-3",
             status: "OPEN",
             note: null,
+            expected_dismissal_date: "2026-03-10",
             updated_at: "2026-02-10T12:00:00Z",
           },
         },
@@ -639,7 +645,8 @@ describe("EmployeesList", () => {
     expect(markup).toContain("Experiência 45 dias");
     expect(markup).toContain("faltam 9 dia(s)");
     expect(markup).toContain("Desligamento previsto");
-    expect(markup).toContain("18/02/2026");
+    expect(markup).toContain("10/03/2026");
+    expect(markup).not.toContain("18/02/2026");
     expect(markup).toContain("Desmarcar");
   });
 

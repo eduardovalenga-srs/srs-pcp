@@ -174,6 +174,7 @@ describe("GET /api/export/funcionarios", () => {
         employee_id: "employee-b",
         status: "OPEN",
         note: "Avaliação reprovada",
+        expected_dismissal_date: "2026-03-10",
         updated_at: "2026-02-10T12:00:00Z",
       },
     ]);
@@ -187,7 +188,7 @@ describe("GET /api/export/funcionarios", () => {
     expect(sheet.headers).toContain("Tipo de cobrança");
     expect(sheet.headers).toContain("Desligamento previsto");
     expect(sheet.rows[0][7]).toBe("45 dias · faltam 9 dia(s)");
-    expect(sheet.rows[0][8]).toContain("2026-02-18");
+    expect(sheet.rows[0][8]).toContain("2026-03-10");
     expect(sheet.rows[0][4]).toBe("Mensal");
     expect(sheet.dateColumns).toEqual([5, 6, 8]);
     expect(getEmployeeDismissalPlansMock).toHaveBeenCalledTimes(1);

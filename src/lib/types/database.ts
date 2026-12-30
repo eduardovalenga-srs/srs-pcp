@@ -134,6 +134,7 @@ export type EmployeeDismissalPlanRow = {
   employee_id: string;
   status: EmployeeDismissalPlanStatusValue;
   note: string | null;
+  expected_dismissal_date: string | null;
   closed_at: string | null;
   closed_by: string | null;
   created_at: string;
@@ -1121,6 +1122,7 @@ export type Database = {
           employee_id: string;
           status?: EmployeeDismissalPlanStatusValue;
           note?: string | null;
+          expected_dismissal_date?: string | null;
           closed_at?: string | null;
           closed_by?: string | null;
           created_by?: string | null;
@@ -1129,6 +1131,7 @@ export type Database = {
         Update: Partial<{
           status: EmployeeDismissalPlanStatusValue;
           note: string | null;
+          expected_dismissal_date: string | null;
           closed_at: string | null;
           closed_by: string | null;
           updated_by: string | null;
@@ -2677,6 +2680,7 @@ export type Database = {
           p_employee_id: string;
           p_marked: boolean;
           p_note?: string | null;
+          p_expected_dismissal_date?: string | null;
         };
         Returns: EmployeeDismissalPlanRow;
       };
