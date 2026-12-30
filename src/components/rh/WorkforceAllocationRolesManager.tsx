@@ -6,7 +6,8 @@ import { Loader2, PackageCheck, PackagePlus, Pencil, Plus, Trash2 } from "lucide
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { WorkforceRoleLevelBillingPricesManager } from "@/components/rh/WorkforceRoleLevelBillingPricesManager";
+import { WorkforceHourlySalesManager } from "@/components/rh/WorkforceHourlySalesManager";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -498,6 +499,12 @@ export function WorkforceAllocationRolesManager({
             </form>
           ) : null}
 
+          <Tabs defaultValue="cargos" className="space-y-4">
+            <TabsList>
+              <TabsTrigger value="cargos">Cargos e salários</TabsTrigger>
+              <TabsTrigger value="venda">Venda por hora</TabsTrigger>
+            </TabsList>
+            <TabsContent value="cargos" className="space-y-5">
           {canManage ? (
             <form onSubmit={create} className="grid gap-4 rounded-lg border bg-card p-4 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
@@ -782,16 +789,20 @@ export function WorkforceAllocationRolesManager({
             </section>
           ) : null}
 
-          <WorkforceRoleLevelBillingPricesManager
-            workId={workId}
-            subworks={subworks}
-            roles={roles}
-            prices={billingPrices}
-            costSuggestions={costSuggestions}
-            hoursPerMonth={Number(hours) || 160}
-            assignments={assignments}
-            canManage={canManage}
-          />
+            </TabsContent>
+            <TabsContent value="venda">
+              <WorkforceHourlySalesManager
+                workId={workId}
+                subworks={subworks}
+                roles={roles}
+                prices={billingPrices}
+                costSuggestions={costSuggestions}
+                hoursPerMonth={savedHours}
+                assignments={assignments}
+                canManage={canManage}
+              />
+            </TabsContent>
+          </Tabs>
 
           <Dialog
             open={salaryDraft !== null}

@@ -36,6 +36,7 @@ import {
   calculateProjectedMonthlyBilling,
   calculateSuggestedWorkforceBillingRate,
   countAllocatedEmployeesForWorkforceRoleGroup,
+  DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT,
   getWorkforceBillingPriceStatus,
   isWorkforceBillingPriceEffective,
   WORKFORCE_BILLING_PRICE_STATUS_LABEL,
@@ -79,6 +80,7 @@ export function WorkforceRoleLevelBillingPricesManager({
   assignments,
   costSuggestions,
   canManage,
+  markupPercent = DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT,
 }: {
   workId: string;
   subworks: WorkforceAllocationSubworkRow[];
@@ -88,12 +90,20 @@ export function WorkforceRoleLevelBillingPricesManager({
   assignments: WorkforceAllocationAssignment[];
   costSuggestions: Record<string, WorkforceRoleSubworkCostSuggestion>;
   canManage: boolean;
+  markupPercent?: number;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [draft, setDraft] = useState<PriceDraft | null>(null);
   const [error, setError] = useState("");
   const referenceDate = useMemo(() => todayIso(), []);
+  const appliedMarkup =
+    Number.isFinite(markupPercent) && markupPercent >= 0
+      ? markupPercent
+      : DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT;
+  const markupLabel = appliedMarkup.toLocaleString("pt-BR", {
+    maximumFractionDigits: 2,
+  });
 
   const workSubworks = useMemo(
     () => subworks.filter((subwork) => subwork.work_id === workId),
@@ -207,7 +217,9 @@ export function WorkforceRoleLevelBillingPricesManager({
 
   function suggestedRate(roleId: string, subworkId: string): number | null {
     const cost = costSuggestionByKey.get(workforceRoleSubworkCostKey(roleId, subworkId));
-    return cost ? calculateSuggestedWorkforceBillingRate(cost.hourlyCost) : null;
+    return cost
+      ? calculateSuggestedWorkforceBillingRate(cost.hourlyCost, appliedMarkup)
+      : null;
   }
 
   function openCreate(groupKey?: string) {
@@ -318,10 +330,11 @@ export function WorkforceRoleLevelBillingPricesManager({
     <section className="space-y-4 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl space-y-1">
-          <h2 className="font-semibold">Preços de venda por hora e nível</h2>
+          <h2 className="font-semibold">Preços cadastrados e projeção mensal</h2>
           <p className="text-sm text-muted-foreground">
-            O preço sugerido é o custo-hora do nível na sub-obra acrescido de 11,11%. Você pode
-            ajustar o valor. Os EPIs considerados pertencem à lista global do cargo.
+            Gerencie vigências e status dos preços. A sugestão é o custo-hora do nível na sub-obra
+            acrescido do markup informado acima ({markupLabel}%). Os EPIs considerados pertencem à
+            lista global do cargo.
           </p>
         </div>
         {canManage ? (
@@ -452,7 +465,8 @@ export function WorkforceRoleLevelBillingPricesManager({
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Editar preço por nível" : "Novo preço por nível"}</DialogTitle>
             <DialogDescription>
-              O preço inicial é sugerido como custo-hora × 1,1111. O valor pode ser editado antes de salvar.
+              O preço inicial é sugerido como custo-hora acrescido do markup informado acima
+              ({markupLabel}%). O valor pode ser editado antes de salvar.
             </DialogDescription>
           </DialogHeader>
           {draft ? (
@@ -518,7 +532,7 @@ export function WorkforceRoleLevelBillingPricesManager({
                   <div className="grid gap-2 sm:grid-cols-3">
                     <div><div className="text-xs text-muted-foreground">Custo mensal</div><div className="font-medium">{formatCurrency(selectedCost.monthlyCost)}</div></div>
                     <div><div className="text-xs text-muted-foreground">Custo por hora ({selectedCost.hoursPerMonth}h)</div><div className="font-medium">{formatCurrency(selectedCost.hourlyCost)}/h</div></div>
-                    <div><div className="text-xs text-muted-foreground">Sugestão +11,11%</div><div className="font-medium">{selectedSuggestedRate === null ? "—" : `${formatCurrency(selectedSuggestedRate)}/h`}</div></div>
+                    <div><div className="text-xs text-muted-foreground">Sugestão +{markupLabel}%</div><div className="font-medium">{selectedSuggestedRate === null ? "—" : `${formatCurrency(selectedSuggestedRate)}/h`}</div></div>
                     {selectedCost.epiIncomplete ? (
                       <p className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-3">
                         {selectedCost.epiDataAvailable

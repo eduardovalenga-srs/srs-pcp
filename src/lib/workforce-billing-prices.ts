@@ -29,10 +29,50 @@ export const WORKFORCE_BILLING_PRICE_STATUS_LABEL: Record<
   INATIVO: "Inativo",
 };
 
-/** Acrescenta 11,11% sobre o custo-hora, arredondando o preço de venda em centavos. */
-export function calculateSuggestedWorkforceBillingRate(hourlyCost: number): number | null {
-  if (!Number.isFinite(hourlyCost) || hourlyCost < 0) return null;
-  return roundMoney(hourlyCost * 1.1111);
+export const DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT = 11.11;
+
+/**
+ * Acrescenta o markup informado (em pontos percentuais) sobre o custo-hora,
+ * arredondando o preço de venda em centavos. O padrão preserva os 11,11%
+ * históricos do cadastro de preços.
+ */
+export function calculateSuggestedWorkforceBillingRate(
+  hourlyCost: number,
+  markupPercent: number = DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT,
+): number | null {
+  if (
+    !Number.isFinite(hourlyCost) ||
+    hourlyCost < 0 ||
+    !Number.isFinite(markupPercent) ||
+    markupPercent < 0
+  ) {
+    return null;
+  }
+  return roundMoney(hourlyCost * (1 + markupPercent / 100));
+}
+
+export type WorkforceHourlySalesScenario = {
+  costPerHour: number;
+  suggestedRate: number | null;
+};
+
+/** Projeta custo-hora e venda sugerida nos dois cenários de jornada da planilha. */
+export function calculateWorkforceHourlySalesScenarios(
+  monthlyCost: number,
+  markupPercent: number = DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT,
+): { hours160: WorkforceHourlySalesScenario; hours180: WorkforceHourlySalesScenario } | null {
+  if (!Number.isFinite(monthlyCost) || monthlyCost < 0) return null;
+  const scenario = (hours: number): WorkforceHourlySalesScenario => {
+    const costPerHour = roundMoney(monthlyCost / hours);
+    return {
+      costPerHour,
+      suggestedRate: calculateSuggestedWorkforceBillingRate(costPerHour, markupPercent),
+    };
+  };
+  return {
+    hours160: scenario(160),
+    hours180: scenario(180),
+  };
 }
 
 export function workforceRoleSubworkCostKey(roleId: string, subworkId: string): string {
@@ -42,6 +82,11 @@ export function workforceRoleSubworkCostKey(roleId: string, subworkId: string): 
 export type WorkforceRoleSubworkCostSuggestion = {
   roleId: string;
   subworkId: string;
+  baseSalary: number;
+  charges: number;
+  benefits: number;
+  otherExpenses: number;
+  epiCost: number;
   monthlyCost: number;
   hourlyCost: number;
   hoursPerMonth: number;
@@ -106,6 +151,11 @@ export function buildWorkforceRoleSubworkCostSuggestions(input: {
       result.set(workforceRoleSubworkCostKey(role.id, subwork.id), {
         roleId: role.id,
         subworkId: subwork.id,
+        baseSalary: cost.baseSalary,
+        charges: cost.charges,
+        benefits: cost.benefits,
+        otherExpenses: cost.otherExpenses,
+        epiCost: roundMoney(epi),
         monthlyCost,
         hourlyCost: roundMoney(monthlyCost / totalHours),
         hoursPerMonth: totalHours,
