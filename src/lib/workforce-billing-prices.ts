@@ -87,14 +87,17 @@ export type WorkforceRoleSubworkCostSuggestion = {
   benefits: number;
   otherExpenses: number;
   epiCost: number;
+  /** Rateio médio por funcionário alocado no nível/sub-obra (DRE de despesas gerais). */
+  rateioCost: number;
   monthlyCost: number;
   hourlyCost: number;
   hoursPerMonth: number;
   epiIncomplete: boolean;
   epiDataAvailable: boolean;
+  rateioDataAvailable: boolean;
 };
 
-/** Calcula o custo mensal/hora usando itens efetivos e EPIs globais do cargo. */
+/** Calcula o custo mensal/hora usando itens efetivos, EPIs globais e rateio do cargo. */
 export function buildWorkforceRoleSubworkCostSuggestions(input: {
   roles: readonly WorkforceAllocationRoleRow[];
   subworks: readonly WorkforceAllocationSubworkRow[];
@@ -104,6 +107,8 @@ export function buildWorkforceRoleSubworkCostSuggestions(input: {
   roleEpis: readonly WorkforceRoleEpiRow[];
   subworkSalaries?: readonly WorkforceAllocationRoleSubworkSalaryRow[];
   epiDataAvailable?: boolean;
+  rateioByRoleSubwork?: ReadonlyMap<string, number>;
+  rateioDataAvailable?: boolean;
 }): Map<string, WorkforceRoleSubworkCostSuggestion> {
   const epiCosts = calculateRoleEpiMonthlyCosts({
     epis: input.epis,
@@ -146,9 +151,11 @@ export function buildWorkforceRoleSubworkCostSuggestions(input: {
         hoursPerMonth,
       });
       const epi = epiCosts.costsByRole.get(role.id) ?? 0;
-      const monthlyCost = roundMoney(cost.monthlyTotal + epi);
+      const key = workforceRoleSubworkCostKey(role.id, subwork.id);
+      const rateio = roundMoney(input.rateioByRoleSubwork?.get(key) ?? 0);
+      const monthlyCost = roundMoney(cost.monthlyTotal + epi + rateio);
       const totalHours = hoursPerMonth > 0 ? hoursPerMonth : 160;
-      result.set(workforceRoleSubworkCostKey(role.id, subwork.id), {
+      result.set(key, {
         roleId: role.id,
         subworkId: subwork.id,
         baseSalary: cost.baseSalary,
@@ -156,12 +163,14 @@ export function buildWorkforceRoleSubworkCostSuggestions(input: {
         benefits: cost.benefits,
         otherExpenses: cost.otherExpenses,
         epiCost: roundMoney(epi),
+        rateioCost: rateio,
         monthlyCost,
         hourlyCost: roundMoney(monthlyCost / totalHours),
         hoursPerMonth: totalHours,
         epiIncomplete:
           Boolean(epiCosts.unpricedByRole.get(role.id)) || !(input.epiDataAvailable ?? true),
         epiDataAvailable: input.epiDataAvailable ?? true,
+        rateioDataAvailable: input.rateioDataAvailable ?? Boolean(input.rateioByRoleSubwork),
       });
     }
   }

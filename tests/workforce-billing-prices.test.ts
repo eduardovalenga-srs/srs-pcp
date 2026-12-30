@@ -148,9 +148,60 @@ describe("preço de faturamento por hora", () => {
       benefits: 200,
       otherExpenses: 0,
       epiCost: 0,
+      rateioCost: 0,
       monthlyCost: 1300,
       hourlyCost: 8.13,
       hoursPerMonth: 160,
+      rateioDataAvailable: false,
+    });
+  });
+
+  it("soma o rateio por nível/sub-obra ao custo mensal e à sugestão", () => {
+    const stamp = {
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      created_by: null,
+      updated_by: null,
+    };
+    const suggestions = buildWorkforceRoleSubworkCostSuggestions({
+      roles: [
+        {
+          id: ROLE_A,
+          work_id: WORK_ID,
+          subwork_id: null,
+          name: "Serralheiro",
+          level: "I-A",
+          description: null,
+          base_salary: 1000,
+          active: true,
+          ...stamp,
+        },
+      ],
+      subworks: [
+        {
+          id: SUBWORK_A,
+          work_id: WORK_ID,
+          name: "Sub-obra A",
+          active: true,
+          sort_order: 0,
+          ...stamp,
+        },
+      ],
+      items: [],
+      hoursByWork: { [WORK_ID]: 160 },
+      epis: [],
+      roleEpis: [],
+      rateioByRoleSubwork: new Map([[`${ROLE_A}::${SUBWORK_A}`, 300]]),
+      rateioDataAvailable: true,
+    });
+
+    const suggestion = suggestions.get(`${ROLE_A}::${SUBWORK_A}`);
+    expect(suggestion).toMatchObject({
+      baseSalary: 1000,
+      rateioCost: 300,
+      monthlyCost: 1300,
+      hourlyCost: 8.13,
+      rateioDataAvailable: true,
     });
   });
 

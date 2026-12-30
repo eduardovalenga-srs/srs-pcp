@@ -17,11 +17,21 @@ import {
   getWorkforceAllocationWorks,
 } from "@/lib/repositories/workforce-allocation.repository";
 import { getWorkforceCostManagementData } from "@/lib/repositories/workforce-cost.repository";
+import {
+  getActiveWorkforceEmployeeIds,
+  getWorkforceAllocationExpenses,
+} from "@/lib/repositories/workforce-allocation-expense.repository";
 import { getWorkforceEpis, getWorkforceRoleEpis } from "@/lib/repositories/workforce-epi.repository";
+import {
+  buildWorkforceAllocationExpenseDre,
+  getWorkforceAllocationExpenseAmountsByRoleSubwork,
+  type WorkforceAllocationExpenseDreEmployee,
+} from "@/lib/workforce-allocation-expenses";
 import {
   buildWorkforceRoleSubworkCostSuggestions,
   type WorkforceRoleSubworkCostSuggestion,
 } from "@/lib/workforce-billing-prices";
+import { todayIso } from "@/lib/workforce-costs";
 import type {
   WorkforceAllocationRoleBillingPriceRow,
   WorkforceAllocationRoleRow,
@@ -62,7 +72,9 @@ export default async function WorkforceRolesPage() {
     const canViewCosts =
       hasPermission(user.access, "rh.costs.view") ||
       hasPermission(user.access, "rh.costs.manage");
-    const [works, subworks, roles, settings, prices, assignments, epis, roleEpis, costData, subworkSalaries] = await Promise.all([
+    const canViewRateio = canViewCosts && hasPermission(user.access, "rh.despesas.view");
+    const referenceDate = todayIso();
+    const [works, subworks, roles, settings, prices, assignments, epis, roleEpis, costData, subworkSalaries, expenses, activeEmployeeIds] = await Promise.all([
       getWorkforceAllocationWorks(client),
       getWorkforceAllocationSubworks(client),
       getWorkforceAllocationRoles(client),
@@ -73,6 +85,8 @@ export default async function WorkforceRolesPage() {
       canViewEpis ? getWorkforceRoleEpis(client) : Promise.resolve([]),
       canViewCosts ? getWorkforceCostManagementData(client) : Promise.resolve(null),
       getWorkforceRoleSubworkSalaries(client),
+      canViewRateio ? getWorkforceAllocationExpenses(client) : Promise.resolve([]),
+      canViewRateio ? getActiveWorkforceEmployeeIds(client) : Promise.resolve(new Set<string>()),
     ]);
     newWorks = works;
     newSubworks = subworks;
@@ -86,6 +100,33 @@ export default async function WorkforceRolesPage() {
       settings.map((setting) => [setting.work_id, Number(setting.hours_per_month)]),
     );
     if (costData) {
+      let rateioByRoleSubwork = new Map<string, number>();
+      if (canViewRateio) {
+        const dreEmployees: WorkforceAllocationExpenseDreEmployee[] = assignments
+          .filter((assignment) => activeEmployeeIds.has(assignment.employeeId))
+          .map((assignment) => ({
+            id: assignment.employeeId,
+            workforce_assignment: {
+              workId: assignment.workId,
+              subworkId: assignment.subworkId,
+              roleId: assignment.roleId,
+            },
+          }));
+        const expenseDre = buildWorkforceAllocationExpenseDre({
+          expenses,
+          works,
+          subworks,
+          roles,
+          billingPrices: prices,
+          employees: dreEmployees,
+          hoursByWork: newHoursByWork,
+          referenceDate,
+        });
+        rateioByRoleSubwork = getWorkforceAllocationExpenseAmountsByRoleSubwork({
+          result: expenseDre,
+          employees: dreEmployees,
+        });
+      }
       const suggestions = buildWorkforceRoleSubworkCostSuggestions({
         roles,
         subworks,
@@ -95,6 +136,8 @@ export default async function WorkforceRolesPage() {
         roleEpis,
         subworkSalaries,
         epiDataAvailable: canViewEpis,
+        rateioByRoleSubwork,
+        rateioDataAvailable: canViewRateio,
       });
       newCostSuggestions = Object.fromEntries(suggestions);
     }

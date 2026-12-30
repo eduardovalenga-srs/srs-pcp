@@ -771,6 +771,35 @@ export function getWorkforceAllocationExpenseAmountsBySubwork(
   return amounts;
 }
 
+/**
+ * Média mensal de rateio por funcionário alocado em cada nível/sub-obra.
+ * O DRE distribui o rateio por funcionário; a tabela de cargos representa o
+ * custo de uma posição em cada nível, portanto usa a média daquele nível.
+ */
+export function getWorkforceAllocationExpenseAmountsByRoleSubwork(input: {
+  result: WorkforceAllocationExpenseDreResult;
+  employees: readonly WorkforceAllocationExpenseDreEmployee[];
+}): Map<string, number> {
+  const totalByKey = new Map<string, number>();
+  const countByKey = new Map<string, number>();
+
+  for (const employee of input.employees) {
+    const assignment = employee.workforce_assignment;
+    if (!assignment?.roleId || !assignment.subworkId) continue;
+    const key = `${assignment.roleId}::${assignment.subworkId}`;
+    const amount = input.result.employeeAllocationById[employee.id] ?? 0;
+    totalByKey.set(key, roundCents((totalByKey.get(key) ?? 0) + amount));
+    countByKey.set(key, (countByKey.get(key) ?? 0) + 1);
+  }
+
+  const result = new Map<string, number>();
+  for (const [key, total] of totalByKey) {
+    const count = countByKey.get(key) ?? 0;
+    if (count > 0) result.set(key, roundCents(total / count));
+  }
+  return result;
+}
+
 /** Nomes dos cargos lógicos selecionados, usados na tabela de cadastro. */
 export function getSelectedRoleGroupNames(input: {
   allRoles: boolean;

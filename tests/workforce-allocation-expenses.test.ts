@@ -11,8 +11,10 @@ import {
   buildWorkforceAllocationExpenseDre,
   formatWorkforceExpenseAccountLabel,
   getSelectedRoleGroupNames,
+  getWorkforceAllocationExpenseAmountsByRoleSubwork,
   getWorkforceAllocationExpenseStatus,
   type WorkforceAllocationExpense,
+  type WorkforceAllocationExpenseDreEmployee,
 } from "@/lib/workforce-allocation-expenses";
 
 const REFERENCE_DATE = "2026-12-15";
@@ -852,6 +854,57 @@ describe("despesas de rateio — cálculo por faturamento projetado", () => {
       "emp-global": 150,
       "emp-painter": 150,
     });
+  });
+});
+
+describe("despesas de rateio — rateio médio por cargo e sub-obra", () => {
+  it("calcula a média mensal por funcionário alocado em cada nível/sub-obra", () => {
+    const employees: WorkforceAllocationExpenseDreEmployee[] = [
+      {
+        id: "emp-a1",
+        workforce_assignment: { workId: "work-a", subworkId: "sub-a", roleId: "role-ia" },
+      },
+      {
+        id: "emp-a2",
+        workforce_assignment: { workId: "work-a", subworkId: "sub-a", roleId: "role-ia" },
+      },
+      {
+        id: "emp-b1",
+        workforce_assignment: { workId: "work-a", subworkId: "sub-a", roleId: "role-ib" },
+      },
+      {
+        id: "emp-other-subwork",
+        workforce_assignment: { workId: "work-a", subworkId: "sub-b", roleId: "role-ia" },
+      },
+    ];
+    const result = buildWorkforceAllocationExpenseDre({
+      expenses: [
+        expense({
+          id: "e-fixed",
+          value: 300,
+          subwork_ids: ["sub-a", "sub-b"],
+        }),
+      ],
+      works: [work("work-a", "Obra A")],
+      subworks: [
+        subwork("sub-a", "work-a", "Sub A"),
+        subwork("sub-b", "work-a", "Sub B"),
+      ],
+      roles: [
+        role({ id: "role-ia", work_id: "work-a", level: "I-A" }),
+        role({ id: "role-ib", work_id: "work-a", level: "I-B" }),
+      ],
+      billingPrices: [],
+      employees,
+      referenceDate: REFERENCE_DATE,
+    });
+
+    const rateio = getWorkforceAllocationExpenseAmountsByRoleSubwork({ result, employees });
+    // 300 dividido entre sub-a (150 / 3 funcionários = 50) e sub-b (150 / 1 = 150).
+    expect(rateio.get("role-ia::sub-a")).toBe(50);
+    expect(rateio.get("role-ib::sub-a")).toBe(50);
+    expect(rateio.get("role-ia::sub-b")).toBe(150);
+    expect(rateio.has("role-ib::sub-b")).toBe(false);
   });
 });
 

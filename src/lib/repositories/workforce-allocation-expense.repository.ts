@@ -93,25 +93,29 @@ export async function getWorkforceAllocationExpenseManagementData(
   return { works, subworks, roles, expenses };
 }
 
+export async function getActiveWorkforceEmployeeIds(
+  client: SupabaseServer,
+): Promise<Set<string>> {
+  const { data, error } = await client.from("employees").select("id").eq("status", "ATIVO");
+  assertOk(error, "Não foi possível carregar os funcionários ativos");
+  return new Set((data ?? []).map((row) => row.id as string));
+}
+
 export async function getWorkforceAllocationExpenseDreInput(
   client: SupabaseServer,
 ): Promise<WorkforceAllocationExpenseDreInput> {
-  const [works, subworks, roles, expenses, billingPrices, activeEmployeeResult, assignments, settings] =
+  const [works, subworks, roles, expenses, billingPrices, assignments, settings, activeEmployeeIds] =
     await Promise.all([
       getWorkforceAllocationWorks(client),
       getWorkforceAllocationSubworks(client),
       getWorkforceAllocationRoles(client),
       getWorkforceAllocationExpenses(client),
       getWorkforceAllocationRoleBillingPrices(client),
-      client.from("employees").select("id").eq("status", "ATIVO"),
       getActiveWorkforceAllocationAssignments(client),
       getWorkforceAllocationCostSettings(client),
+      getActiveWorkforceEmployeeIds(client),
     ]);
-  assertOk(activeEmployeeResult.error, "Não foi possível carregar os funcionários ativos");
 
-  const activeEmployeeIds = new Set(
-    (activeEmployeeResult.data ?? []).map((employee) => employee.id as string),
-  );
   const employees: WorkforceAllocationExpenseDreEmployee[] = assignments
     .filter(
       (assignment) =>

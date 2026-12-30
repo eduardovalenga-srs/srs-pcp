@@ -80,7 +80,7 @@ export function WorkforceRoleLevelBillingPricesManager({
   assignments,
   costSuggestions,
   canManage,
-  markupPercent = DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT,
+  markupPercentByGroupKey = {},
 }: {
   workId: string;
   subworks: WorkforceAllocationSubworkRow[];
@@ -90,20 +90,13 @@ export function WorkforceRoleLevelBillingPricesManager({
   assignments: WorkforceAllocationAssignment[];
   costSuggestions: Record<string, WorkforceRoleSubworkCostSuggestion>;
   canManage: boolean;
-  markupPercent?: number;
+  markupPercentByGroupKey?: Readonly<Record<string, number>>;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [draft, setDraft] = useState<PriceDraft | null>(null);
   const [error, setError] = useState("");
   const referenceDate = useMemo(() => todayIso(), []);
-  const appliedMarkup =
-    Number.isFinite(markupPercent) && markupPercent >= 0
-      ? markupPercent
-      : DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT;
-  const markupLabel = appliedMarkup.toLocaleString("pt-BR", {
-    maximumFractionDigits: 2,
-  });
 
   const workSubworks = useMemo(
     () => subworks.filter((subwork) => subwork.work_id === workId),
@@ -215,10 +208,25 @@ export function WorkforceRoleLevelBillingPricesManager({
     );
   }
 
+  function markupForRole(roleId: string | null | undefined): number {
+    const role = roleId ? roleById.get(roleId) : undefined;
+    if (!role) return DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT;
+    const candidate = markupPercentByGroupKey[workforceRoleGroupKey(role)];
+    return typeof candidate === "number" && Number.isFinite(candidate) && candidate >= 0
+      ? candidate
+      : DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT;
+  }
+
+  function markupLabelForRole(roleId: string | null | undefined): string {
+    return markupForRole(roleId).toLocaleString("pt-BR", {
+      maximumFractionDigits: 2,
+    });
+  }
+
   function suggestedRate(roleId: string, subworkId: string): number | null {
     const cost = costSuggestionByKey.get(workforceRoleSubworkCostKey(roleId, subworkId));
     return cost
-      ? calculateSuggestedWorkforceBillingRate(cost.hourlyCost, appliedMarkup)
+      ? calculateSuggestedWorkforceBillingRate(cost.hourlyCost, markupForRole(roleId))
       : null;
   }
 
@@ -322,6 +330,7 @@ export function WorkforceRoleLevelBillingPricesManager({
     ? costSuggestionByKey.get(workforceRoleSubworkCostKey(draft.roleId, draft.subworkId))
     : undefined;
   const selectedSuggestedRate = draft ? suggestedRate(draft.roleId, draft.subworkId) : null;
+  const selectedMarkupLabel = draft ? markupLabelForRole(draft.roleId) : null;
   const canCreate = workRoleGroups.some((group) =>
     group.roles.some((role) => eligibleSubworks(role.id).length > 0),
   );
@@ -333,8 +342,8 @@ export function WorkforceRoleLevelBillingPricesManager({
           <h2 className="font-semibold">Preços cadastrados e projeção mensal</h2>
           <p className="text-sm text-muted-foreground">
             Gerencie vigências e status dos preços. A sugestão é o custo-hora do nível na sub-obra
-            acrescido do markup informado acima ({markupLabel}%). Os EPIs considerados pertencem à
-            lista global do cargo.
+            acrescido do markup definido para o cargo na tabela de venda. Os EPIs considerados
+            pertencem à lista global do cargo.
           </p>
         </div>
         {canManage ? (
@@ -465,8 +474,9 @@ export function WorkforceRoleLevelBillingPricesManager({
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Editar preço por nível" : "Novo preço por nível"}</DialogTitle>
             <DialogDescription>
-              O preço inicial é sugerido como custo-hora acrescido do markup informado acima
-              ({markupLabel}%). O valor pode ser editado antes de salvar.
+              O preço inicial é sugerido como custo-hora acrescido do markup do cargo
+              {selectedMarkupLabel ? ` (${selectedMarkupLabel}%)` : ""}. O valor pode ser editado
+              antes de salvar.
             </DialogDescription>
           </DialogHeader>
           {draft ? (
@@ -532,7 +542,7 @@ export function WorkforceRoleLevelBillingPricesManager({
                   <div className="grid gap-2 sm:grid-cols-3">
                     <div><div className="text-xs text-muted-foreground">Custo mensal</div><div className="font-medium">{formatCurrency(selectedCost.monthlyCost)}</div></div>
                     <div><div className="text-xs text-muted-foreground">Custo por hora ({selectedCost.hoursPerMonth}h)</div><div className="font-medium">{formatCurrency(selectedCost.hourlyCost)}/h</div></div>
-                    <div><div className="text-xs text-muted-foreground">Sugestão +{markupLabel}%</div><div className="font-medium">{selectedSuggestedRate === null ? "—" : `${formatCurrency(selectedSuggestedRate)}/h`}</div></div>
+                    <div><div className="text-xs text-muted-foreground">Sugestão +{selectedMarkupLabel ?? "—"}%</div><div className="font-medium">{selectedSuggestedRate === null ? "—" : `${formatCurrency(selectedSuggestedRate)}/h`}</div></div>
                     {selectedCost.epiIncomplete ? (
                       <p className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-3">
                         {selectedCost.epiDataAvailable

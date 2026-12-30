@@ -18,6 +18,7 @@ import {
   groupWorkforceRolesByCargo,
   type WorkforceAllocationAssignment,
   type WorkforceAllocationRole,
+  type WorkforceRoleGroup,
 } from "@/lib/types/workforce-allocation";
 import { toNumber } from "@/lib/utils/formatting";
 import {
@@ -50,13 +51,31 @@ type SalesCell = {
   baselineActive: string;
 };
 
+type SalesGroupRow = {
+  group: WorkforceRoleGroup<WorkforceAllocationRole>;
+  markupDraft: string;
+  markupPercent: number | null;
+  markupLabel: string;
+  cells: SalesCell[];
+};
+
 function editableNumber(value: number): string {
   return value.toFixed(2).replace(".", ",");
+}
+
+function defaultMarkupDraft(): string {
+  return editableNumber(DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT);
 }
 
 function parseMarkup(value: string): number | null {
   const parsed = toNumber(value);
   return parsed !== null && parsed >= 0 ? parsed : null;
+}
+
+function formatMarkupLabel(markupPercent: number | null): string {
+  return markupPercent === null
+    ? "—"
+    : `${markupPercent.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
 }
 
 function suggestedForHours(
@@ -87,9 +106,7 @@ export function WorkforceHourlySalesManager({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [markupDraft, setMarkupDraft] = useState(() =>
-    editableNumber(DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT),
-  );
+  const [markupDrafts, setMarkupDrafts] = useState<Record<string, string>>({});
   const [subworkChoice, setSubworkChoice] = useState("");
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const referenceDate = useMemo(() => todayIso(), []);
@@ -101,13 +118,13 @@ export function WorkforceHourlySalesManager({
   const selectedSubwork =
     activeSubworks.find((subwork) => subwork.id === subworkChoice) ?? activeSubworks[0];
 
-  const markupPercent = parseMarkup(markupDraft);
   const activeScenario: 160 | 180 = hoursPerMonth >= 170 ? 180 : 160;
   const configuredHours = activeScenario;
-  const markupLabel =
-    markupPercent === null
-      ? "—"
-      : `${markupPercent.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+
+  const workRoleGroups = useMemo(
+    () => groupWorkforceRolesByCargo(roles.filter((role) => role.work_id === workId)),
+    [roles, workId],
+  );
 
   const workRoles = useMemo(
     () =>
@@ -122,62 +139,79 @@ export function WorkforceHourlySalesManager({
   );
   const groups = useMemo(() => groupWorkforceRolesByCargo(workRoles), [workRoles]);
 
-  const groupRows = useMemo(
+  const groupRows = useMemo<SalesGroupRow[]>(
     () =>
-      groups.map((group) => ({
-        group,
-        cells: group.roles.map((role): SalesCell => {
-          const key = workforceRoleSubworkCostKey(role.id, selectedSubwork?.id ?? "");
-          const cost = selectedSubwork
-            ? costSuggestions[workforceRoleSubworkCostKey(role.id, selectedSubwork.id)]
-            : undefined;
-          const effectivePrice = selectedSubwork
-            ? resolveEffectiveWorkforceBillingPrice({
-                roleIds: [role.id],
-                subworkId: selectedSubwork.id,
-                prices,
-                referenceDate,
-              })
-            : null;
-          const savedRate = effectivePrice
-            ? roundMoney(Number(effectivePrice.hourly_rate))
-            : null;
-          const scenarios = cost
-            ? calculateWorkforceHourlySalesScenarios(
-                cost.monthlyCost,
-                markupPercent ?? Number.NaN,
-              )
-            : null;
-          const suggestedActive =
-            scenarios?.[activeScenario === 160 ? "hours160" : "hours180"].suggestedRate ?? null;
-          const baselineActive =
-            savedRate !== null
-              ? editableNumber(savedRate)
-              : suggestedActive !== null
-                ? editableNumber(suggestedActive)
-                : "";
-          return {
-            key,
-            role,
-            cost,
-            effectivePrice,
-            savedRate,
-            scenarios,
-            suggestedActive,
-            baselineActive,
-          };
-        }),
-      })),
+      groups.map((group) => {
+        const markupDraft = markupDrafts[group.key] ?? defaultMarkupDraft();
+        const markupPercent = parseMarkup(markupDraft);
+        const markupLabel = formatMarkupLabel(markupPercent);
+        const groupMarkup = markupPercent ?? Number.NaN;
+
+        return {
+          group,
+          markupDraft,
+          markupPercent,
+          markupLabel,
+          cells: group.roles.map((role): SalesCell => {
+            const key = workforceRoleSubworkCostKey(role.id, selectedSubwork?.id ?? "");
+            const cost = selectedSubwork
+              ? costSuggestions[workforceRoleSubworkCostKey(role.id, selectedSubwork.id)]
+              : undefined;
+            const effectivePrice = selectedSubwork
+              ? resolveEffectiveWorkforceBillingPrice({
+                  roleIds: [role.id],
+                  subworkId: selectedSubwork.id,
+                  prices,
+                  referenceDate,
+                })
+              : null;
+            const savedRate = effectivePrice
+              ? roundMoney(Number(effectivePrice.hourly_rate))
+              : null;
+            const scenarios = cost
+              ? calculateWorkforceHourlySalesScenarios(cost.monthlyCost, groupMarkup)
+              : null;
+            const suggestedActive =
+              scenarios?.[activeScenario === 160 ? "hours160" : "hours180"].suggestedRate ?? null;
+            const baselineActive =
+              savedRate !== null
+                ? editableNumber(savedRate)
+                : suggestedActive !== null
+                  ? editableNumber(suggestedActive)
+                  : "";
+            return {
+              key,
+              role,
+              cost,
+              effectivePrice,
+              savedRate,
+              scenarios,
+              suggestedActive,
+              baselineActive,
+            };
+          }),
+        };
+      }),
     [
       activeScenario,
       costSuggestions,
       groups,
-      markupPercent,
+      markupDrafts,
       prices,
       referenceDate,
       selectedSubwork,
     ],
   );
+
+  const markupPercentByGroupKey = useMemo(() => {
+    const result: Record<string, number> = {};
+    for (const group of workRoleGroups) {
+      const draft = markupDrafts[group.key] ?? defaultMarkupDraft();
+      result[group.key] =
+        parseMarkup(draft) ?? DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT;
+    }
+    return result;
+  }, [markupDrafts, workRoleGroups]);
 
   const visibleCells = useMemo(
     () => groupRows.flatMap((row) => row.cells),
@@ -213,9 +247,24 @@ export function WorkforceHourlySalesManager({
 
   const savedCount = visibleCells.filter((cell) => cell.effectivePrice).length;
   const incompleteEpi = visibleCells.some((cell) => cell.cost?.epiIncomplete);
+  const rateioUnavailable = visibleCells.some(
+    (cell) => Boolean(cell.cost) && !cell.cost?.rateioDataAvailable,
+  );
 
   function changeOverride(key: string, value: string) {
     setOverrides((current) => ({ ...current, [key]: value }));
+  }
+
+  function changeMarkup(groupKey: string, value: string) {
+    setMarkupDrafts((current) => ({ ...current, [groupKey]: value }));
+  }
+
+  function normalizeMarkup(groupKey: string) {
+    setMarkupDrafts((current) => {
+      const draft = current[groupKey] ?? defaultMarkupDraft();
+      const parsed = parseMarkup(draft);
+      return parsed === null ? current : { ...current, [groupKey]: editableNumber(parsed) };
+    });
   }
 
   function savePrices() {
@@ -380,42 +429,12 @@ export function WorkforceHourlySalesManager({
           <h2 className="font-semibold">Valores de venda por hora</h2>
           <p className="text-sm text-muted-foreground">
             Custos, custo por hora e preços de venda por cargo, nível e sub-obra. Os campos de
-            venda vêm preenchidos com o preço salvo ou com a sugestão calculada pelo markup.
+            venda vêm preenchidos com o preço salvo ou com a sugestão calculada pelo markup
+            individual de cada cargo, iniciado em 11,11%.
           </p>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[14rem_minmax(0,1fr)_auto] lg:items-start">
-          <div className="space-y-1.5">
-            <Label htmlFor="workforce-sales-markup">Markup sobre o custo (%)</Label>
-            <div className="relative">
-              <Input
-                id="workforce-sales-markup"
-                inputMode="decimal"
-                value={markupDraft}
-                onChange={(event) => setMarkupDraft(event.target.value)}
-                onBlur={() => {
-                  const parsed = parseMarkup(markupDraft);
-                  if (parsed !== null) setMarkupDraft(editableNumber(parsed));
-                }}
-                aria-invalid={markupPercent === null}
-                aria-describedby="workforce-sales-markup-help"
-                className="pr-8"
-              />
-              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                %
-              </span>
-            </div>
-            <p id="workforce-sales-markup-help" className="text-xs text-muted-foreground">
-              Inicialmente 11,11%. As sugestões são recalculadas sem sobrescrever valores já
-              ajustados manualmente.
-            </p>
-            {markupPercent === null ? (
-              <p role="alert" className="text-xs text-destructive">
-                Informe um markup válido, maior ou igual a zero.
-              </p>
-            ) : null}
-          </div>
-
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
           <div className="space-y-1.5">
             <Label htmlFor="workforce-sales-subwork">Sub-obra</Label>
             <select
@@ -491,6 +510,12 @@ export function WorkforceHourlySalesManager({
                 estar incompleto.
               </p>
             ) : null}
+            {rateioUnavailable ? (
+              <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                Sem permissão para consultar o rateio de despesas gerais; a linha de rateio não foi
+                considerada nos totais.
+              </p>
+            ) : null}
             {!canManage ? (
               <p className="text-xs text-muted-foreground">
                 Você pode consultar os valores, mas não tem permissão para alterar preços.
@@ -498,13 +523,52 @@ export function WorkforceHourlySalesManager({
             ) : null}
 
             <div className="space-y-4">
-              {groupRows.map(({ group, cells }) => (
+              {groupRows.map(({ group, markupDraft, markupPercent, markupLabel, cells }, groupIndex) => (
                 <div key={group.key} className="overflow-x-auto rounded-lg border">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-b bg-muted/40 px-3 py-2">
-                    <h3 className="text-sm font-semibold">{group.name}</h3>
-                    <span className="text-xs text-muted-foreground">
-                      {selectedSubwork.name} · markup {markupLabel} · venda em {activeScenario} h
-                    </span>
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b bg-muted/40 px-3 py-2">
+                    <div className="space-y-0.5">
+                      <h3 className="text-sm font-semibold">{group.name}</h3>
+                      <span className="text-xs text-muted-foreground">
+                        {selectedSubwork.name} · venda em {activeScenario} h
+                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Label
+                          htmlFor={`workforce-sales-markup-${groupIndex}`}
+                          className="whitespace-nowrap text-xs"
+                        >
+                          Markup sobre o custo (%)
+                        </Label>
+                        <div className="relative">
+                          <Input
+                            id={`workforce-sales-markup-${groupIndex}`}
+                            aria-label={`Markup sobre o custo de ${group.name} (%)`}
+                            inputMode="decimal"
+                            value={markupDraft}
+                            onChange={(event) => changeMarkup(group.key, event.target.value)}
+                            onBlur={() => normalizeMarkup(group.key)}
+                            aria-invalid={markupPercent === null}
+                            className={`h-8 w-20 pr-6 text-right tabular-nums ${
+                              markupPercent === null ? "border-destructive" : ""
+                            }`}
+                            disabled={pending}
+                          />
+                          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                            %
+                          </span>
+                        </div>
+                      </div>
+                      {markupPercent === null ? (
+                        <p role="alert" className="text-right text-xs text-destructive">
+                          Informe um markup válido, maior ou igual a zero.
+                        </p>
+                      ) : (
+                        <p className="text-right text-xs text-muted-foreground">
+                          Sugestões com markup de {markupLabel}
+                        </p>
+                      )}
+                    </div>
                   </div>
                   <table className="w-full min-w-[900px] text-sm">
                     <thead className="border-b bg-muted/20 text-left">
@@ -527,6 +591,9 @@ export function WorkforceHourlySalesManager({
                       {renderCostRow(cells, "Encargos", (cell) => cell.cost?.charges ?? null)}
                       {renderCostRow(cells, "Benefícios", (cell) => cell.cost?.benefits ?? null)}
                       {renderCostRow(cells, "EPIs", (cell) => cell.cost?.epiCost ?? null)}
+                      {renderCostRow(cells, "Rateio", (cell) =>
+                        cell.cost?.rateioDataAvailable ? cell.cost.rateioCost : null,
+                      )}
                       {cells.some((cell) => (cell.cost?.otherExpenses ?? 0) > 0)
                         ? renderCostRow(
                             cells,
@@ -558,8 +625,9 @@ export function WorkforceHourlySalesManager({
             </div>
 
             <p className="text-xs text-muted-foreground">
-              A composição usa salário, encargos, benefícios e EPIs calculados pelo sistema. O
-              rateio de despesas gerais não é somado a este custo por hora.
+              A composição usa salário, encargos, benefícios, EPIs e o rateio de despesas gerais
+              calculado pelo DRE para a sub-obra. O valor de rateio por nível é a média mensal por
+              funcionário alocado naquele nível; sem funcionário alocado, fica zerado.
             </p>
 
             {groupRows.every(({ cells }) => cells.every((cell) => !cell.cost)) ? (
@@ -581,7 +649,7 @@ export function WorkforceHourlySalesManager({
         hoursPerMonth={configuredHours}
         assignments={assignments}
         canManage={canManage}
-        markupPercent={markupPercent ?? DEFAULT_WORKFORCE_BILLING_MARKUP_PERCENT}
+        markupPercentByGroupKey={markupPercentByGroupKey}
       />
     </div>
   );
